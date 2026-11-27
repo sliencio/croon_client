@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:croon_client/src/api.dart';
+import 'package:croon_client/src/audio_cache.dart';
+import 'package:croon_client/src/cache_storage_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -81,5 +86,28 @@ void main() {
     );
     expect(response.statusCode, 206);
     expect(response.bodyBytes.length, 32);
+
+    final directory = await Directory.systemTemp.createTemp('croon-cache');
+    addTearDown(() => directory.delete(recursive: true));
+    final cache = AudioCache(
+      api,
+      openStorage: (_) async => NativeCacheStorage(directory),
+    );
+    addTearDown(cache.dispose);
+    await cache.ready;
+    final song = Song.fromJson(songs.single);
+    final music = Work.fromJson(albums.single);
+    final drained = Completer<void>();
+    cache.addListener(() {
+      if (cache.pendingCount == 0 && !drained.isCompleted) drained.complete();
+    });
+    await cache.enqueue(music, song.track);
+    await drained.future.timeout(const Duration(seconds: 5));
+    final cached = await cache.uriFor(trackId);
+    expect(cached, isNotNull, reason: cache.error);
+    final bytes = await File.fromUri(cached!).readAsBytes();
+    expect(bytes.take(32), orderedEquals(response.bodyBytes));
+    await cache.trackCompleted(music, song.track);
+    expect(await File.fromUri(cached).exists(), isTrue);
   }, skip: server.isEmpty ? '需要显式提供隔离测试服务地址' : false);
 }

@@ -1,0 +1,395 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import 'api.dart';
+import 'cache_storage.dart';
+import 'cache_storage_stub.dart'
+    if (dart.library.io) 'cache_storage_io.dart'
+    as platform;
+
+class CachedTrack {
+  CachedTrack(this.work, this.track, this.file, this.bytes);
+  factory CachedTrack.fromJson(Map<String, dynamic> value) => CachedTrack(
+    Work.fromJson(Map<String, dynamic>.from(value['work'] as Map)),
+    Track.fromJson(Map<String, dynamic>.from(value['track'] as Map)),
+    value['file'] as String,
+    value['bytes'] as int,
+  );
+
+  final Work work;
+  final Track track;
+  final String file;
+  final int bytes;
+  Map<String, Object?> toJson() => {
+    'work': work.toJson(),
+    'track': track.toJson(),
+    'file': file,
+    'bytes': bytes,
+  };
+}
+
+class _Download {
+  _Download(this.work, this.track, {required this.automatic});
+  final Work work;
+  final Track track;
+  bool automatic;
+  final abort = Completer<void>();
+  final done = Completer<void>();
+}
+
+class AudioCache extends ChangeNotifier {
+  AudioCache(
+    this.api, {
+    http.Client? client,
+    Connectivity? connectivity,
+    Future<CacheStorage?> Function(String)? openStorage,
+  }) : _client = client ?? http.Client(),
+       _connectivity = connectivity ?? Connectivity(),
+       _openStorage = openStorage ?? platform.open {
+    ready = _initialize();
+  }
+
+  final CroonApi api;
+  final http.Client _client;
+  final Connectivity _connectivity;
+  final Future<CacheStorage?> Function(String) _openStorage;
+  late final Future<void> ready;
+  CacheStorage? _storage;
+  StreamSubscription<List<ConnectivityResult>>? _network;
+  bool _closed = false, _wifi = false, _initialized = false;
+  bool autoEnabled = false;
+  int episodeCount = 3;
+  String? error;
+  final _entries = <int, CachedTrack>{};
+  final _positions = <int, Position>{};
+  final _pending = Queue<_Download>();
+  _Download? _active;
+  Future<void> _writes = Future.value();
+  Work? _playingWork;
+  List<Track> _tracks = [];
+  int _index = -1;
+
+  bool get supported => platform.supported;
+  bool get available => _storage != null;
+  bool get initialized => _initialized;
+  bool get onWifi => _wifi;
+  List<CachedTrack> get entries => _entries.values.toList(growable: false);
+  int get pendingCount => _pending.length + (_active == null ? 0 : 1);
+  bool contains(int id) => _entries.containsKey(id);
+  bool downloading(int id) =>
+      (_active?.track.id == id && !_active!.abort.isCompleted) ||
+      _pending.any((d) => d.track.id == id);
+  Position? localPosition(int workId) => _positions[workId];
+
+  Future<void> _initialize() async {
+    try {
+      final id = api.member?['id'];
+      if (!supported || id == null) return;
+      final namespace = sha256
+          .convert(
+            utf8.encode('${api.baseUri}|$id|${api.member?['handle'] ?? ''}'),
+          )
+          .toString();
+      final storage = await _openStorage(namespace);
+      if (storage == null || _closed) return;
+      _storage = storage;
+      final raw = await storage.read('index.json');
+      if (raw != null) {
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        autoEnabled = data['enabled'] == true;
+        episodeCount = ((data['count'] as int?) ?? 3).clamp(1, 20);
+        for (final value in (data['entries'] as List? ?? [])) {
+          final entry = CachedTrack.fromJson(
+            Map<String, dynamic>.from(value as Map),
+          );
+          if (RegExp(r'^\d+\.[a-z0-9]+$').hasMatch(entry.file) &&
+              await storage.locate(entry.file) != null) {
+            _entries[entry.track.id] = entry;
+          }
+        }
+        final positions = data['positions'] as Map<String, dynamic>? ?? {};
+        for (final item in positions.entries) {
+          _positions[int.parse(item.key)] = Position.fromJson(
+            Map<String, dynamic>.from(item.value as Map),
+          );
+        }
+      }
+      await storage.cleanOrphans(
+        _entries.values.map((entry) => entry.file).toSet(),
+      );
+      if (_closed) return;
+      try {
+        _wifi = (await _connectivity.checkConnectivity()).contains(
+          ConnectivityResult.wifi,
+        );
+        if (!_closed) {
+          _network = _connectivity.onConnectivityChanged.listen(
+            _updateNetwork,
+            onError: (Object _) {},
+          );
+        }
+      } catch (_) {
+        // 手动缓存不依赖网络类型检测。
+      }
+    } catch (_) {
+      _storage = null;
+      error = '无法读取本地缓存';
+    } finally {
+      _initialized = true;
+      _changed();
+      _scheduleAutomatic();
+    }
+  }
+
+  void _changed() {
+    if (!_closed) notifyListeners();
+  }
+
+  Future<void> _persist() {
+    final storage = _storage;
+    if (storage == null) return Future.value();
+    final snapshot = jsonEncode({
+      'enabled': autoEnabled,
+      'count': episodeCount,
+      'entries': _entries.values.map((entry) => entry.toJson()).toList(),
+      'positions': _positions.map(
+        (id, position) => MapEntry('$id', position.toJson()),
+      ),
+    });
+    final write = _writes.then((_) => storage.write('index.json', snapshot));
+    _writes = write.catchError((Object _) {});
+    return write;
+  }
+
+  Future<void> setPolicy({bool? enabled, int? count}) async {
+    await ready;
+    if (!available || _closed) return;
+    autoEnabled = enabled ?? autoEnabled;
+    episodeCount = (count ?? episodeCount).clamp(1, 20);
+    _scheduleAutomatic();
+    _changed();
+    await _persist();
+  }
+
+  Future<void> refreshNetwork() async {
+    await ready;
+    if (!available || _closed) return;
+    try {
+      _updateNetwork(await _connectivity.checkConnectivity());
+    } catch (_) {
+      _updateNetwork(const []);
+    }
+  }
+
+  void _updateNetwork(List<ConnectivityResult> results) {
+    final wifi = results.contains(ConnectivityResult.wifi);
+    if (wifi == _wifi) return;
+    _wifi = wifi;
+    _scheduleAutomatic();
+    _changed();
+  }
+
+  void updatePlayback(Work work, List<Track> tracks, int index) {
+    _playingWork = work;
+    _tracks = tracks;
+    _index = index;
+    _scheduleAutomatic();
+  }
+
+  void _scheduleAutomatic() {
+    if (!available || _closed) return;
+    final work = _playingWork;
+    final desired =
+        autoEnabled && _wifi && work?.contentType == 'audiobook' && _index >= 0
+        ? _tracks.skip(_index + 1).take(episodeCount).toList()
+        : <Track>[];
+    final ids = desired.map((track) => track.id).toSet();
+    for (final job in _pending.toList()) {
+      if (job.automatic && !ids.contains(job.track.id)) _cancel(job);
+    }
+    final active = _active;
+    if (active != null && active.automatic && !ids.contains(active.track.id)) {
+      _cancel(active);
+    }
+    for (final track in desired) {
+      if (!contains(track.id) && !downloading(track.id)) {
+        _pending.add(_Download(work!, track, automatic: true));
+      }
+    }
+    _drain();
+  }
+
+  void _cancel(_Download job) {
+    if (!job.abort.isCompleted) job.abort.complete();
+    if (_pending.remove(job) && !job.done.isCompleted) job.done.complete();
+  }
+
+  Future<void> enqueue(Work work, Track track) async {
+    await ready;
+    if (!available || _closed) throw StateError('当前无法使用本地缓存');
+    if (contains(track.id)) return;
+    error = null;
+    if (_active?.track.id == track.id && !_active!.abort.isCompleted) {
+      _active!.automatic = false;
+      return;
+    }
+    final queued = _pending
+        .where((job) => job.track.id == track.id)
+        .firstOrNull;
+    if (queued != null) _pending.remove(queued);
+    final job = queued ?? _Download(work, track, automatic: false);
+    job.automatic = false;
+    _pending.addFirst(job);
+    _drain();
+  }
+
+  void _drain() {
+    if (!_closed && _active == null && _pending.isNotEmpty) {
+      final job = _pending.removeFirst();
+      _active = job;
+      unawaited(_download(job));
+    }
+    _changed();
+  }
+
+  Future<void> _download(_Download job) async {
+    final storage = _storage!;
+    String? file;
+    try {
+      final request = http.AbortableRequest(
+        'GET',
+        api.audioUri(job.track.id),
+        abortTrigger: job.abort.future,
+      );
+      request.headers.addAll(api.authorization);
+      final response = await _client
+          .send(request)
+          .timeout(
+            const Duration(seconds: 15),
+            onTimeout: () {
+              _cancel(job);
+              throw TimeoutException('缓存请求超时');
+            },
+          );
+      final mime = response.headers['content-type']?.split(';').first.trim();
+      if (response.statusCode != 200 ||
+          (mime != null &&
+              !mime.startsWith('audio/') &&
+              mime != 'application/octet-stream')) {
+        _cancel(job);
+        throw ApiException(
+          response.statusCode,
+          '无法下载音轨（${response.statusCode}）',
+        );
+      }
+      const extensions = {
+        'audio/mpeg': 'mp3',
+        'audio/mp4': 'm4a',
+        'audio/aac': 'aac',
+        'audio/flac': 'flac',
+        'audio/x-flac': 'flac',
+        'audio/ogg': 'ogg',
+        'audio/opus': 'opus',
+        'audio/x-ape': 'ape',
+        'audio/wav': 'wav',
+        'audio/x-wav': 'wav',
+        'audio/webm': 'webm',
+        'audio/x-ms-wma': 'wma',
+        'audio/aiff': 'aiff',
+      };
+      file = '${job.track.id}.${extensions[mime] ?? 'audio'}';
+      final count = await storage.download(
+        file,
+        response.stream,
+        response.contentLength,
+      );
+      if (job.abort.isCompleted || _closed) return;
+      _entries[job.track.id] = CachedTrack(job.work, job.track, file, count);
+      await _persist();
+    } catch (e) {
+      _entries.remove(job.track.id);
+      if ((!job.abort.isCompleted ||
+              e is ApiException ||
+              e is TimeoutException) &&
+          !_closed) {
+        error = '《${job.track.title}》缓存失败：$e';
+      }
+    } finally {
+      if (file != null && !_entries.containsKey(job.track.id)) {
+        try {
+          await storage.remove(file);
+        } catch (_) {}
+      }
+      _active = null;
+      job.done.complete();
+      _drain();
+    }
+  }
+
+  Future<Uri?> uriFor(int trackId) async {
+    await ready;
+    final entry = _entries[trackId];
+    return entry == null ? null : _storage?.locate(entry.file);
+  }
+
+  List<Track> tracksFor(int workId) {
+    final tracks = _entries.values
+        .where((entry) => entry.work.id == workId)
+        .map((entry) => entry.track)
+        .toList();
+    return tracks..sort(
+      (a, b) => a.ordinal != b.ordinal
+          ? a.ordinal.compareTo(b.ordinal)
+          : a.id.compareTo(b.id),
+    );
+  }
+
+  void rememberPosition(int workId, Position position) {
+    if (!available || _closed || !contains(position.trackId ?? -1)) return;
+    _positions[workId] = position;
+    unawaited(_persist().catchError((Object _) {}));
+  }
+
+  Future<void> trackCompleted(Work work, Track track) async {
+    if (work.contentType == 'audiobook') await remove(track.id);
+  }
+
+  Future<void> remove(int trackId) async {
+    for (final job in _pending.where((d) => d.track.id == trackId).toList()) {
+      _cancel(job);
+    }
+    final active = _active;
+    if (active != null && active.track.id == trackId) {
+      _cancel(active);
+      await active.done.future;
+    }
+    final entry = _entries[trackId];
+    if (entry != null) {
+      await _storage?.remove(entry.file);
+      _entries.remove(trackId);
+      if (_positions[entry.work.id]?.trackId == trackId) {
+        _positions.remove(entry.work.id);
+      }
+      await _persist();
+    }
+    _changed();
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    unawaited(_network?.cancel());
+    for (final job in _pending.toList()) {
+      _cancel(job);
+    }
+    if (_active case final active?) _cancel(active);
+    _client.close();
+    super.dispose();
+  }
+}

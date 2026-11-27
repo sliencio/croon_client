@@ -148,6 +148,18 @@ class Work {
   final int id, sourceId, trackCount, totalMs;
   final String title, author, narrator, summary, contentType;
   final bool cover;
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'source_id': sourceId,
+    'title': title,
+    'author': author,
+    'narrator': narrator,
+    'summary': summary,
+    'content_type': contentType,
+    'cover_path': cover ? 'available' : null,
+    'track_count': trackCount,
+    'total_ms': totalMs,
+  };
 }
 
 class Song {
@@ -157,8 +169,17 @@ class Song {
       title = (json['title'] ?? '').toString(),
       album = (json['album_title'] ?? '').toString(),
       artist = (json['artist'] ?? '').toString(),
-      durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0;
-  final int id, workId, durationMs;
+      durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
+      ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
+      trackCover = json['track_cover'] == true;
+  final int id, workId, durationMs, ordinal;
+  final bool trackCover;
+  Track get track => Track.fromJson({
+    'id': id,
+    'title': title,
+    'ordinal': ordinal,
+    'duration_ms': durationMs,
+  });
   final String title, album, artist;
 }
 
@@ -166,9 +187,16 @@ class Track {
   Track.fromJson(Map<String, dynamic> json)
     : id = json['id'] as int,
       title = (json['title'] ?? '').toString(),
+      ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0;
-  final int id, durationMs;
+  final int id, ordinal, durationMs;
   final String title;
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'ordinal': ordinal,
+    'duration_ms': durationMs,
+  };
 }
 
 class Position {
@@ -187,4 +215,10 @@ class Position {
   final int? trackId;
   final int offsetMs, revision;
   final bool finished;
+  Map<String, Object?> toJson() => {
+    'track_id': trackId,
+    'offset_ms': offsetMs,
+    'revision': revision,
+    'finished': finished,
+  };
 }

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'src/api.dart';
 import 'src/client_state.dart';
+import 'src/cache_page.dart';
+
+part 'src/player_page.dart';
 
 void main() => runApp(const CroonApp());
 const ink = Color(0xff243a32);
@@ -197,6 +200,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       unawaited(s.saveProgress());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(s.cache.refreshNetwork());
     }
   }
 
@@ -635,16 +640,31 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         final song = filteredSongs[i],
                             album = byId[song.workId]!;
                         return ListTile(
-                          leading: WorkCover(api: s.api, work: album, size: 48),
+                          leading: WorkCover(
+                            api: s.api,
+                            work: album,
+                            size: 48,
+                            trackCoverId: song.trackCover ? song.id : null,
+                          ),
                           title: Text(song.title),
                           subtitle: Text(
                             '${song.artist.isEmpty ? '未知歌手' : song.artist} · ${song.album}',
                           ),
-                          trailing: IconButton(
-                            tooltip: '添加到歌单',
-                            onPressed: () =>
-                                addSongToPlaylist(context, s, song),
-                            icon: const Icon(Icons.playlist_add),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TrackCacheButton(
+                                state: s,
+                                work: album,
+                                track: song.track,
+                              ),
+                              IconButton(
+                                tooltip: '添加到歌单',
+                                onPressed: () =>
+                                    addSongToPlaylist(context, s, song),
+                                icon: const Icon(Icons.playlist_add),
+                              ),
+                            ],
                           ),
                           onTap: () => playSong(song),
                         );
@@ -798,7 +818,37 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
         ),
       ),
-      entry(Icons.download_outlined, '下载管理', () => tell('离线下载尚未接入。')),
+      entry(
+        Icons.download_outlined,
+        '缓存管理',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (routeContext) => CachePage(
+              state: s,
+              open: (track) async {
+                await s.openCached(track);
+                if (routeContext.mounted) {
+                  await Navigator.push(
+                    routeContext,
+                    MaterialPageRoute<void>(
+                      builder: (_) => PlayerPage(state: s),
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+        ),
+      ),
+      entry(
+        Icons.bookmarks_outlined,
+        '书签',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => BookmarksPage(state: s)),
+        ),
+      ),
       entry(
         Icons.info_outline,
         '关于',
@@ -838,20 +888,29 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           padding: const EdgeInsets.all(8),
           child: Row(
             children: [
-              WorkCover(api: s.api, work: s.currentWork!, size: 44),
+              WorkCover(
+                api: s.api,
+                work: s.currentWork!,
+                size: 44,
+                trackCoverId: s.musicCoverId,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      s.currentWork!.title,
+                      s.currentWork!.contentType == 'music'
+                          ? s.currentTrack?.title ?? s.currentWork!.title
+                          : s.currentWork!.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     Text(
-                      s.currentTrack?.title ?? '',
+                      s.currentWork!.contentType == 'music'
+                          ? s.currentWork!.author
+                          : s.currentTrack?.title ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: muted, fontSize: 11),
@@ -861,13 +920,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               ),
               IconButton(
                 tooltip: s.player.playing ? '暂停' : '播放',
-                onPressed: () {
-                  if (s.player.playing) {
-                    unawaited(s.player.pause().then((_) => s.saveProgress()));
-                  } else {
-                    unawaited(s.player.play());
-                  }
-                },
+                onPressed: () => unawaited(
+                  s.togglePlayback().catchError((Object e) => tell('播放失败：$e')),
+                ),
                 icon: Icon(
                   s.player.playing ? Icons.pause : Icons.play_arrow,
                   color: green,
@@ -918,10 +973,12 @@ class WorkCover extends StatelessWidget {
     required this.api,
     required this.work,
     this.size,
+    this.trackCoverId,
   });
   final CroonApi api;
   final Work work;
   final double? size;
+  final int? trackCoverId;
   @override
   Widget build(BuildContext context) => Container(
     width: size,
@@ -931,25 +988,26 @@ class WorkCover extends StatelessWidget {
       color: const Color(0xffc7d7c4),
       borderRadius: BorderRadius.circular(10),
     ),
-    child: work.cover
-        ? Image.network(
-            api.uri('/works/${work.id}/cover').toString(),
-            headers: api.authorization,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => fallback(),
-          )
-        : fallback(),
+    child: trackCoverId == null
+        ? _workArtwork()
+        : _image('/tracks/$trackCoverId/cover', _workArtwork),
   );
-  Widget fallback() => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(8),
-      child: Text(
-        work.title,
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: ink, fontWeight: FontWeight.w700),
-      ),
+  Widget _image(String path, Widget Function() fallback) => Image.network(
+    api.uri(path).toString(),
+    headers: api.authorization,
+    fit: BoxFit.cover,
+    errorBuilder: (_, _, _) => fallback(),
+  );
+
+  Widget _workArtwork() => work.cover
+      ? _image('/works/${work.id}/cover', _placeholder)
+      : _placeholder();
+
+  Widget _placeholder() => Center(
+    child: Icon(
+      work.contentType == 'music' ? Icons.music_note : Icons.menu_book_outlined,
+      size: size == null ? 40 : size! * .48,
+      color: green,
     ),
   );
 }
@@ -967,9 +1025,7 @@ class _WorkPageState extends State<WorkPage> {
   @override
   void initState() {
     super.initState();
-    tracks = widget.state.api
-        .list('/works/${widget.work.id}/tracks', 'tracks')
-        .then((v) => v.map(Track.fromJson).toList());
+    tracks = widget.state.loadTracks(widget.work);
   }
 
   Future<void> play([int? id]) async {
@@ -1111,7 +1167,7 @@ class _WorkPageState extends State<WorkPage> {
                   ),
                 const SizedBox(height: 24),
                 Text(
-                  '章节 · ${w.trackCount}',
+                  '${w.contentType == 'music' ? '歌曲' : '章节'} · ${w.trackCount}',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
@@ -1131,7 +1187,11 @@ class _WorkPageState extends State<WorkPage> {
                             (t) => ListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(t.title),
-                              trailing: const Icon(Icons.play_arrow),
+                              trailing: TrackCacheButton(
+                                state: s,
+                                work: w,
+                                track: t,
+                              ),
                               onTap: () => play(t.id),
                             ),
                           )
@@ -1145,319 +1205,6 @@ class _WorkPageState extends State<WorkPage> {
         ),
       );
     },
-  );
-}
-
-class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key, required this.state});
-  final ClientState state;
-  @override
-  State<PlayerPage> createState() => _PlayerPageState();
-}
-
-class _PlayerPageState extends State<PlayerPage> {
-  late bool music;
-  double speed = 1;
-  @override
-  void initState() {
-    super.initState();
-    music = widget.state.currentWork?.contentType == 'music';
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.state,
-    builder: (context, _) {
-      final s = widget.state, work = s.currentWork;
-      if (work == null) {
-        return const Scaffold(body: Center(child: Text('没有播放中的作品')));
-      }
-      final duration =
-          s.player.duration ??
-          Duration(milliseconds: s.currentTrack?.durationMs ?? 0);
-      final total = duration.inMilliseconds;
-      final value = total > 0
-          ? (s.player.position.inMilliseconds / total).clamp(0.0, 1.0)
-          : 0.0;
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('正在播放'),
-          actions: [
-            IconButton(
-              tooltip: '查看书签',
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => BookmarksPage(state: s),
-                ),
-              ),
-              icon: const Icon(Icons.bookmarks_outlined),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Center(
-                        child: WorkCover(api: s.api, work: work, size: 240),
-                      ),
-                    ),
-                    Text(
-                      work.title,
-                      style: const TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      s.currentTrack?.title ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: muted),
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        tool(
-                          music
-                              ? (s.playbackMode == 2
-                                    ? Icons.shuffle
-                                    : s.playbackMode == 1
-                                    ? Icons.repeat_one
-                                    : Icons.repeat)
-                              : Icons.speed,
-                          music
-                              ? const ['顺序播放', '单曲循环', '随机播放'][s.playbackMode]
-                              : '$speed×',
-                          () async {
-                            if (music) {
-                              s.cyclePlaybackMode();
-                            } else {
-                              setState(
-                                () => speed = speed >= 2 ? .75 : speed + .25,
-                              );
-                              await s.player.setSpeed(speed);
-                            }
-                          },
-                        ),
-                        tool(Icons.bookmark_add_outlined, '书签', () async {
-                          try {
-                            await s.addBookmark();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('书签已保存')),
-                              );
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('保存失败：$e')),
-                              );
-                            }
-                          }
-                        }),
-                        tool(
-                          Icons.history,
-                          '收听历史',
-                          () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => WorkListPage(
-                                state: s,
-                                title: '收听历史',
-                                works: recentWorks(s),
-                              ),
-                            ),
-                          ),
-                        ),
-                        tool(
-                          Icons.bedtime_outlined,
-                          s.sleepUntil == null ? '定时关闭' : '已定时',
-                          () => showModalBottomSheet<void>(
-                            context: context,
-                            builder: (sheetContext) => SafeArea(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const ListTile(title: Text('定时关闭')),
-                                  ...[15, 30, 45, 60].map(
-                                    (minutes) => ListTile(
-                                      title: Text('$minutes 分钟后'),
-                                      onTap: () {
-                                        s.setSleepTimer(
-                                          Duration(minutes: minutes),
-                                        );
-                                        Navigator.pop(sheetContext);
-                                      },
-                                    ),
-                                  ),
-                                  ListTile(
-                                    title: const Text('取消定时'),
-                                    onTap: () {
-                                      s.setSleepTimer(null);
-                                      Navigator.pop(sheetContext);
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        tool(
-                          Icons.format_list_bulleted,
-                          '章节',
-                          () => showModalBottomSheet<void>(
-                            context: context,
-                            builder: (_) => ListView.builder(
-                              itemCount: s.tracks.length,
-                              itemBuilder: (context, i) => ListTile(
-                                title: Text(s.tracks[i].title),
-                                selected: i == s.trackIndex,
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  unawaited(s.startTrack(i));
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Slider(
-                      value: value,
-                      onChanged: total <= 0
-                          ? null
-                          : (v) => unawaited(
-                              s.player.seek(
-                                Duration(milliseconds: (total * v).round()),
-                              ),
-                            ),
-                      onChangeEnd: (_) => unawaited(s.saveProgress()),
-                      activeColor: green,
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          formatDuration(s.player.position),
-                          style: const TextStyle(color: muted),
-                        ),
-                        Text(
-                          formatDuration(duration),
-                          style: const TextStyle(color: muted),
-                        ),
-                      ],
-                    ),
-                    if (!music)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton.icon(
-                            onPressed: () => unawaited(
-                              s.player.seek(
-                                Duration(
-                                  milliseconds:
-                                      (s.player.position.inMilliseconds - 15000)
-                                          .clamp(
-                                            0,
-                                            total > 0 ? total : 0x7fffffff,
-                                          ),
-                                ),
-                              ),
-                            ),
-                            icon: const Icon(Icons.replay_10),
-                            label: const Text('−15 秒'),
-                          ),
-                          TextButton.icon(
-                            onPressed: () => unawaited(
-                              s.player.seek(
-                                Duration(
-                                  milliseconds:
-                                      (s.player.position.inMilliseconds + 30000)
-                                          .clamp(
-                                            0,
-                                            total > 0 ? total : 0x7fffffff,
-                                          ),
-                                ),
-                              ),
-                            ),
-                            icon: const Icon(Icons.forward_30),
-                            label: const Text('+30 秒'),
-                          ),
-                        ],
-                      ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          onPressed: s.trackIndex > 0
-                              ? () => unawaited(s.startTrack(s.trackIndex - 1))
-                              : null,
-                          icon: const Icon(Icons.skip_previous),
-                        ),
-                        const SizedBox(width: 25),
-                        FilledButton(
-                          onPressed: () {
-                            if (s.player.playing) {
-                              unawaited(
-                                s.player.pause().then((_) => s.saveProgress()),
-                              );
-                            } else {
-                              unawaited(s.player.play());
-                            }
-                          },
-                          style: FilledButton.styleFrom(
-                            shape: const CircleBorder(),
-                            padding: const EdgeInsets.all(20),
-                          ),
-                          child: Icon(
-                            s.player.playing ? Icons.pause : Icons.play_arrow,
-                          ),
-                        ),
-                        const SizedBox(width: 25),
-                        IconButton(
-                          onPressed: s.trackIndex + 1 < s.tracks.length
-                              ? () => unawaited(s.startTrack(s.trackIndex + 1))
-                              : null,
-                          icon: const Icon(Icons.skip_next),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
-  Widget tool(IconData icon, String label, VoidCallback tap) => InkWell(
-    onTap: tap,
-    child: SizedBox(
-      width: 50,
-      child: Column(
-        children: [
-          Icon(icon, color: green),
-          const SizedBox(height: 5),
-          Text(
-            label,
-            style: const TextStyle(color: muted, fontSize: 11),
-            maxLines: 1,
-          ),
-        ],
-      ),
-    ),
   );
 }
 
@@ -1662,16 +1409,30 @@ class SongListPage extends StatelessWidget {
             itemCount: songs.length,
             itemBuilder: (context, i) {
               final song = songs[i];
+              final work = state.works
+                  .where((item) => item.id == song.workId)
+                  .firstOrNull;
               return ListTile(
                 leading: const Icon(Icons.music_note, color: green),
                 title: Text(song.title),
                 subtitle: Text(
                   '${song.artist.isEmpty ? '未知歌手' : song.artist} · ${song.album}',
                 ),
-                trailing: IconButton(
-                  icon: const Icon(Icons.playlist_add),
-                  tooltip: '添加到歌单',
-                  onPressed: () => addSongToPlaylist(context, state, song),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (work != null)
+                      TrackCacheButton(
+                        state: state,
+                        work: work,
+                        track: song.track,
+                      ),
+                    IconButton(
+                      icon: const Icon(Icons.playlist_add),
+                      tooltip: '添加到歌单',
+                      onPressed: () => addSongToPlaylist(context, state, song),
+                    ),
+                  ],
                 ),
                 onTap: () async {
                   final matches = state.works.where(
