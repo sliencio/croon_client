@@ -1,0 +1,255 @@
+import 'dart:convert';
+import 'package:croon_client/main.dart';
+import 'package:croon_client/src/api.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  test('登录后携带鉴权并解析真实作品', () async {
+    final calls = <http.Request>[];
+    final api = CroonApi(
+      Uri.parse('https://example.com/api'),
+      client: MockClient((request) async {
+        calls.add(request);
+        if (request.url.path == '/api/session') {
+          expect(jsonDecode(request.body), {
+            'handle': 'reader',
+            'secret': 'pass',
+          });
+          return http.Response(
+            jsonEncode({
+              'token': 'token-1',
+              'member': {'id': 3, 'handle': 'reader'},
+            }),
+            200,
+          );
+        }
+        expect(request.headers['Authorization'], 'Bearer token-1');
+        expect(request.url.queryParameters['limit'], '200');
+        return http.Response(
+          jsonEncode({
+            'works': [
+              {
+                'id': 7,
+                'source_id': 2,
+                'title': '山野来信',
+                'author': '林间',
+                'track_count': 3,
+                'total_ms': 12000,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    await api.login('reader', 'pass');
+    final rows = await api.list('/works', 'works', query: {'limit': '200'});
+    final work = Work.fromJson(rows.single);
+    expect(work.id, 7);
+    expect(work.title, '山野来信');
+    expect(work.trackCount, 3);
+    expect(calls.length, 2);
+    api.close();
+  });
+
+  test('修订号冲突保留服务器返回内容', () async {
+    final api = CroonApi(
+      Uri.parse('https://example.com'),
+      client: MockClient((request) async {
+        expect(request.method, 'PUT');
+        expect(jsonDecode(request.body)['revision'], 4);
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'code': 'stale_revision',
+              'message': 'another device has a newer position',
+            },
+            'current': {'track_id': 9, 'revision': 5, 'offset_ms': 3000},
+          }),
+          409,
+        );
+      }),
+    );
+    api.token = 'token';
+    await expectLater(
+      api.request('PUT', '/works/7/position', body: {'revision': 4}),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.status, '状态码', 409)
+            .having((e) => e.body?['current']['revision'], '修订号', 5),
+      ),
+    );
+    api.close();
+  });
+
+  test('拒绝包含凭据和查询参数的地址', () {
+    expect(
+      () => CroonApi.parseAddress('http://user:pass@example.com'),
+      throwsFormatException,
+    );
+    expect(
+      () => CroonApi.parseAddress('https://example.com/?token=secret'),
+      throwsFormatException,
+    );
+    expect(CroonApi.parseAddress('https://example.com/base/').path, '/base');
+  });
+
+  testWidgets('登录界面要求完整信息', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const CroonApp());
+    await tester.tap(find.text('登录'));
+    await tester.pump();
+    expect(find.textContaining('请输入有效的服务器地址'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(3));
+  });
+  testWidgets('登录后展示服务端作品并加载章节', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final requests = <String>[];
+    final mock = MockClient((request) async {
+      requests.add('${request.method} ${request.url.path}');
+      Object data;
+      switch (request.url.path) {
+        case '/session':
+          data = {
+            'token': 'abc',
+            'member': {'id': 1, 'handle': 'reader'},
+          };
+        case '/works':
+          data = {
+            'works': [
+              {
+                'id': 7,
+                'source_id': 2,
+                'title': '真实作品',
+                'author': '作者',
+                'track_count': 1,
+                'content_type': 'audiobook',
+              },
+              {
+                'id': 8,
+                'source_id': 3,
+                'title': '真实专辑',
+                'author': '歌手',
+                'content_type': 'music',
+                'track_count': 1,
+              },
+            ],
+            'total': 2,
+          };
+        case '/works/7/tracks':
+          data = {
+            'tracks': [
+              {'id': 9, 'title': '第一章', 'duration_ms': 60000},
+            ],
+          };
+        case '/recent':
+          data = {'items': [], 'total': 0};
+        case '/favorites':
+          data = {'works': [], 'total': 0};
+        case '/library/sources':
+          data = {
+            'sources': [
+              {'id': 2, 'title': '本地库'},
+            ],
+          };
+        case '/playlists':
+          data = {'playlists': []};
+        case '/music/songs':
+          data = {
+            'songs': [
+              {
+                'id': 10,
+                'work_id': 8,
+                'title': '真实歌曲',
+                'album_title': '真实专辑',
+                'artist': '歌手',
+              },
+            ],
+            'total': 1,
+          };
+        case '/music/artists':
+          data = {
+            'artists': [
+              {'name': '歌手', 'album_count': 1, 'track_count': 1},
+            ],
+            'total': 1,
+          };
+        case '/stats':
+          data = {'works': 1, 'tracks': 1, 'sources': 1};
+        default:
+          return http.Response('', 404);
+      }
+      return http.Response(
+        jsonEncode(data),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    await tester.pumpWidget(
+      CroonApp(apiFactory: (uri) => CroonApi(uri, client: mock)),
+    );
+    await tester.enterText(find.byType(TextField).at(0), 'https://example.com');
+    await tester.enterText(find.byType(TextField).at(1), 'reader');
+    await tester.enterText(find.byType(TextField).at(2), 'password');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('reader'), findsOneWidget);
+    await tester.tap(find.text('媒体库').last);
+    await tester.pumpAndSettle();
+    expect(find.text('真实作品'), findsWidgets);
+    await tester.tap(find.text('真实作品').last);
+    await tester.pumpAndSettle();
+    expect(find.text('第一章'), findsOneWidget);
+    expect(requests, contains('GET /works/7/tracks'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('音乐').last);
+    await tester.pumpAndSettle();
+    expect(find.text('真实歌曲'), findsOneWidget);
+    expect(find.text('真实作品'), findsNothing);
+    expect(requests, contains('GET /music/songs'));
+  });
+  test('收藏列表按服务端分页读取', () async {
+    final offsets = <String>[];
+    final api = CroonApi(
+      Uri.parse('https://example.com'),
+      client: MockClient((request) async {
+        final offset = request.url.queryParameters['offset']!;
+        offsets.add(offset);
+        final item = int.parse(offset) + 1;
+        return http.Response(
+          jsonEncode({
+            'works': [
+              {'id': item},
+            ],
+            'total': 3,
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    api.token = 'token';
+    final rows = await api.listAll('/favorites', 'works', pageSize: 1);
+    expect(rows.map((row) => row['id']), [1, 2, 3]);
+    expect(offsets, ['0', '1', '2']);
+    api.close();
+  });
+
+  test('音频鉴权地址在原生端不包含令牌', () {
+    final api = CroonApi(Uri.parse('https://example.com/base'));
+    api.token = 'secret';
+    expect(
+      api.audioUri(5).toString(),
+      'https://example.com/base/tracks/5/audio',
+    );
+    expect(api.authorization['Authorization'], 'Bearer secret');
+    api.close();
+  });
+}

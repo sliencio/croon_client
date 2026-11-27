@@ -1,0 +1,110 @@
+name: 构建客户端
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 选择构建平台（全部不包含尚未适配的鸿蒙）
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - android
+          - ios
+          - windows
+          - web
+          - harmonyos
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: inputs.platform == 'all' || inputs.platform == 'android'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-debug-signed
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  ios:
+    if: inputs.platform == 'all' || inputs.platform == 'ios'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: 打包未签名应用
+        run: ditto -c -k --keepParent build/ios/iphoneos/Runner.app ios-unsigned-app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-app
+          path: ios-unsigned-app.zip
+          if-no-files-found: error
+
+  windows:
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: 打包应用目录
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: windows-x64.zip
+          if-no-files-found: error
+
+  web:
+    if: inputs.platform == 'all' || inputs.platform == 'web'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: build/web/
+          if-no-files-found: error
+
+  harmonyos:
+    if: inputs.platform == 'harmonyos'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查鸿蒙适配状态
+        run: |
+          echo "鸿蒙平台工程、Flutter 适配版及音频插件尚未接入，当前无法生成 HAP。" >&2
+          exit 1
