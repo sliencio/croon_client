@@ -36,6 +36,6 @@ flutter test
 ```
 ## GitHub Actions 打包
 
-在仓库的 Actions → “构建客户端” → Run workflow 中选择平台；`all` 并行构建 Android、iOS、Windows 和 Web，产物从对应运行记录的 Artifacts 下载。鸿蒙目前缺少平台工程和音频插件适配，不包含在 `all` 中；单独选择 `harmonyos` 会明确提示缺失条件并失败。
+在仓库的 Actions → “构建客户端” → Run workflow 中选择平台；`all` 并行构建 Android、iOS、Windows 和 Web，构建成功后按填写的版本标签创建 GitHub Release，产物也可从对应运行记录的 Artifacts 下载。同一版本允许补充同一提交的其他平台；更换提交后请使用新版本标签。鸿蒙目前缺少平台工程和音频插件适配，不包含在 `all` 中；单独选择 `harmonyos` 会明确提示缺失条件并失败。
 
 Android APK 当前使用 Flutter 默认的调试密钥签名，仅适合测试，不应作为正式发布包。iOS 产物为未签名的 `.app` 压缩包，需要在 macOS 上配置 Apple 开发者证书、描述文件并重新签名后才能安装；不是可直接安装的 IPA。Web 独立域名使用时仍需服务端支持 CORS。

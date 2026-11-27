@@ -3,6 +3,11 @@ name: 构建客户端
 on:
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: 发布版本标签，例如 v0.1.0
+        type: string
+        required: true
+        default: v0.1.0
       platform:
         description: 选择构建平台（全部不包含尚未适配的鸿蒙）
         type: choice
@@ -15,6 +20,10 @@ on:
           - windows
           - web
           - harmonyos
+
+concurrency:
+  group: release-${{ inputs.release_tag }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -108,3 +117,56 @@ jobs:
         run: |
           echo "鸿蒙平台工程、Flutter 适配版及音频插件尚未接入，当前无法生成 HAP。" >&2
           exit 1
+
+  release:
+    needs: [android, ios, windows, web, harmonyos]
+    if: >-
+      always() && inputs.platform != 'harmonyos' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: 整理发布文件
+        run: |
+          mkdir release
+          if [ -d artifacts/android-apk-debug-signed ]; then
+            cp artifacts/android-apk-debug-signed/app-release.apk release/android-debug-signed.apk
+          fi
+          if [ -d artifacts/ios-unsigned-app ]; then
+            cp artifacts/ios-unsigned-app/ios-unsigned-app.zip release/
+          fi
+          if [ -d artifacts/windows-x64 ]; then
+            cp artifacts/windows-x64/windows-x64.zip release/
+          fi
+          if [ -d artifacts/web ]; then
+            (cd artifacts/web && zip -qr ../../release/web.zip .)
+          fi
+          test -n "$(ls -A release)"
+      - name: 发布版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo '版本标签格式应为 v1.2.3 或 v1.2.3-beta.1' >&2
+            exit 1
+          fi
+          if tag_sha=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha 2>/dev/null); then
+            if [ "$tag_sha" != "$COMMIT_SHA" ]; then
+              echo '已有标签指向其他提交，请使用新的版本标签' >&2
+              exit 1
+            fi
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes 'Android APK 使用测试签名；iOS 应用未签名，需自行签名后安装。鸿蒙版本尚未适配。'
+          fi
