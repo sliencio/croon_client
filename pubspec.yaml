@@ -1,14 +1,18 @@
 name: croon_client
 description: Croon 多端客户端界面原型
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 environment:
   sdk: ">=3.10.0 <4.0.0"
 dependencies:
+  audio_service: ^0.18.19
+  audio_session: ^0.1.25
   connectivity_plus: ^6.1.5
   crypto: ^3.0.6
+  disk_space_plus: ^0.2.6
   flutter:
     sdk: flutter
+  flutter_secure_storage: ^11.2.0
   http: ^1.6.0
   just_audio: ^0.9.46
   just_audio_windows: ^0.2.2

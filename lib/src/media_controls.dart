@@ -1,0 +1,147 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart' as audio;
+
+import 'client_state.dart';
+
+CroonMediaHandler? mediaHandler;
+
+Future<void> initializeMediaControls() async {
+  if (kIsWeb ||
+      (defaultTargetPlatform != TargetPlatform.android &&
+          defaultTargetPlatform != TargetPlatform.iOS)) {
+    return;
+  }
+  mediaHandler = await AudioService.init(
+    builder: CroonMediaHandler.new,
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'com.croon.croon_client.playback',
+      androidNotificationChannelName: 'Croon 播放',
+      androidStopForegroundOnPause: false,
+    ),
+  );
+  final session = await AudioSession.instance;
+  await session.configure(const AudioSessionConfiguration.music());
+}
+
+class CroonMediaHandler extends BaseAudioHandler {
+  ClientState? _client;
+  int? _trackId;
+
+  void attach(ClientState client) {
+    _client?.removeListener(_publish);
+    _client = client;
+    client.addListener(_publish);
+    _publish();
+  }
+
+  void detach(ClientState client) {
+    if (!identical(_client, client)) return;
+    client.removeListener(_publish);
+    _client = null;
+    _trackId = null;
+    mediaItem.add(null);
+    playbackState.add(PlaybackState());
+  }
+
+  void _publish() {
+    final client = _client;
+    final track = client?.currentTrack;
+    final work = client?.currentWork;
+    if (client == null || track == null || work == null) return;
+    final player = client.player;
+    final item = mediaItem.value;
+    final duration =
+        player.duration ??
+        (track.durationMs > 0
+            ? Duration(milliseconds: track.durationMs)
+            : null);
+    if (_trackId != track.id || item?.duration != duration) {
+      _trackId = track.id;
+      final book = work.contentType == 'audiobook';
+      mediaItem.add(
+        MediaItem(
+          id: '${track.id}',
+          title: book ? work.title : track.title,
+          album: book ? track.title : work.title,
+          artist: work.author,
+          duration: duration,
+        ),
+      );
+    }
+    playbackState.add(
+      PlaybackState(
+        controls: [
+          MediaControl.skipToPrevious,
+          player.playing ? MediaControl.pause : MediaControl.play,
+          MediaControl.skipToNext,
+          MediaControl.stop,
+        ],
+        systemActions: const {MediaAction.seek},
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: switch (player.processingState) {
+          audio.ProcessingState.idle => AudioProcessingState.idle,
+          audio.ProcessingState.loading => AudioProcessingState.loading,
+          audio.ProcessingState.buffering => AudioProcessingState.buffering,
+          audio.ProcessingState.ready => AudioProcessingState.ready,
+          audio.ProcessingState.completed => AudioProcessingState.completed,
+        },
+        playing: player.playing,
+        updatePosition: player.position,
+        bufferedPosition: player.bufferedPosition,
+        speed: player.speed,
+        queueIndex: client.trackIndex,
+      ),
+    );
+  }
+
+  @override
+  Future<void> play() async {
+    final client = _client;
+    if (client != null && !client.player.playing) {
+      unawaited(client.togglePlayback().catchError((Object _) {}));
+    }
+  }
+
+  @override
+  Future<void> pause() async {
+    final client = _client;
+    if (client == null) return;
+    await client.player.pause();
+    await client.saveProgress();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    final client = _client;
+    if (client == null) return;
+    await client.player.seek(position);
+    await client.saveProgress();
+  }
+
+  @override
+  Future<void> skipToNext() async {
+    final client = _client;
+    if (client != null) await client.startTrack(client.trackIndex + 1);
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    final client = _client;
+    if (client != null) await client.startTrack(client.trackIndex - 1);
+  }
+
+  @override
+  Future<void> stop() async {
+    final client = _client;
+    if (client != null) {
+      final saved = client.saveProgress();
+      await client.player.stop();
+      await saved;
+    }
+    await super.stop();
+  }
+}

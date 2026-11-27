@@ -3,10 +3,12 @@ import 'package:croon_client/main.dart';
 import 'package:croon_client/src/api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test('登录后携带鉴权并解析真实作品', () async {
     final calls = <http.Request>[];
     final api = CroonApi(
@@ -142,6 +144,8 @@ void main() {
             ],
             'total': 2,
           };
+        case '/works/7/bookmarks':
+          data = {'bookmarks': []};
         case '/works/7/tracks':
           data = {
             'tracks': [
@@ -200,6 +204,19 @@ void main() {
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
     expect(find.textContaining('reader'), findsOneWidget);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('书签'));
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('真实作品'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无书签'), findsOneWidget);
+    expect(requests, contains('GET /works/7/bookmarks'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('媒体库').last);
     await tester.pumpAndSettle();
     expect(find.text('真实作品'), findsWidgets);
@@ -207,6 +224,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('第一章'), findsOneWidget);
     expect(requests, contains('GET /works/7/tracks'));
+    expect(requests, contains('GET /works'));
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('音乐').last);

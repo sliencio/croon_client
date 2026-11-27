@@ -112,6 +112,8 @@ void main() {
     final downloaded = File.fromUri((await cache.uriFor(11))!);
     expect(await downloaded.readAsBytes(), [1, 2, 3, 4]);
 
+    final pending = Position(trackId: 11, offsetMs: 3000, revision: 4);
+    await cache.queuePosition(book.id, pending);
     await cache.trackCompleted(book, chapters[1]);
     expect(await downloaded.exists(), isFalse);
     expect(cache.contains(12), isTrue);
@@ -127,6 +129,18 @@ void main() {
     await restored.ready;
     expect(restored.autoEnabled, isTrue);
     expect(restored.episodeCount, 2);
+    final restoredPosition = restored.pendingPositions[book.id]!;
+    expect(restoredPosition.trackId, 11);
+    expect(restoredPosition.offsetMs, 3000);
+    await restored.acknowledgePosition(
+      book.id,
+      restoredPosition,
+      Position(trackId: 12, revision: 5),
+      conflict: true,
+    );
+    expect(restored.pendingPositions, isEmpty);
+    expect(restored.revisionFor(book.id), 5);
+    expect(restored.localPosition(book.id)?.trackId, 12);
     expect(restored.tracksFor(book.id).map((track) => track.id), [12]);
     expect(await restored.uriFor(20), isNotNull);
 

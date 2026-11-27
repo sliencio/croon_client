@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'api.dart';
 import 'audio_cache.dart';
+import 'media_controls.dart';
 
 class ClientState extends ChangeNotifier {
-  ClientState(this.api) : cache = AudioCache(api) {
+  ClientState(this.api, {this.offline = false}) : cache = AudioCache(api) {
     cache.addListener(notifyListeners);
+    mediaHandler?.attach(this);
     _subscriptions.add(
       player.playerStateStream.listen((state) {
         if (state.processingState == ProcessingState.completed &&
@@ -28,9 +30,90 @@ class ClientState extends ChangeNotifier {
     _subscriptions.add(player.positionStream.listen((_) => notifyListeners()));
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (player.playing) unawaited(saveProgress());
+      if (offline) unawaited(reconnect());
+      if (!offline) unawaited(syncPendingProgress());
     });
   }
   final CroonApi api;
+  bool offline;
+  bool _checkingConnection = false;
+  bool _syncingPending = false;
+  bool sessionExpired = false;
+
+  Future<void> reconnect() async {
+    if (!offline || _checkingConnection || sessionExpired || _disposed) return;
+    _checkingConnection = true;
+    try {
+      await api.request('GET', '/me', timeout: const Duration(seconds: 4));
+      if (_disposed) return;
+      offline = false;
+      notifyListeners();
+      await refresh();
+      await syncPendingProgress();
+    } on ApiException catch (e) {
+      if (e.status == 401) {
+        sessionExpired = true;
+        notifyListeners();
+      }
+    } catch (_) {
+      // The local library remains playable while the server is unreachable.
+    } finally {
+      _checkingConnection = false;
+    }
+  }
+
+  Future<void> syncPendingProgress() async {
+    if (offline || _syncingPending || _disposed) return;
+    _syncingPending = true;
+    try {
+      await cache.ready;
+      final pending = cache.pendingPositions;
+      for (final entry in pending.entries) {
+        if (_disposed) break;
+        final endpoint = '/works/${entry.key}/position';
+        final sent = entry.value;
+        try {
+          final result = await api.request(
+            'PUT',
+            endpoint,
+            body: sent.toJson(),
+            timeout: const Duration(seconds: 5),
+          );
+          final remote = Position.fromJson(
+            Map<String, dynamic>.from(result as Map),
+          );
+          await cache.acknowledgePosition(entry.key, sent, remote);
+          if (currentWork?.id == entry.key) position = remote;
+        } on ApiException catch (e) {
+          if (e.status == 409 && e.body?['current'] is Map) {
+            final remote = Position.fromJson(
+              Map<String, dynamic>.from(e.body!['current'] as Map),
+            );
+            await cache.acknowledgePosition(
+              entry.key,
+              sent,
+              remote,
+              conflict: true,
+            );
+            if (currentWork?.id == entry.key) {
+              position = remote;
+              syncingConflict = true;
+            }
+            error =
+                '其他设备已更新《${currentWork?.id == entry.key ? currentWork!.title : '有声书'}》的进度，已保留服务器进度。';
+            notifyListeners();
+          } else {
+            break;
+          }
+        } catch (_) {
+          break;
+        }
+      }
+    } finally {
+      _syncingPending = false;
+    }
+  }
+
   final AudioCache cache;
   bool _localOnly = false;
   bool playbackEnded = false;
@@ -43,13 +126,137 @@ class ClientState extends ChangeNotifier {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Timer? _timer, _sleepTimer;
   DateTime? sleepUntil;
-  List<Work> works = [], favorites = [];
+  List<Work> favorites = [];
   List<Map<String, dynamic>> recent = [], sources = [], playlists = [];
   Map<String, dynamic>? stats;
-  List<Song> songs = [];
-  List<Map<String, dynamic>> artists = [];
+  final sectionErrors = <String, String>{};
+  final _albums = <int, Future<Work>>{};
+  List<Map<String, dynamic>> libraryRows = [];
+  bool libraryLoading = false, libraryHasMore = true;
+  int libraryTotal = 0, _libraryOffset = 0, _libraryGeneration = 0;
+  String? libraryError;
+  bool libraryMatches(String type, String view, String query, int? source) =>
+      _libraryFilter == (type: type, view: view, query: query, source: source);
+  ({String type, String view, String query, int? source})? _libraryFilter;
+
+  Future<void> browseLibrary(
+    String type,
+    String view,
+    String query,
+    int? source, {
+    bool reset = false,
+  }) async {
+    final filter = (type: type, view: view, query: query, source: source);
+    if (_libraryFilter != filter || reset) {
+      _libraryFilter = filter;
+      _libraryGeneration++;
+      _libraryOffset = 0;
+      libraryRows = [];
+      libraryHasMore = true;
+      libraryLoading = false;
+      libraryError = null;
+      libraryTotal = 0;
+    }
+    if (offline || libraryLoading || !libraryHasMore) return;
+    final generation = _libraryGeneration;
+    libraryLoading = true;
+    libraryError = null;
+    notifyListeners();
+    final songs = type == 'music' && view == '歌曲';
+    final artists = type == 'music' && view == '歌手';
+    final path = songs
+        ? '/music/songs'
+        : artists
+        ? '/music/artists'
+        : '/works';
+    final key = songs
+        ? 'songs'
+        : artists
+        ? 'artists'
+        : 'works';
+    try {
+      final result = await api.get(
+        path,
+        query: {
+          'limit': '50',
+          'offset': '$_libraryOffset',
+          if (query.isNotEmpty) 'q': query,
+          if (!songs && !artists) 'content_type': type,
+        },
+      );
+      final page = (result[key] as List? ?? [])
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+      var visible = page;
+      if (!songs && !artists) {
+        visible = page
+            .where(
+              (row) =>
+                  (row['content_type'] ?? 'audiobook') == type &&
+                  (source == null || row['source_id'] == source),
+            )
+            .toList();
+      } else if (source != null) {
+        if (songs) {
+          final albums = await Future.wait(
+            page.map((row) => resolveAlbum(Song.fromJson(row))),
+          );
+          visible = [
+            for (var i = 0; i < page.length; i++)
+              if (albums[i].sourceId == source) page[i],
+          ];
+        } else {
+          final counts = await Future.wait(
+            page.map((row) async {
+              final name = row['name'] as String? ?? '';
+              final tracks = await artistSongs(name, source);
+              return {
+                ...row,
+                'track_count': tracks.length,
+                'album_count': tracks.map((song) => song.workId).toSet().length,
+              };
+            }),
+          );
+          visible = counts.where((row) => row['track_count'] != 0).toList();
+        }
+      }
+      if (generation != _libraryGeneration || _disposed) return;
+      _libraryOffset += page.length;
+      libraryTotal = (result['total'] as num?)?.toInt() ?? _libraryOffset;
+      libraryHasMore = page.isNotEmpty && _libraryOffset < libraryTotal;
+      libraryRows = [...libraryRows, ...visible];
+    } catch (e) {
+      if (generation == _libraryGeneration) libraryError = '媒体库加载失败：$e';
+    } finally {
+      if (generation == _libraryGeneration) {
+        libraryLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<List<Song>> artistSongs(String name, int? source) async {
+    final rows = await api.listAll(
+      '/music/songs',
+      'songs',
+      query: {'artist': name},
+    );
+    final songs = rows
+        .map(Song.fromJson)
+        .where((song) => song.artist == name)
+        .toList();
+    if (source == null) return songs;
+    final works = await Future.wait(songs.map(resolveAlbum));
+    return [
+      for (var i = 0; i < songs.length; i++)
+        if (works[i].sourceId == source) songs[i],
+    ];
+  }
+
   Work? currentWork;
   List<Track> tracks = [];
+  final _queueWorks = <int, Work>{};
+  final _musicPositions = <int, Position>{};
   int trackIndex = -1;
   Position position = Position();
   String? error;
@@ -78,51 +285,47 @@ class ClientState extends ChangeNotifier {
     loading = true;
     error = null;
     notifyListeners();
-    try {
-      final loaded = <Work>[];
-      var offset = 0;
-      while (true) {
-        final page = await api.get(
-          '/works',
-          query: {'limit': '200', 'offset': '$offset'},
-        );
-        final rows = (page['works'] as List? ?? [])
-            .map((e) => Work.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList();
-        loaded.addAll(rows);
-        offset += rows.length;
-        if (rows.isEmpty ||
-            offset >= ((page['total'] as num?)?.toInt() ?? offset)) {
-          break;
-        }
+    Future<void> load(String section, Future<void> Function() action) async {
+      try {
+        await action();
+        sectionErrors.remove(section);
+      } catch (e) {
+        sectionErrors[section] = '$e';
       }
-      works = loaded;
-      final results = await Future.wait([
-        api.listAll('/recent', 'items', pageSize: 100),
-        api.listAll('/favorites', 'works'),
-        api.list('/library/sources', 'sources'),
-        api.list('/playlists', 'playlists'),
-        api.get('/stats'),
-        api.listAll('/music/songs', 'songs'),
-        api.listAll('/music/artists', 'artists'),
-      ]);
-      recent = results[0] as List<Map<String, dynamic>>;
-      favorites = (results[1] as List<Map<String, dynamic>>)
-          .map(Work.fromJson)
-          .toList();
-      sources = results[2] as List<Map<String, dynamic>>;
-      playlists = results[3] as List<Map<String, dynamic>>;
-      stats = results[4] as Map<String, dynamic>;
-      songs = (results[5] as List<Map<String, dynamic>>)
-          .map(Song.fromJson)
-          .toList();
-      artists = results[6] as List<Map<String, dynamic>>;
-    } catch (e) {
-      error = '加载失败：$e';
-    } finally {
-      loading = false;
       notifyListeners();
     }
+
+    await Future.wait([
+      load(
+        '最近收听',
+        () async => recent = await api.list(
+          '/recent',
+          'items',
+          query: {'limit': '100'},
+        ),
+      ),
+      load(
+        '收藏',
+        () async => favorites = (await api.listAll(
+          '/favorites',
+          'works',
+        )).map(Work.fromJson).toList(),
+      ),
+      load(
+        '媒体源',
+        () async => sources = await api.list('/library/sources', 'sources'),
+      ),
+      load(
+        '歌单与书单',
+        () async => playlists = await api.list('/playlists', 'playlists'),
+      ),
+      load('统计', () async => stats = await api.get('/stats')),
+    ]);
+    if (sectionErrors.isNotEmpty) {
+      error = '${sectionErrors.keys.join('、')}加载失败';
+    }
+    loading = false;
+    notifyListeners();
   }
 
   Future<List<Track>> loadTracks(Work work) async {
@@ -145,19 +348,27 @@ class ClientState extends ChangeNotifier {
     }
     unawaited(saveProgress());
     await player.stop();
+    _queueWorks.clear();
     await _openTracks(
       entry.work,
       local,
-      cache.localPosition(entry.work.id) ?? Position(),
+      cache.localPosition(entry.work.id) ??
+          Position(revision: cache.revisionFor(entry.work.id)),
       requestedTrack: entry.track.id,
       localOnly: true,
       resumeRequested: true,
     );
   }
 
-  Future<void> openWork(Work work, {int? requestedTrack}) async {
+  Future<void> openWork(
+    Work work, {
+    int? requestedTrack,
+    Duration? requestedOffset,
+  }) async {
     await saveProgress();
+    await syncPendingProgress();
     await player.stop();
+    _queueWorks.clear();
     List<Track> newTracks;
     Position pos;
     var localOnly = false;
@@ -170,6 +381,10 @@ class ClientState extends ChangeNotifier {
           .map(Track.fromJson)
           .toList();
       pos = Position.fromJson(values[1] as Map<String, dynamic>);
+      await cache.ready;
+      cache.rememberRevision(work.id, pos.revision);
+      final pending = cache.pendingPositions[work.id];
+      if (pending != null && pending.revision == pos.revision) pos = pending;
     } catch (_) {
       await cache.ready;
       newTracks = cache.tracksFor(work.id);
@@ -178,7 +393,9 @@ class ClientState extends ChangeNotifier {
               !newTracks.any((track) => track.id == requestedTrack))) {
         rethrow;
       }
-      pos = cache.localPosition(work.id) ?? Position();
+      pos =
+          cache.localPosition(work.id) ??
+          Position(revision: cache.revisionFor(work.id));
       localOnly = true;
     }
     await _openTracks(
@@ -186,8 +403,54 @@ class ClientState extends ChangeNotifier {
       newTracks,
       pos,
       requestedTrack: requestedTrack,
+      requestedOffset: requestedOffset,
       localOnly: localOnly,
     );
+  }
+
+  Future<Work> resolveAlbum(Song song) async {
+    try {
+      return await _albums.putIfAbsent(
+        song.workId,
+        () async => Work.fromJson(await api.get('/works/${song.workId}')),
+      );
+    } catch (_) {
+      _albums.remove(song.workId);
+      rethrow;
+    }
+  }
+
+  Future<void> openSongs(List<Song> songs, int index) async {
+    final selected = songs[index];
+    final work = selected.albumWork;
+    await saveProgress();
+    await player.stop();
+    _queueWorks
+      ..clear()
+      ..[selected.id] = work;
+    for (final song in songs) {
+      _queueWorks.putIfAbsent(song.id, () => song.albumWork);
+    }
+    await _openTracks(
+      work,
+      songs.map((song) => song.track).toList(),
+      Position(),
+      requestedTrack: selected.id,
+      localOnly: false,
+    );
+  }
+
+  void playNext(Song song) {
+    if (currentWork?.contentType != 'music' || currentTrack == null) return;
+    final existing = tracks.indexWhere((track) => track.id == song.id);
+    if (existing == trackIndex) return;
+    if (existing >= 0) {
+      tracks.removeAt(existing);
+      if (existing < trackIndex) trackIndex--;
+    }
+    _queueWorks[song.id] = song.albumWork;
+    tracks.insert(trackIndex + 1, song.track);
+    notifyListeners();
   }
 
   Future<void> _openTracks(
@@ -197,6 +460,7 @@ class ClientState extends ChangeNotifier {
     int? requestedTrack,
     required bool localOnly,
     bool resumeRequested = false,
+    Duration? requestedOffset,
   }) async {
     currentWork = work;
     tracks = newTracks;
@@ -218,10 +482,11 @@ class ClientState extends ChangeNotifier {
     await startTrack(
       index,
       resume:
-          (requestedTrack == null || resumeRequested) &&
-              tracks[index].id == pos.trackId
-          ? Duration(milliseconds: pos.offsetMs)
-          : Duration.zero,
+          requestedOffset ??
+          ((requestedTrack == null || resumeRequested) &&
+                  tracks[index].id == pos.trackId
+              ? Duration(milliseconds: pos.offsetMs)
+              : Duration.zero),
       saveOld: false,
     );
   }
@@ -238,7 +503,12 @@ class ClientState extends ChangeNotifier {
     trackIndex = index;
     playbackEnded = false;
     final track = tracks[index];
-    final work = currentWork!;
+    final work = _queueWorks[track.id] ?? currentWork!;
+    if (currentWork?.id != work.id) {
+      position = Position();
+      syncingConflict = false;
+    }
+    currentWork = work;
     lyrics = null;
     musicCoverId = null;
     musicCaption = [
@@ -377,7 +647,56 @@ class ClientState extends ChangeNotifier {
         finished: finished,
       ),
     );
-    if (_localOnly || syncingConflict) return _saveQueue;
+    if (_queueWorks.isNotEmpty) {
+      if (offline || _localOnly) return _saveQueue;
+      _saveQueue = _saveQueue.then((_) async {
+        if (_disposed) return;
+        final endpoint = '/works/${work.id}/position';
+        try {
+          final previous =
+              _musicPositions[work.id] ??
+              Position.fromJson(await api.get(endpoint));
+          final result = await api.request(
+            'PUT',
+            endpoint,
+            body: {
+              'track_id': track.id,
+              'offset_ms': offset,
+              'revision': previous.revision,
+              'finished': false,
+            },
+            timeout: const Duration(seconds: 8),
+          );
+          _musicPositions[work.id] = Position.fromJson(
+            Map<String, dynamic>.from(result as Map),
+          );
+        } on ApiException catch (e) {
+          if (e.status == 409) _musicPositions.remove(work.id);
+        } catch (_) {
+          // Music playback continues if the server cannot record listening history.
+        }
+      });
+      return _saveQueue;
+    }
+    if (syncingConflict) return _saveQueue;
+    final progress = Position(
+      trackId: track.id,
+      offsetMs: offset,
+      revision: position.revision,
+      finished: finished,
+    );
+    if (work.contentType == 'audiobook' && cache.available) {
+      return cache
+          .queuePosition(work.id, progress)
+          .then((_) {
+            if (!offline) unawaited(syncPendingProgress());
+          })
+          .catchError((Object e) {
+            error = '无法保存本地收听进度：$e';
+            notifyListeners();
+          });
+    }
+    if (_localOnly || offline) return _saveQueue;
     _saveQueue = _saveQueue.then((_) async {
       if (syncingConflict || currentWork?.id != work.id) return;
       try {
@@ -449,6 +768,7 @@ class ClientState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    mediaHandler?.detach(this);
     _timer?.cancel();
     _sleepTimer?.cancel();
     for (final s in _subscriptions) {

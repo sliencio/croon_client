@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:disk_space_plus/disk_space_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'cache_storage.dart';
@@ -73,6 +74,16 @@ class NativeCacheStorage implements CacheStorage {
       return count;
     } finally {
       await remove('$name.part');
+    }
+  }
+
+  @override
+  Future<int?> freeBytes() async {
+    try {
+      final mb = await DiskSpacePlus().getFreeDiskSpaceForPath(directory.path);
+      return mb == null ? null : (mb * 1024 * 1024).round();
+    } catch (_) {
+      return null;
     }
   }
 

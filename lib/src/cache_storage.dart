@@ -4,5 +4,6 @@ abstract interface class CacheStorage {
   Future<Uri?> locate(String name);
   Future<void> remove(String name);
   Future<int> download(String name, Stream<List<int>> bytes, int? expected);
+  Future<int?> freeBytes();
   Future<void> cleanOrphans(Set<String> names);
 }

@@ -8,6 +8,10 @@ on:
         type: string
         required: true
         default: v0.1.0
+      release_notes:
+        description: 本次版本的更新说明
+        type: string
+        required: false
       platform:
         description: 选择构建平台（全部不包含尚未适配的鸿蒙）
         type: choice
@@ -153,6 +157,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           COMMIT_SHA: ${{ github.sha }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           set -eu
           if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
@@ -168,5 +173,11 @@ jobs:
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release/* --clobber
           else
-            gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes 'Android APK 使用测试签名；iOS 应用未签名，需自行签名后安装。鸿蒙版本尚未适配。'
+            notes=$(mktemp)
+            trap 'rm -f "$notes"' EXIT
+            if [ -n "$RELEASE_NOTES" ]; then
+              printf '%s\n\n' "$RELEASE_NOTES" > "$notes"
+            fi
+            printf '%s\n' 'Android APK 使用测试签名。iOS 应用需要签名后安装。' >> "$notes"
+            gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes-file "$notes"
           fi

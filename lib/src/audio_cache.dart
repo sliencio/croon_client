@@ -39,6 +39,8 @@ class _Download {
   final Work work;
   final Track track;
   bool automatic;
+  int received = 0;
+  int? total;
   final abort = Completer<void>();
   final done = Completer<void>();
 }
@@ -65,9 +67,50 @@ class AudioCache extends ChangeNotifier {
   bool _closed = false, _wifi = false, _initialized = false;
   bool autoEnabled = false;
   int episodeCount = 3;
+  int autoLimitMiB = 1024;
+  int? freeBytes;
+  final _skipped = <int>{};
+  _Download? _failed;
+  int get bytesUsed =>
+      _entries.values.fold(0, (sum, entry) => sum + entry.bytes);
+  String? get activeTitle => _active?.track.title;
+  int? get activeId => _active?.track.id;
+  int get activeBytes => _active?.received ?? 0;
+  int? get activeTotal => _active?.total;
+  bool get canRetry => _failed != null;
+
+  Future<void> refreshSpace() async {
+    freeBytes = await _storage?.freeBytes();
+    _changed();
+  }
+
+  void cancel(int id) {
+    _skipped.add(id);
+    for (final job in _pending.where((job) => job.track.id == id).toList()) {
+      _cancel(job);
+    }
+    if (_active case final active? when active.track.id == id) _cancel(active);
+    _drain();
+  }
+
+  Future<void> retry() async {
+    final failed = _failed;
+    if (failed == null) return;
+    _failed = null;
+    if (!failed.automatic) {
+      await enqueue(failed.work, failed.track);
+    } else {
+      error = null;
+      _skipped.remove(failed.track.id);
+      _scheduleAutomatic();
+    }
+  }
+
   String? error;
   final _entries = <int, CachedTrack>{};
   final _positions = <int, Position>{};
+  final _pendingPositions = <int, Position>{};
+  final _revisions = <int, int>{};
   final _pending = Queue<_Download>();
   _Download? _active;
   Future<void> _writes = Future.value();
@@ -86,6 +129,48 @@ class AudioCache extends ChangeNotifier {
       (_active?.track.id == id && !_active!.abort.isCompleted) ||
       _pending.any((d) => d.track.id == id);
   Position? localPosition(int workId) => _positions[workId];
+  int revisionFor(int id) => _revisions[id] ?? _positions[id]?.revision ?? 0;
+
+  void rememberRevision(int id, int revision) {
+    if (!available || _closed || revision <= revisionFor(id)) return;
+    _revisions[id] = revision;
+    unawaited(_persist().catchError((Object _) {}));
+  }
+
+  Map<int, Position> get pendingPositions => Map.of(_pendingPositions);
+
+  Future<void> queuePosition(int workId, Position position) async {
+    await ready;
+    if (!available || _closed) return;
+    _pendingPositions[workId] = position;
+    await _persist();
+  }
+
+  Future<void> acknowledgePosition(
+    int workId,
+    Position sent,
+    Position remote, {
+    bool conflict = false,
+  }) async {
+    final latest = _pendingPositions[workId];
+    _revisions[workId] = remote.revision;
+    if (conflict || identical(latest, sent)) {
+      _pendingPositions.remove(workId);
+      if (contains(remote.trackId ?? -1)) {
+        _positions[workId] = remote;
+      } else {
+        _positions.remove(workId);
+      }
+    } else if (latest != null && latest.revision == sent.revision) {
+      _pendingPositions[workId] = Position(
+        trackId: latest.trackId,
+        offsetMs: latest.offsetMs,
+        revision: remote.revision,
+        finished: latest.finished,
+      );
+    }
+    await _persist();
+  }
 
   Future<void> _initialize() async {
     try {
@@ -104,6 +189,10 @@ class AudioCache extends ChangeNotifier {
         final data = jsonDecode(raw) as Map<String, dynamic>;
         autoEnabled = data['enabled'] == true;
         episodeCount = ((data['count'] as int?) ?? 3).clamp(1, 20);
+        autoLimitMiB = (data['auto_limit_mib'] as int?) ?? 1024;
+        if (![128, 256, 512, 1024, 2048, 4096, 8192].contains(autoLimitMiB)) {
+          autoLimitMiB = 1024;
+        }
         for (final value in (data['entries'] as List? ?? [])) {
           final entry = CachedTrack.fromJson(
             Map<String, dynamic>.from(value as Map),
@@ -119,10 +208,22 @@ class AudioCache extends ChangeNotifier {
             Map<String, dynamic>.from(item.value as Map),
           );
         }
+        final revisions = data['revisions'] as Map<String, dynamic>? ?? {};
+        for (final item in revisions.entries) {
+          _revisions[int.parse(item.key)] = item.value as int;
+        }
+        final pending =
+            data['pending_positions'] as Map<String, dynamic>? ?? {};
+        for (final item in pending.entries) {
+          _pendingPositions[int.parse(item.key)] = Position.fromJson(
+            Map<String, dynamic>.from(item.value as Map),
+          );
+        }
       }
       await storage.cleanOrphans(
         _entries.values.map((entry) => entry.file).toSet(),
       );
+      unawaited(refreshSpace());
       if (_closed) return;
       try {
         _wifi = (await _connectivity.checkConnectivity()).contains(
@@ -157,7 +258,12 @@ class AudioCache extends ChangeNotifier {
     final snapshot = jsonEncode({
       'enabled': autoEnabled,
       'count': episodeCount,
+      'auto_limit_mib': autoLimitMiB,
       'entries': _entries.values.map((entry) => entry.toJson()).toList(),
+      'revisions': _revisions.map((id, revision) => MapEntry('$id', revision)),
+      'pending_positions': _pendingPositions.map(
+        (id, position) => MapEntry('$id', position.toJson()),
+      ),
       'positions': _positions.map(
         (id, position) => MapEntry('$id', position.toJson()),
       ),
@@ -167,11 +273,13 @@ class AudioCache extends ChangeNotifier {
     return write;
   }
 
-  Future<void> setPolicy({bool? enabled, int? count}) async {
+  Future<void> setPolicy({bool? enabled, int? count, int? limitMiB}) async {
     await ready;
     if (!available || _closed) return;
     autoEnabled = enabled ?? autoEnabled;
     episodeCount = (count ?? episodeCount).clamp(1, 20);
+    autoLimitMiB = (limitMiB ?? autoLimitMiB).clamp(128, 8192);
+    _skipped.clear();
     _scheduleAutomatic();
     _changed();
     await _persist();
@@ -218,7 +326,9 @@ class AudioCache extends ChangeNotifier {
       _cancel(active);
     }
     for (final track in desired) {
-      if (!contains(track.id) && !downloading(track.id)) {
+      if (!contains(track.id) &&
+          !downloading(track.id) &&
+          !_skipped.contains(track.id)) {
         _pending.add(_Download(work!, track, automatic: true));
       }
     }
@@ -235,6 +345,8 @@ class AudioCache extends ChangeNotifier {
     if (!available || _closed) throw StateError('当前无法使用本地缓存');
     if (contains(track.id)) return;
     error = null;
+    _failed = null;
+    _skipped.remove(track.id);
     if (_active?.track.id == track.id && !_active!.abort.isCompleted) {
       _active!.automatic = false;
       return;
@@ -304,9 +416,30 @@ class AudioCache extends ChangeNotifier {
         'audio/aiff': 'aiff',
       };
       file = '${job.track.id}.${extensions[mime] ?? 'audio'}';
+      job.total = response.contentLength;
+      final bookBytes = _entries.values
+          .where((entry) => entry.work.contentType == 'audiobook')
+          .fold<int>(0, (sum, entry) => sum + entry.bytes);
+      final allowance = autoLimitMiB * 1024 * 1024 - bookBytes;
+      if (job.automatic && (allowance <= 0 || (job.total ?? 0) > allowance)) {
+        _cancel(job);
+        throw const _CacheLimit();
+      }
+      final updates = Stopwatch()..start();
+      _changed();
       final count = await storage.download(
         file,
-        response.stream,
+        response.stream.map((chunk) {
+          job.received += chunk.length;
+          if (job.automatic && job.received > allowance) {
+            throw const _CacheLimit();
+          }
+          if (updates.elapsedMilliseconds >= 200) {
+            updates.reset();
+            _changed();
+          }
+          return chunk;
+        }),
         response.contentLength,
       );
       if (job.abort.isCompleted || _closed) return;
@@ -316,8 +449,11 @@ class AudioCache extends ChangeNotifier {
       _entries.remove(job.track.id);
       if ((!job.abort.isCompleted ||
               e is ApiException ||
-              e is TimeoutException) &&
+              e is TimeoutException ||
+              e is _CacheLimit) &&
           !_closed) {
+        _failed = job;
+        if (job.automatic) _skipped.add(job.track.id);
         error = '《${job.track.title}》缓存失败：$e';
       }
     } finally {
@@ -329,6 +465,7 @@ class AudioCache extends ChangeNotifier {
       _active = null;
       job.done.complete();
       _drain();
+      unawaited(refreshSpace());
     }
   }
 
@@ -377,6 +514,7 @@ class AudioCache extends ChangeNotifier {
         _positions.remove(entry.work.id);
       }
       await _persist();
+      unawaited(refreshSpace());
     }
     _changed();
   }
@@ -392,4 +530,10 @@ class AudioCache extends ChangeNotifier {
     _client.close();
     super.dispose();
   }
+}
+
+class _CacheLimit implements Exception {
+  const _CacheLimit();
+  @override
+  String toString() => '已达到有声书自动缓存容量上限';
 }

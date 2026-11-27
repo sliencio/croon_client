@@ -111,12 +111,13 @@ class CroonApi {
     String path,
     String key, {
     int pageSize = 200,
+    Map<String, String> query = const {},
   }) async {
     final result = <Map<String, dynamic>>[];
     while (true) {
       final page = await get(
         path,
-        query: {'limit': '$pageSize', 'offset': '${result.length}'},
+        query: {...query, 'limit': '$pageSize', 'offset': '${result.length}'},
       );
       final rows = (page[key] as List? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
@@ -171,9 +172,18 @@ class Song {
       artist = (json['artist'] ?? '').toString(),
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
-      trackCover = json['track_cover'] == true;
+      trackCover = json['track_cover'] == true,
+      albumCover = json['cover_path'] != null;
   final int id, workId, durationMs, ordinal;
-  final bool trackCover;
+  final bool trackCover, albumCover;
+  Work get albumWork => Work.fromJson({
+    'id': workId,
+    'source_id': 0,
+    'title': album,
+    'author': artist,
+    'content_type': 'music',
+    'cover_path': albumCover ? 'available' : null,
+  });
   Track get track => Track.fromJson({
     'id': id,
     'title': title,
