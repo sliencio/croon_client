@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as audio;
 
 import 'client_state.dart';
+import 'localization.dart';
 
 CroonMediaHandler? mediaHandler;
 
@@ -17,9 +18,9 @@ Future<void> initializeMediaControls() async {
   }
   mediaHandler = await AudioService.init(
     builder: CroonMediaHandler.new,
-    config: const AudioServiceConfig(
+    config: AudioServiceConfig(
       androidNotificationChannelId: 'com.croon.croon_client.playback',
-      androidNotificationChannelName: 'Croon 播放',
+      androidNotificationChannelName: 'Croon · ${croonText("播放")}',
       androidStopForegroundOnPause: false,
     ),
   );

@@ -12,6 +12,7 @@ import 'cache_storage.dart';
 import 'cache_storage_stub.dart'
     if (dart.library.io) 'cache_storage_io.dart'
     as platform;
+import 'localization.dart';
 
 class CachedTrack {
   CachedTrack(this.work, this.track, this.file, this.bytes);
@@ -240,7 +241,7 @@ class AudioCache extends ChangeNotifier {
       }
     } catch (_) {
       _storage = null;
-      error = '无法读取本地缓存';
+      error = croonText("无法读取本地缓存");
     } finally {
       _initialized = true;
       _changed();
@@ -342,7 +343,7 @@ class AudioCache extends ChangeNotifier {
 
   Future<void> enqueue(Work work, Track track) async {
     await ready;
-    if (!available || _closed) throw StateError('当前无法使用本地缓存');
+    if (!available || _closed) throw StateError(croonText("当前无法使用本地缓存"));
     if (contains(track.id)) return;
     error = null;
     _failed = null;
@@ -386,7 +387,7 @@ class AudioCache extends ChangeNotifier {
             const Duration(seconds: 15),
             onTimeout: () {
               _cancel(job);
-              throw TimeoutException('缓存请求超时');
+              throw TimeoutException(croonText("缓存请求超时"));
             },
           );
       final mime = response.headers['content-type']?.split(';').first.trim();
@@ -397,7 +398,7 @@ class AudioCache extends ChangeNotifier {
         _cancel(job);
         throw ApiException(
           response.statusCode,
-          '无法下载音轨（${response.statusCode}）',
+          croonText("无法下载音轨（{0}）", [response.statusCode]),
         );
       }
       const extensions = {
@@ -454,7 +455,7 @@ class AudioCache extends ChangeNotifier {
           !_closed) {
         _failed = job;
         if (job.automatic) _skipped.add(job.track.id);
-        error = '《${job.track.title}》缓存失败：$e';
+        error = croonText("《{0}》缓存失败：{1}", [job.track.title, e]);
       }
     } finally {
       if (file != null && !_entries.containsKey(job.track.id)) {
@@ -535,5 +536,5 @@ class AudioCache extends ChangeNotifier {
 class _CacheLimit implements Exception {
   const _CacheLimit();
   @override
-  String toString() => '已达到有声书自动缓存容量上限';
+  String toString() => croonText("已达到有声书自动缓存容量上限");
 }

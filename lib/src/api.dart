@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'localization.dart';
 
 class ApiException implements Exception {
   ApiException(this.status, this.message, [this.body]);
@@ -18,7 +19,10 @@ class CroonApi {
   String? token;
   Map<String, dynamic>? member;
 
-  static Uri parseAddress(String input) {
+  static Uri parseAddress(
+    String input, {
+    CroonTranslator translate = croonText,
+  }) {
     final uri = Uri.tryParse(input.trim());
     if (uri == null ||
         !['http', 'https'].contains(uri.scheme) ||
@@ -26,7 +30,7 @@ class CroonApi {
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         uri.hasFragment) {
-      throw const FormatException('请输入有效的服务器地址，例如 https://example.com');
+      throw FormatException(translate("请输入有效的服务器地址，例如 https://example.com"));
     }
     return uri.replace(path: uri.path.replaceAll(RegExp(r'/+$'), ''));
   }
@@ -46,6 +50,7 @@ class CroonApi {
   }) async {
     final request = http.Request(method, uri(path, query));
     request.headers['Accept'] = 'application/json';
+    request.headers['Accept-Language'] = croonLocale.toLanguageTag();
     if (authenticated && token != null) {
       request.headers['Authorization'] = 'Bearer $token';
     }
@@ -70,7 +75,7 @@ class CroonApi {
       final message = error is Map ? error['message']?.toString() : null;
       throw ApiException(
         response.statusCode,
-        message ?? '服务器请求失败（${response.statusCode}）',
+        message ?? croonText("服务器请求失败（{0}）", [response.statusCode]),
         map,
       );
     }

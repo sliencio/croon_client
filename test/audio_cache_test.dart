@@ -177,7 +177,7 @@ void main() {
     await cache.enqueue(_work(9, 'music'), _track(99));
     await _settle(cache);
     expect(await cache.uriFor(99), isNull);
-    expect(cache.error, contains('缓存失败'));
+    expect(cache.error, contains(_track(99).title));
     expect(await dir.list().toList(), isEmpty);
   });
 

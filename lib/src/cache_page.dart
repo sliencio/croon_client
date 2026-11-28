@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'audio_cache.dart';
 import 'client_state.dart';
+import 'localization.dart';
 
 class TrackCacheButton extends StatelessWidget {
   const TrackCacheButton({
@@ -25,10 +26,10 @@ class TrackCacheButton extends StatelessWidget {
       final downloading = cache.downloading(track.id);
       return IconButton(
         tooltip: cached
-            ? '已缓存'
+            ? context.croonText("已缓存")
             : downloading
-            ? '正在缓存'
-            : '缓存音轨',
+            ? context.croonText("正在缓存")
+            : context.croonText("缓存音轨"),
         icon: downloading
             ? const SizedBox.square(
                 dimension: 18,
@@ -68,17 +69,23 @@ class CachePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(state.offline ? '离线缓存' : '缓存管理'),
+      title: Text(
+        state.offline ? context.croonText("离线缓存") : context.croonText("缓存管理"),
+      ),
       actions: [
         if (offlineAction != null)
           TextButton(
             onPressed: offlineAction,
-            child: Text(state.sessionExpired ? '重新登录' : '连接其他服务器'),
+            child: Text(
+              state.sessionExpired
+                  ? context.croonText("重新登录")
+                  : context.croonText("连接其他服务器"),
+            ),
           ),
         if (logout != null)
           IconButton(
             onPressed: logout,
-            tooltip: '退出登录',
+            tooltip: context.croonText("退出登录"),
             icon: const Icon(Icons.logout),
           ),
       ],
@@ -91,28 +98,36 @@ class CachePage extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         if (!cache.available) {
-          return Center(child: Text(cache.error ?? '此平台不支持音频离线缓存。'));
+          return Center(
+            child: Text(cache.error ?? context.croonText("此平台不支持音频离线缓存。")),
+          );
         }
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
-            const ListTile(title: Text('有声书缓存策略')),
+            ListTile(title: Text(context.croonText("有声书缓存策略"))),
             SwitchListTile(
-              title: const Text('Wi-Fi 下自动缓存后续章节'),
-              subtitle: const Text('听完一集后自动清理这一集的缓存。'),
+              title: Text(context.croonText("Wi-Fi 下自动缓存后续章节")),
+              subtitle: Text(context.croonText("听完一集后自动清理这一集的缓存。")),
               value: cache.autoEnabled,
               onChanged: (value) =>
                   _perform(context, () => cache.setPolicy(enabled: value)),
             ),
             ListTile(
-              title: const Text('自动缓存集数'),
-              subtitle: Text(cache.onWifi ? '当前已连接 Wi-Fi' : '连接 Wi-Fi 后开始自动缓存'),
+              title: Text(context.croonText("自动缓存集数")),
+              subtitle: Text(
+                cache.onWifi
+                    ? context.croonText("当前已连接 Wi-Fi")
+                    : context.croonText("连接 Wi-Fi 后开始自动缓存"),
+              ),
               trailing: DropdownButton<int>(
                 value: cache.episodeCount,
                 items: List.generate(
                   20,
-                  (i) =>
-                      DropdownMenuItem(value: i + 1, child: Text('${i + 1} 集')),
+                  (i) => DropdownMenuItem(
+                    value: i + 1,
+                    child: Text(context.croonText("{0} 集", [i + 1])),
+                  ),
                 ),
                 onChanged: !cache.autoEnabled
                     ? null
@@ -127,7 +142,7 @@ class CachePage extends StatelessWidget {
               ),
             ),
             ListTile(
-              title: const Text('有声书自动缓存上限'),
+              title: Text(context.croonText("有声书自动缓存上限")),
               trailing: DropdownButton<int>(
                 value: cache.autoLimitMiB,
                 items: [
@@ -145,17 +160,19 @@ class CachePage extends StatelessWidget {
               ),
             ),
             ListTile(
-              title: Text('缓存占用 ${_size(cache.bytesUsed)}'),
+              title: Text(
+                context.croonText("缓存占用 {0}", [_size(cache.bytesUsed)]),
+              ),
               subtitle: Text(
                 cache.freeBytes == null
-                    ? '设备剩余空间不可用'
-                    : '设备剩余 ${_size(cache.freeBytes!)}',
+                    ? context.croonText("设备剩余空间不可用")
+                    : context.croonText("设备剩余 {0}", [_size(cache.freeBytes!)]),
               ),
             ),
             if (cache.activeTitle != null)
               ListTile(
                 title: Text(
-                  '正在缓存 · ${cache.activeTitle}',
+                  context.croonText("正在缓存 · {0}", [cache.activeTitle]),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -166,31 +183,35 @@ class CachePage extends StatelessWidget {
                 ),
                 trailing: IconButton(
                   onPressed: () => cache.cancel(cache.activeId!),
-                  tooltip: '取消缓存',
+                  tooltip: context.croonText("取消缓存"),
                   icon: const Icon(Icons.close),
                 ),
               ),
             if (cache.pendingCount > 1)
-              ListTile(title: Text('${cache.pendingCount - 1} 个等待缓存')),
+              ListTile(
+                title: Text(
+                  context.croonText("{0} 个等待缓存", [cache.pendingCount - 1]),
+                ),
+              ),
             if (cache.error != null)
               ListTile(
                 title: Text(cache.error!),
                 trailing: cache.canRetry && !state.offline
                     ? TextButton(
                         onPressed: () => _perform(context, cache.retry),
-                        child: const Text('重试'),
+                        child: Text(context.croonText("重试")),
                       )
                     : null,
               ),
             const Divider(),
             _items(
               context,
-              '有声书',
+              false,
               cache.entries.where((e) => e.work.contentType == 'audiobook'),
             ),
             _items(
               context,
-              '音乐',
+              true,
               cache.entries.where((e) => e.work.contentType == 'music'),
             ),
           ],
@@ -201,53 +222,56 @@ class CachePage extends StatelessWidget {
 
   Widget _items(
     BuildContext context,
-    String label,
+    bool music,
     Iterable<CachedTrack> entries,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ListTile(
-        title: Text('$label · ${entries.length}'),
-        trailing: entries.isEmpty
-            ? null
-            : TextButton(
-                onPressed: () => _perform(
-                  context,
-                  () => _deleteBatch(context, label, entries),
-                ),
-                child: const Text('批量移除'),
-              ),
-        subtitle: label == '音乐' ? const Text('已缓存的歌曲可重复播放，可手动移除。') : null,
-      ),
-      if (entries.isEmpty) const ListTile(title: Text('暂无缓存')),
-      for (final entry in entries)
+  ) {
+    final label = music ? context.croonText("音乐") : context.croonText("有声书");
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         ListTile(
-          leading: Icon(label == '音乐' ? Icons.music_note : Icons.headphones),
-          title: Text(
-            entry.track.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            '${entry.work.title} · ${(entry.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: IconButton(
-            tooltip: '移除缓存',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => _perform(context, () async {
-              if (state.currentTrack?.id == entry.track.id &&
-                  !state.playbackEnded) {
-                throw StateError('请先切换音轨再移除当前缓存');
-              }
-              await state.cache.remove(entry.track.id);
-            }),
-          ),
-          onTap: () => _perform(context, () => open(entry)),
+          title: Text('$label · ${entries.length}'),
+          trailing: entries.isEmpty
+              ? null
+              : TextButton(
+                  onPressed: () =>
+                      _perform(context, () => _deleteBatch(context, entries)),
+                  child: Text(context.croonText("批量移除")),
+                ),
+          subtitle: music
+              ? Text(context.croonText("已缓存的歌曲可重复播放，可手动移除。"))
+              : null,
         ),
-    ],
-  );
+        if (entries.isEmpty) ListTile(title: Text(context.croonText("暂无缓存"))),
+        for (final entry in entries)
+          ListTile(
+            leading: Icon(music ? Icons.music_note : Icons.headphones),
+            title: Text(
+              entry.track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              '${entry.work.title} · ${(entry.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: IconButton(
+              tooltip: context.croonText("移除缓存"),
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => _perform(context, () async {
+                if (state.currentTrack?.id == entry.track.id &&
+                    !state.playbackEnded) {
+                  throw StateError(context.croonText("请先切换音轨再移除当前缓存"));
+                }
+                await state.cache.remove(entry.track.id);
+              }),
+            ),
+            onTap: () => _perform(context, () => open(entry)),
+          ),
+      ],
+    );
+  }
 
   String _size(int bytes) => bytes >= 1024 * 1024 * 1024
       ? '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB'
@@ -255,26 +279,25 @@ class CachePage extends StatelessWidget {
 
   Future<void> _deleteBatch(
     BuildContext context,
-    String label,
     Iterable<CachedTrack> entries,
   ) async {
     final ids = entries
         .map((entry) => entry.track.id)
         .where((id) => id != state.currentTrack?.id || state.playbackEnded)
         .toList();
-    if (ids.isEmpty) throw StateError('请先切换音轨再移除当前缓存');
+    if (ids.isEmpty) throw StateError(context.croonText("请先切换音轨再移除当前缓存"));
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text('移除 ${ids.length} 个$label缓存？'),
+        title: Text(context.croonText("{0} 项已缓存，是否移除？", [ids.length])),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('取消'),
+            child: Text(context.croonText("取消")),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('移除'),
+            child: Text(context.croonText("移除")),
           ),
         ],
       ),

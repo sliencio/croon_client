@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:croon_client/main.dart';
 import 'package:croon_client/src/api.dart';
+import 'package:croon_client/src/localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,7 +9,12 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    binding.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+  });
+  tearDown(binding.platformDispatcher.clearLocalesTestValue);
   test('登录后携带鉴权并解析真实作品', () async {
     final calls = <http.Request>[];
     final api = CroonApi(
@@ -55,6 +61,7 @@ void main() {
     expect(work.title, '山野来信');
     expect(work.trackCount, 3);
     expect(calls.length, 2);
+    expect(calls.first.headers['Accept-Language'], croonLocale.toLanguageTag());
     api.close();
   });
 
@@ -108,6 +115,30 @@ void main() {
     await tester.pump();
     expect(find.textContaining('请输入有效的服务器地址'), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(3));
+  });
+
+  testWidgets('登录页匹配系统首选语言并设置文字方向', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [
+      Locale('ko', 'KR'),
+      Locale('ar', 'EG'),
+      Locale('en', 'US'),
+    ];
+    await tester.pumpWidget(const CroonApp());
+    await tester.pumpAndSettle();
+    final button = find.text('تسجيل الدخول');
+    expect(button, findsOneWidget);
+    expect(Directionality.of(tester.element(button)), TextDirection.rtl);
+  });
+
+  testWidgets('地区区分繁体中文，不支持的语言回退英语', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'HK')];
+    await tester.pumpWidget(const CroonApp());
+    await tester.pumpAndSettle();
+    expect(find.text('登入'), findsOneWidget);
+
+    tester.platformDispatcher.localesTestValue = const [Locale('ko')];
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
   });
   testWidgets('登录后展示服务端作品并加载章节', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -213,9 +244,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('暂无书签'), findsOneWidget);
     expect(requests, contains('GET /works/7/bookmarks'));
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     await tester.tap(find.text('媒体库').last);
     await tester.pumpAndSettle();
@@ -225,7 +256,7 @@ void main() {
     expect(find.text('第一章'), findsOneWidget);
     expect(requests, contains('GET /works/7/tracks'));
     expect(requests, contains('GET /works'));
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     await tester.tap(find.text('音乐').last);
     await tester.pumpAndSettle();

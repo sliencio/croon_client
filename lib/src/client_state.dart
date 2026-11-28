@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'api.dart';
 import 'audio_cache.dart';
+import 'localization.dart';
 import 'media_controls.dart';
 
 class ClientState extends ChangeNotifier {
@@ -18,7 +19,7 @@ class ClientState extends ChangeNotifier {
           unawaited(
             _completeTrack()
                 .catchError((Object e) {
-                  error = '切换音轨失败：$e';
+                  error = croonText("切换音轨失败：{0}", [e]);
                   notifyListeners();
                 })
                 .whenComplete(() => _changingTrack = false),
@@ -99,8 +100,11 @@ class ClientState extends ChangeNotifier {
               position = remote;
               syncingConflict = true;
             }
-            error =
-                '其他设备已更新《${currentWork?.id == entry.key ? currentWork!.title : '有声书'}》的进度，已保留服务器进度。';
+            error = croonText("其他设备已更新《{0}》的进度，已保留服务器进度。", [
+              currentWork?.id == entry.key
+                  ? currentWork!.title
+                  : croonText("有声书"),
+            ]);
             notifyListeners();
           } else {
             break;
@@ -162,8 +166,8 @@ class ClientState extends ChangeNotifier {
     libraryLoading = true;
     libraryError = null;
     notifyListeners();
-    final songs = type == 'music' && view == '歌曲';
-    final artists = type == 'music' && view == '歌手';
+    final songs = type == 'music' && view == 'songs';
+    final artists = type == 'music' && view == 'artists';
     final path = songs
         ? '/music/songs'
         : artists
@@ -226,7 +230,9 @@ class ClientState extends ChangeNotifier {
       libraryHasMore = page.isNotEmpty && _libraryOffset < libraryTotal;
       libraryRows = [...libraryRows, ...visible];
     } catch (e) {
-      if (generation == _libraryGeneration) libraryError = '媒体库加载失败：$e';
+      if (generation == _libraryGeneration) {
+        libraryError = croonText("媒体库加载失败：{0}", [e]);
+      }
     } finally {
       if (generation == _libraryGeneration) {
         libraryLoading = false;
@@ -297,7 +303,7 @@ class ClientState extends ChangeNotifier {
 
     await Future.wait([
       load(
-        '最近收听',
+        croonText("最近收听"),
         () async => recent = await api.list(
           '/recent',
           'items',
@@ -305,24 +311,26 @@ class ClientState extends ChangeNotifier {
         ),
       ),
       load(
-        '收藏',
+        croonText("收藏"),
         () async => favorites = (await api.listAll(
           '/favorites',
           'works',
         )).map(Work.fromJson).toList(),
       ),
       load(
-        '媒体源',
+        croonText("媒体源"),
         () async => sources = await api.list('/library/sources', 'sources'),
       ),
       load(
-        '歌单与书单',
+        croonText("歌单与书单"),
         () async => playlists = await api.list('/playlists', 'playlists'),
       ),
-      load('统计', () async => stats = await api.get('/stats')),
+      load(croonText("统计"), () async => stats = await api.get('/stats')),
     ]);
     if (sectionErrors.isNotEmpty) {
-      error = '${sectionErrors.keys.join('、')}加载失败';
+      error = croonText("以下内容加载失败：{0}", [
+        sectionErrors.keys.join(croonLocale.languageCode == 'zh' ? '、' : ', '),
+      ]);
     }
     loading = false;
     notifyListeners();
@@ -344,7 +352,7 @@ class ClientState extends ChangeNotifier {
     await cache.ready;
     final local = cache.tracksFor(entry.work.id);
     if (!local.any((track) => track.id == entry.track.id)) {
-      throw StateError('本地缓存已移除');
+      throw StateError(croonText("本地缓存已移除"));
     }
     unawaited(saveProgress());
     await player.stop();
@@ -522,7 +530,7 @@ class ClientState extends ChangeNotifier {
       if (local != null) {
         await player.setFilePath(local.toFilePath(), initialPosition: resume);
       } else {
-        if (_localOnly) throw StateError('此音轨未缓存');
+        if (_localOnly) throw StateError(croonText("此音轨未缓存"));
         final target = api.audioUri(track.id, includeToken: kIsWeb);
         await player.setUrl(
           target.toString(),
@@ -540,12 +548,12 @@ class ClientState extends ChangeNotifier {
       cache.updatePlayback(work, tracks, index);
       unawaited(
         player.play().catchError((Object e) {
-          error = '播放失败：$e';
+          error = croonText("播放失败：{0}", [e]);
           notifyListeners();
         }),
       );
     } catch (e) {
-      error = '无法播放：$e';
+      error = croonText("无法播放：{0}", [e]);
       notifyListeners();
       rethrow;
     }
@@ -628,7 +636,7 @@ class ClientState extends ChangeNotifier {
       try {
         await cache.trackCompleted(work, completed);
       } catch (_) {
-        error = '已听完，但无法清理本地缓存。可在缓存管理中手动删除。';
+        error = croonText("已听完，但无法清理本地缓存。可在缓存管理中手动删除。");
         notifyListeners();
       }
     }
@@ -692,7 +700,7 @@ class ClientState extends ChangeNotifier {
             if (!offline) unawaited(syncPendingProgress());
           })
           .catchError((Object e) {
-            error = '无法保存本地收听进度：$e';
+            error = croonText("无法保存本地收听进度：{0}", [e]);
             notifyListeners();
           });
     }
@@ -715,12 +723,12 @@ class ClientState extends ChangeNotifier {
       } on ApiException catch (e) {
         if (e.status == 409) {
           syncingConflict = true;
-          error = '其他设备更新了播放进度，已暂停同步。请重新打开作品以加载最新进度。';
+          error = croonText("其他设备更新了播放进度，已暂停同步。请重新打开作品以加载最新进度。");
         } else {
-          error = '播放进度保存失败：$e';
+          error = croonText("播放进度保存失败：{0}", [e]);
         }
       } catch (e) {
-        error = '播放进度保存失败：$e';
+        error = croonText("播放进度保存失败：{0}", [e]);
       }
       notifyListeners();
     });

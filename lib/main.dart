@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'src/api.dart';
 import 'src/audio_cache.dart';
 import 'src/client_state.dart';
 import 'src/cache_page.dart';
 import 'src/media_controls.dart';
 import 'src/saved_session.dart';
+import 'src/localization.dart';
 
 part 'src/player_page.dart';
 
@@ -27,6 +29,9 @@ class CroonApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Croon',
+    supportedLocales: croonLocales,
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    localeListResolutionCallback: (locales, _) => resolveCroonLocale(locales),
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
@@ -112,9 +117,12 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> login() async {
     CroonApi? api;
     try {
-      final uri = CroonApi.parseAddress(address.text);
+      final uri = CroonApi.parseAddress(
+        address.text,
+        translate: context.croonText,
+      );
       if (handle.text.trim().isEmpty || secret.text.isEmpty) {
-        throw const FormatException('请输入账号和密码');
+        throw FormatException(context.croonText("请输入账号和密码"));
       }
       setState(() {
         busy = true;
@@ -140,7 +148,7 @@ class _LoginPageState extends State<LoginPage> {
       );
     } catch (e) {
       api?.close();
-      if (mounted) setState(() => error = '连接失败：$e');
+      if (mounted) setState(() => error = context.croonText("连接失败：{0}", [e]));
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -159,8 +167,8 @@ class _LoginPageState extends State<LoginPage> {
             shrinkWrap: true,
             padding: const EdgeInsets.all(28),
             children: [
-              const Text(
-                '听',
+              Text(
+                context.croonText("听"),
                 style: TextStyle(
                   color: green,
                   fontSize: 42,
@@ -168,19 +176,22 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                '连接你的声音',
+              Text(
+                context.croonText("连接你的声音"),
                 style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
-              const Text('输入 Croon 服务端地址与账号', style: TextStyle(color: muted)),
+              Text(
+                context.croonText("输入 Croon 服务端地址与账号"),
+                style: TextStyle(color: muted),
+              ),
               const SizedBox(height: 28),
               TextField(
                 controller: address,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: '服务器地址',
+                decoration: InputDecoration(
+                  labelText: context.croonText("服务器地址"),
                   hintText: 'https://example.com',
                   border: OutlineInputBorder(),
                 ),
@@ -189,8 +200,8 @@ class _LoginPageState extends State<LoginPage> {
               TextField(
                 controller: handle,
                 autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: '账号',
+                decoration: InputDecoration(
+                  labelText: context.croonText("账号"),
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -201,8 +212,8 @@ class _LoginPageState extends State<LoginPage> {
                 onSubmitted: (_) {
                   if (!busy) login();
                 },
-                decoration: const InputDecoration(
-                  labelText: '密码',
+                decoration: InputDecoration(
+                  labelText: context.croonText("密码"),
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -219,18 +230,20 @@ class _LoginPageState extends State<LoginPage> {
                 onPressed: busy ? null : login,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text(busy ? '正在连接…' : '登录'),
+                  child: Text(
+                    busy ? context.croonText("正在连接…") : context.croonText("登录"),
+                  ),
                 ),
               ),
               if (saved != null)
                 TextButton.icon(
                   onPressed: busy ? null : openSavedSession,
                   icon: const Icon(Icons.download_done),
-                  label: const Text('继续上次会话'),
+                  label: Text(context.croonText("继续上次会话")),
                 ),
               const SizedBox(height: 14),
-              const Text(
-                '此设备会保留登录会话，以便离线打开已缓存音频。',
+              Text(
+                context.croonText("此设备会保留登录会话，以便离线打开已缓存音频。"),
                 style: TextStyle(color: muted, fontSize: 12),
               ),
             ],
@@ -252,7 +265,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   int tab = 0;
   String query = '';
   String contentType = 'audiobook';
-  String musicView = '歌曲';
+  String musicView = 'songs';
   int? source;
   Timer? _searchDebounce;
   ClientState get s => widget.state;
@@ -297,7 +310,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         ),
       );
     } catch (e) {
-      tell('打开失败：$e');
+      if (mounted) tell(context.croonText("打开失败：{0}", [e]));
     }
   }
 
@@ -338,11 +351,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                               onPressed: () {
                                 s.clearError();
                               },
-                              child: const Text('关闭'),
+                              child: Text(context.croonText("关闭")),
                             ),
                             TextButton(
                               onPressed: s.refresh,
-                              child: const Text('重试'),
+                              child: Text(context.croonText("重试")),
                             ),
                           ],
                         ),
@@ -369,16 +382,19 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               },
               backgroundColor: Colors.white,
               indicatorColor: soft,
-              destinations: const [
+              destinations: [
                 NavigationDestination(
                   icon: Icon(Icons.home_outlined),
-                  label: '主页',
+                  label: context.croonText("主页"),
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.library_books_outlined),
-                  label: '媒体库',
+                  label: context.croonText("媒体库"),
                 ),
-                NavigationDestination(icon: Icon(Icons.tune), label: '设置'),
+                NavigationDestination(
+                  icon: Icon(Icons.tune),
+                  label: context.croonText("设置"),
+                ),
               ],
             ),
           ),
@@ -387,9 +403,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: SegmentedButton<String>(
       showSelectedIcon: false,
-      segments: const [
-        ButtonSegment(value: 'audiobook', label: Text('有声书')),
-        ButtonSegment(value: 'music', label: Text('音乐')),
+      segments: [
+        ButtonSegment(
+          value: 'audiobook',
+          label: Text(context.croonText("有声书")),
+        ),
+        ButtonSegment(value: 'music', label: Text(context.croonText("音乐"))),
       ],
       selected: {contentType},
       onSelectionChanged: (value) {
@@ -397,7 +416,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           contentType = value.first;
           source = null;
           query = '';
-          musicView = '歌曲';
+          musicView = 'songs';
         });
         if (tab == 1) loadLibrary(reset: true);
       },
@@ -416,21 +435,32 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(24),
         children: [
           Text(
-            '你好，${s.api.member?['display_name'] ?? s.api.member?['handle'] ?? ''}',
+            context.croonText("你好，{0}", [
+              s.api.member?['display_name'] ?? s.api.member?['handle'] ?? '',
+            ]),
             style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
-          const Text('让喜欢的声音，陪伴今天。', style: TextStyle(color: muted)),
+          Text(
+            context.croonText("让喜欢的声音，陪伴今天。"),
+            style: TextStyle(color: muted),
+          ),
           typeSwitch(),
           Text(
-            music ? '继续播放' : '继续收听',
+            music ? context.croonText("继续播放") : context.croonText("继续收听"),
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
           if (s.loading && latest == null)
             const Center(child: CircularProgressIndicator())
           else if (latest == null)
-            panel(Text(music ? '暂无音乐播放记录，去媒体库听一首吧。' : '暂无收听记录，去媒体库选择一部作品吧。'))
+            panel(
+              Text(
+                music
+                    ? context.croonText("暂无音乐播放记录，去媒体库听一首吧。")
+                    : context.croonText("暂无收听记录，去媒体库选择一部作品吧。"),
+              ),
+            )
           else
             InkWell(
               onTap: () => open(latest),
@@ -464,7 +494,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: Text(
-                  music ? '音乐概览' : '聆听概览',
+                  music ? context.croonText("音乐概览") : context.croonText("聆听概览"),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
@@ -476,7 +506,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   context,
                   MaterialPageRoute<void>(builder: (_) => StatsPage(state: s)),
                 ),
-                child: const Text('查看详情 ›'),
+                child: Text(context.croonText("查看详情 ›")),
               ),
             ],
           ),
@@ -484,32 +514,30 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: metric(
-                  music ? '歌曲' : '作品',
+                  music ? context.croonText("歌曲") : context.croonText("作品"),
                   '${s.stats?[music ? 'music_tracks' : 'audiobook_works'] ?? '—'}',
-                  music ? '首' : '部',
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: metric(
-                  music ? '专辑' : '章节',
+                  music ? context.croonText("专辑") : context.croonText("章节"),
                   '${s.stats?[music ? 'music_albums' : 'audiobook_tracks'] ?? '—'}',
-                  music ? '张' : '章',
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          const Text(
-            '这里显示媒体库统计。',
+          Text(
+            context.croonText("这里显示媒体库统计。"),
             style: TextStyle(color: muted, fontSize: 11),
           ),
           const SizedBox(height: 26),
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  '最近收听',
+                  context.croonText("最近收听"),
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -517,11 +545,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (_) =>
-                        WorkListPage(state: s, title: '收听历史', works: recent),
+                    builder: (_) => WorkListPage(
+                      state: s,
+                      title: context.croonText("收听历史"),
+                      works: recent,
+                    ),
                   ),
                 ),
-                child: const Text('查看全部 ›'),
+                child: Text(context.croonText("查看全部 ›")),
               ),
             ],
           ),
@@ -552,21 +583,21 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           MaterialPageRoute<void>(
             builder: (_) => SongListPage(
               state: s,
-              title: name.isEmpty ? '未知歌手' : name,
+              title: name.isEmpty ? context.croonText("未知歌手") : name,
               songs: songs,
             ),
           ),
         );
       }
     } catch (e) {
-      tell('歌手作品加载失败：$e');
+      if (mounted) tell(context.croonText("歌手作品加载失败：{0}", [e]));
     }
   }
 
   Widget library() {
     final music = contentType == 'music';
-    final showSongs = music && musicView == '歌曲';
-    final showArtists = music && musicView == '歌手';
+    final showSongs = music && musicView == 'songs';
+    final showArtists = music && musicView == 'artists';
     final rows = s.libraryMatches(contentType, musicView, query, source)
         ? s.libraryRows
         : <Map<String, dynamic>>[];
@@ -591,15 +622,18 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      '我的媒体库',
+                    Text(
+                      context.croonText("我的媒体库"),
                       style: TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 5),
-                    const Text('收藏的声音，都在这里。', style: TextStyle(color: muted)),
+                    Text(
+                      context.croonText("收藏的声音，都在这里。"),
+                      style: TextStyle(color: muted),
+                    ),
                     typeSwitch(),
                     TextField(
                       key: ValueKey(contentType),
@@ -613,7 +647,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       },
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
-                        hintText: music ? '搜索歌曲、歌手、专辑' : '搜索作品、作者、演播者',
+                        hintText: music
+                            ? context.croonText("搜索歌曲、歌手、专辑")
+                            : context.croonText("搜索作品、作者、演播者"),
                         filled: true,
                         fillColor: soft,
                         border: OutlineInputBorder(
@@ -629,14 +665,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           s.sources.any((item) => item['id'] == source)
                           ? source
                           : null,
-                      decoration: const InputDecoration(
-                        labelText: '媒体源',
+                      decoration: InputDecoration(
+                        labelText: context.croonText("媒体源"),
                         border: OutlineInputBorder(),
                       ),
                       items: [
-                        const DropdownMenuItem<int?>(
+                        DropdownMenuItem<int?>(
                           value: null,
-                          child: Text('全部媒体源'),
+                          child: Text(context.croonText("全部媒体源")),
                         ),
                         ...s.sources
                             .where(
@@ -659,34 +695,46 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     if (music)
                       Wrap(
                         spacing: 8,
-                        children: ['歌曲', '专辑', '歌手', '歌单']
-                            .map(
-                              (name) => ChoiceChip(
-                                label: Text(name),
-                                selected: musicView == name,
-                                onSelected: (_) {
-                                  if (name == '歌单') {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => PlaylistsPage(
-                                          state: s,
-                                          contentType: 'music',
-                                        ),
-                                      ),
-                                    );
-                                  } else {
-                                    setState(() => musicView = name);
-                                    loadLibrary(reset: true);
-                                  }
-                                },
-                              ),
-                            )
-                            .toList(),
+                        children:
+                            [
+                                  ('songs', context.croonText("歌曲")),
+                                  ('albums', context.croonText("专辑")),
+                                  ('artists', context.croonText("歌手")),
+                                  ('playlists', context.croonText("歌单")),
+                                ]
+                                .map(
+                                  (tab) => ChoiceChip(
+                                    label: Text(tab.$2),
+                                    selected: musicView == tab.$1,
+                                    onSelected: (_) {
+                                      if (tab.$1 == 'playlists') {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => PlaylistsPage(
+                                              state: s,
+                                              contentType: 'music',
+                                            ),
+                                          ),
+                                        );
+                                      } else {
+                                        setState(() => musicView = tab.$1);
+                                        loadLibrary(reset: true);
+                                      }
+                                    },
+                                  ),
+                                )
+                                .toList(),
                       ),
                     const SizedBox(height: 16),
                     Text(
-                      music ? '我的$musicView' : '我的有声书',
+                      music
+                          ? switch (musicView) {
+                              'artists' => context.croonText("我的歌手"),
+                              'albums' => context.croonText("我的专辑"),
+                              _ => context.croonText("我的歌曲"),
+                            }
+                          : context.croonText("我的有声书"),
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 17,
@@ -704,9 +752,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               const SliverToBoxAdapter()
             else if (showSongs)
               filteredSongs.isEmpty
-                  ? const SliverToBoxAdapter(
+                  ? SliverToBoxAdapter(
                       child: Center(
-                        child: Text('暂无歌曲', style: TextStyle(color: muted)),
+                        child: Text(
+                          context.croonText("暂无歌曲"),
+                          style: TextStyle(color: muted),
+                        ),
                       ),
                     )
                   : SliverList.builder(
@@ -722,7 +773,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           ),
                           title: Text(song.title),
                           subtitle: Text(
-                            '${song.artist.isEmpty ? '未知歌手' : song.artist} · ${song.album}',
+                            '${song.artist.isEmpty ? context.croonText("未知歌手") : song.artist} · ${song.album}',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -740,7 +791,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                               await s.openSongs(filteredSongs, i);
                               if (mounted) await showPlayer();
                             } catch (e) {
-                              tell('播放失败：$e');
+                              if (context.mounted) {
+                                tell(context.croonText("播放失败：{0}", [e]));
+                              }
                             }
                           },
                         );
@@ -748,9 +801,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     )
             else if (showArtists)
               filteredArtists.isEmpty
-                  ? const SliverToBoxAdapter(
+                  ? SliverToBoxAdapter(
                       child: Center(
-                        child: Text('暂无歌手', style: TextStyle(color: muted)),
+                        child: Text(
+                          context.croonText("暂无歌手"),
+                          style: TextStyle(color: muted),
+                        ),
                       ),
                     )
                   : SliverList.builder(
@@ -762,18 +818,26 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           leading: const CircleAvatar(
                             child: Icon(Icons.person_outline),
                           ),
-                          title: Text(name.isEmpty ? '未知歌手' : name),
+                          title: Text(
+                            name.isEmpty ? context.croonText("未知歌手") : name,
+                          ),
                           subtitle: Text(
-                            '${artist['album_count']} 张专辑 · ${artist['track_count']} 首歌',
+                            context.croonText("{0} 张专辑 · {1} 首歌", [
+                              artist['album_count'],
+                              artist['track_count'],
+                            ]),
                           ),
                           onTap: () => openArtist(name),
                         );
                       },
                     )
             else if (filteredWorks.isEmpty)
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: Center(
-                  child: Text('暂无作品', style: TextStyle(color: muted)),
+                  child: Text(
+                    context.croonText("暂无作品"),
+                    style: TextStyle(color: muted),
+                  ),
                 ),
               )
             else
@@ -822,7 +886,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   child: TextButton(
                     onPressed: s.libraryLoading ? null : () => loadLibrary(),
                     child: Text(
-                      s.libraryError ?? (s.libraryLoading ? '正在加载…' : '加载更多'),
+                      s.libraryError ??
+                          (s.libraryLoading
+                              ? context.croonText("正在加载…")
+                              : context.croonText("加载更多")),
                     ),
                   ),
                 ),
@@ -849,48 +916,54 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       await s.saveProgress();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      tell('退出登录失败：$e');
+      if (mounted) tell(context.croonText("退出登录失败：{0}", [e]));
     }
   }
 
   Widget settings() => ListView(
     padding: const EdgeInsets.all(24),
     children: [
-      const Text(
-        '设置',
+      Text(
+        context.croonText("设置"),
         style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
       ),
       const SizedBox(height: 5),
       Text(
-        '当前账号：${s.api.member?['handle'] ?? ''}',
+        context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
         style: const TextStyle(color: muted),
       ),
       const SizedBox(height: 22),
       entry(
         Icons.history,
-        '收听历史',
+        context.croonText("收听历史"),
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) =>
-                WorkListPage(state: s, title: '收听历史', works: recentWorks(s)),
+            builder: (_) => WorkListPage(
+              state: s,
+              title: context.croonText("收听历史"),
+              works: recentWorks(s),
+            ),
           ),
         ),
       ),
       entry(
         Icons.favorite_outline,
-        '收藏',
+        context.croonText("收藏"),
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) =>
-                WorkListPage(state: s, title: '收藏', works: s.favorites),
+            builder: (_) => WorkListPage(
+              state: s,
+              title: context.croonText("收藏"),
+              works: s.favorites,
+            ),
           ),
         ),
       ),
       entry(
         Icons.playlist_play,
-        '书单',
+        context.croonText("书单"),
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(builder: (_) => PlaylistsPage(state: s)),
@@ -898,7 +971,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ),
       entry(
         Icons.bar_chart,
-        '媒体库统计',
+        context.croonText("媒体库统计"),
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(builder: (_) => StatsPage(state: s)),
@@ -906,7 +979,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ),
       entry(
         Icons.storage,
-        '媒体源',
+        context.croonText("媒体源"),
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
@@ -914,7 +987,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ),
       entry(
         Icons.download_outlined,
-        '缓存管理',
+        context.croonText("缓存管理"),
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(
@@ -937,7 +1010,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ),
       entry(
         Icons.bookmarks_outlined,
-        '书签',
+        context.croonText("书签"),
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(builder: (_) => BookmarksPage(state: s)),
@@ -945,14 +1018,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ),
       entry(
         Icons.info_outline,
-        '关于',
+        context.croonText("关于"),
         () => showAboutDialog(
           context: context,
           applicationName: 'Croon',
-          applicationVersion: '0.2.0',
+          applicationVersion: '0.2.1',
         ),
       ),
-      entry(Icons.logout, '退出登录', logout),
+      entry(Icons.logout, context.croonText("退出登录"), logout),
     ],
   );
   Widget entry(IconData icon, String name, VoidCallback action) => Padding(
@@ -1010,10 +1083,17 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 ),
               ),
               IconButton(
-                tooltip: s.player.playing ? '暂停' : '播放',
-                onPressed: () => unawaited(
-                  s.togglePlayback().catchError((Object e) => tell('播放失败：$e')),
-                ),
+                tooltip: s.player.playing
+                    ? context.croonText("暂停")
+                    : context.croonText("播放"),
+                onPressed: () async {
+                  try {
+                    await s.togglePlayback();
+                  } catch (e) {
+                    if (!mounted) return;
+                    tell(context.croonText("播放失败：{0}", [e]));
+                  }
+                },
                 icon: Icon(
                   s.player.playing ? Icons.pause : Icons.play_arrow,
                   color: green,
@@ -1038,7 +1118,7 @@ Widget panel(Widget child) => Container(
   ),
   child: child,
 );
-Widget metric(String label, String value, String unit) => Container(
+Widget metric(String label, String value) => Container(
   height: 96,
   padding: const EdgeInsets.all(16),
   decoration: BoxDecoration(
@@ -1051,7 +1131,7 @@ Widget metric(String label, String value, String unit) => Container(
       Text(label, style: const TextStyle(color: muted)),
       const Spacer(),
       Text(
-        '$value $unit',
+        value,
         style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
       ),
     ],
@@ -1126,7 +1206,7 @@ class _WorkPageState extends State<WorkPage> {
       if (widget.state.tracks.isEmpty) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('该作品没有音轨')));
+        ).showSnackBar(SnackBar(content: Text(context.croonText("该作品没有音轨"))));
         return;
       }
       await Navigator.push(
@@ -1139,9 +1219,9 @@ class _WorkPageState extends State<WorkPage> {
       await widget.state.refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('播放失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("播放失败：{0}", [e]))),
+        );
       }
     }
   }
@@ -1153,7 +1233,7 @@ class _WorkPageState extends State<WorkPage> {
     if (lists.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('请先在设置中创建书单')));
+      ).showSnackBar(SnackBar(content: Text(context.croonText("请先在设置中创建书单"))));
       return;
     }
     final selected = await showModalBottomSheet<int>(
@@ -1162,7 +1242,7 @@ class _WorkPageState extends State<WorkPage> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const ListTile(title: Text('添加到书单')),
+            ListTile(title: Text(context.croonText("添加到书单"))),
             ...lists.map(
               (p) => ListTile(
                 title: Text('${p['title']}'),
@@ -1183,13 +1263,13 @@ class _WorkPageState extends State<WorkPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('已添加到书单')));
+        ).showSnackBar(SnackBar(content: Text(context.croonText("已添加到书单"))));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('添加失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("添加失败：{0}", [e]))),
+        );
       }
     }
   }
@@ -1205,15 +1285,19 @@ class _WorkPageState extends State<WorkPage> {
           title: Text(w.title),
           actions: [
             IconButton(
-              tooltip: favorite ? '取消收藏' : '收藏',
+              tooltip: favorite
+                  ? context.croonText("取消收藏")
+                  : context.croonText("收藏"),
               onPressed: () async {
                 try {
                   await s.toggleFavorite(w);
                 } catch (e) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text('操作失败：$e')));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(context.croonText("操作失败：{0}", [e])),
+                      ),
+                    );
                   }
                 }
               },
@@ -1248,17 +1332,17 @@ class _WorkPageState extends State<WorkPage> {
                 FilledButton.icon(
                   onPressed: () => play(),
                   icon: const Icon(Icons.play_arrow),
-                  label: const Text('继续播放'),
+                  label: Text(context.croonText("继续播放")),
                 ),
                 if (w.contentType == 'audiobook')
                   OutlinedButton.icon(
                     onPressed: addToPlaylist,
                     icon: const Icon(Icons.playlist_add),
-                    label: const Text('加入书单'),
+                    label: Text(context.croonText("加入书单")),
                   ),
                 const SizedBox(height: 24),
                 Text(
-                  '${w.contentType == 'music' ? '歌曲' : '章节'} · ${w.trackCount}',
+                  '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${w.trackCount}',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
@@ -1267,11 +1351,17 @@ class _WorkPageState extends State<WorkPage> {
                 FutureBuilder<List<Track>>(
                   future: tracks,
                   builder: (context, snap) {
-                    if (snap.hasError) return Text('加载章节失败：${snap.error}');
+                    if (snap.hasError) {
+                      return Text(
+                        context.croonText("加载章节失败：{0}", [snap.error]),
+                      );
+                    }
                     if (!snap.hasData) {
                       return const Center(child: CircularProgressIndicator());
                     }
-                    if (snap.data!.isEmpty) return const Text('暂无章节');
+                    if (snap.data!.isEmpty) {
+                      return Text(context.croonText("暂无章节"));
+                    }
                     return Column(
                       children: snap.data!
                           .map(
@@ -1333,9 +1423,9 @@ class _WorkListPageState extends State<WorkListPage> {
       if (mounted) setState(() => works.remove(work));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('移除失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("移除失败：{0}", [e]))),
+        );
       }
     } finally {
       if (mounted) setState(() => removing.remove(work.id));
@@ -1346,8 +1436,11 @@ class _WorkListPageState extends State<WorkListPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title)),
     body: works.isEmpty
-        ? const Center(
-            child: Text('暂无内容', style: TextStyle(color: muted)),
+        ? Center(
+            child: Text(
+              context.croonText("暂无内容"),
+              style: TextStyle(color: muted),
+            ),
           )
         : ListView.builder(
             itemCount: works.length,
@@ -1363,7 +1456,7 @@ class _WorkListPageState extends State<WorkListPage> {
                         onPressed: removing.contains(work.id)
                             ? null
                             : () => remove(work),
-                        tooltip: '移出书单',
+                        tooltip: context.croonText("移出书单"),
                         icon: const Icon(Icons.remove_circle_outline),
                       ),
                 onTap: () => Navigator.push(
@@ -1407,11 +1500,15 @@ class _BookmarksPageState extends State<BookmarksPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('书签')),
+    appBar: AppBar(title: Text(context.croonText("书签"))),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: future,
       builder: (context, snap) {
-        if (snap.hasError) return Center(child: Text('加载失败：${snap.error}'));
+        if (snap.hasError) {
+          return Center(
+            child: Text(context.croonText("加载失败：{0}", [snap.error])),
+          );
+        }
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -1420,7 +1517,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
               .map(Work.fromJson)
               .where((work) => work.contentType == 'audiobook')
               .toList();
-          if (works.isEmpty) return const Center(child: Text('暂无有声书'));
+          if (works.isEmpty) {
+            return Center(child: Text(context.croonText("暂无有声书")));
+          }
           return ListView.builder(
             itemCount: works.length,
             itemBuilder: (context, i) {
@@ -1439,17 +1538,23 @@ class _BookmarksPageState extends State<BookmarksPage> {
             },
           );
         }
-        if (snap.data!.isEmpty) return const Center(child: Text('暂无书签'));
+        if (snap.data!.isEmpty) {
+          return Center(child: Text(context.croonText("暂无书签")));
+        }
         return ListView(
           children: snap.data!
               .map(
                 (b) => ListTile(
                   title: Text(
-                    '位置 ${formatDuration(Duration(milliseconds: (b['offset_ms'] as num).toInt()))}',
+                    context.croonText("位置 {0}", [
+                      formatDuration(
+                        Duration(milliseconds: (b['offset_ms'] as num).toInt()),
+                      ),
+                    ]),
                   ),
                   subtitle: Text('${b['note'] ?? ''}'),
                   trailing: IconButton(
-                    tooltip: '删除书签',
+                    tooltip: context.croonText("删除书签"),
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () async {
                       try {
@@ -1460,9 +1565,11 @@ class _BookmarksPageState extends State<BookmarksPage> {
                         setState(load);
                       } catch (e) {
                         if (context.mounted) {
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text('删除失败：$e')));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(context.croonText("删除失败：{0}", [e])),
+                            ),
+                          );
                         }
                       }
                     },
@@ -1486,9 +1593,11 @@ class _BookmarksPageState extends State<BookmarksPage> {
                       }
                     } catch (e) {
                       if (context.mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text('播放失败：$e')));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(context.croonText("播放失败：{0}", [e])),
+                          ),
+                        );
                       }
                     }
                   },
@@ -1512,7 +1621,7 @@ Future<void> addSongToPlaylist(
   if (lists.isEmpty) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('请先创建音乐歌单')));
+    ).showSnackBar(SnackBar(content: Text(context.croonText("请先创建音乐歌单"))));
     return;
   }
   final id = await showModalBottomSheet<int>(
@@ -1521,7 +1630,7 @@ Future<void> addSongToPlaylist(
       child: ListView(
         shrinkWrap: true,
         children: [
-          const ListTile(title: Text('添加到歌单')),
+          ListTile(title: Text(context.croonText("添加到歌单"))),
           ...lists.map(
             (p) => ListTile(
               title: Text('${p['title']}'),
@@ -1539,13 +1648,13 @@ Future<void> addSongToPlaylist(
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('已添加到歌单')));
+      ).showSnackBar(SnackBar(content: Text(context.croonText("已添加到歌单"))));
     }
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('添加失败：$e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.croonText("添加失败：{0}", [e]))),
+      );
     }
   }
 }
@@ -1622,7 +1731,7 @@ class _SongListPageState extends State<SongListPage> {
       leading: const Icon(Icons.music_note, color: green),
       title: Text(song.title),
       subtitle: Text(
-        '${song.artist.isEmpty ? '未知歌手' : song.artist} · ${song.album}',
+        '${song.artist.isEmpty ? context.croonText("未知歌手") : song.artist} · ${song.album}',
       ),
       trailing: editing
           ? Row(
@@ -1630,7 +1739,7 @@ class _SongListPageState extends State<SongListPage> {
               children: [
                 IconButton(
                   onPressed: saving ? null : () => remove(song),
-                  tooltip: '移出歌单',
+                  tooltip: context.croonText("移出歌单"),
                   icon: const Icon(Icons.remove_circle_outline),
                 ),
                 if (!saving)
@@ -1671,12 +1780,14 @@ class _SongListPageState extends State<SongListPage> {
         if (widget.playlistId != null)
           TextButton(
             onPressed: saving ? null : () => setState(() => editing = !editing),
-            child: Text(editing ? '完成' : '编辑'),
+            child: Text(
+              editing ? context.croonText("完成") : context.croonText("编辑"),
+            ),
           ),
       ],
     ),
     body: songs.isEmpty
-        ? const Center(child: Text('暂无歌曲'))
+        ? Center(child: Text(context.croonText("暂无歌曲")))
         : editing
         ? ReorderableListView.builder(
             itemCount: songs.length,
@@ -1698,23 +1809,23 @@ class SongActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopupMenuButton<String>(
-    tooltip: '歌曲操作',
+    tooltip: context.croonText("歌曲操作"),
     itemBuilder: (_) => [
       PopupMenuItem(
         value: 'next',
         enabled:
             state.currentWork?.contentType == 'music' &&
             state.currentTrack?.id != song.id,
-        child: const Text('下一首播放'),
+        child: Text(context.croonText("下一首播放")),
       ),
-      const PopupMenuItem(value: 'playlist', child: Text('添加到歌单')),
+      PopupMenuItem(value: 'playlist', child: Text(context.croonText("添加到歌单"))),
     ],
     onSelected: (action) {
       if (action == 'next') {
         state.playNext(song);
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('已加入下一首')));
+        ).showSnackBar(SnackBar(content: Text(context.croonText("已加入下一首"))));
       } else {
         unawaited(addSongToPlaylist(context, state, song));
       }
@@ -1743,21 +1854,27 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
     final title = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(editing ? '重命名' : (music ? '新建歌单' : '新建书单')),
+        title: Text(
+          editing
+              ? context.croonText("重命名")
+              : (music ? context.croonText("新建歌单") : context.croonText("新建书单")),
+        ),
         content: TextFormField(
           initialValue: initial,
           onChanged: (value) => name = value,
           autofocus: true,
-          decoration: const InputDecoration(labelText: '名称'),
+          decoration: InputDecoration(labelText: context.croonText("名称")),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('取消'),
+            child: Text(context.croonText("取消")),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, name.trim()),
-            child: Text(editing ? '保存' : '创建'),
+            child: Text(
+              editing ? context.croonText("保存") : context.croonText("创建"),
+            ),
           ),
         ],
       ),
@@ -1775,9 +1892,9 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
       await widget.state.refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("保存失败：{0}", [e]))),
+        );
       }
     }
   }
@@ -1786,15 +1903,15 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('删除「${playlist['title']}」？'),
+        title: Text(context.croonText("删除「{0}」？", [playlist['title']])),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.croonText("取消")),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.croonText("删除")),
           ),
         ],
       ),
@@ -1805,9 +1922,9 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
       await widget.state.refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('删除失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("删除失败：{0}", [e]))),
+        );
       }
     }
   }
@@ -1859,9 +1976,9 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('加载失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("加载失败：{0}", [e]))),
+        );
       }
     }
   }
@@ -1877,17 +1994,25 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
           .toList();
       return Scaffold(
         appBar: AppBar(
-          title: Text(music ? '歌单' : '书单'),
+          title: Text(
+            music ? context.croonText("歌单") : context.croonText("书单"),
+          ),
           actions: [
             IconButton(
-              tooltip: music ? '新建歌单' : '新建书单',
+              tooltip: music
+                  ? context.croonText("新建歌单")
+                  : context.croonText("新建书单"),
               onPressed: create,
               icon: const Icon(Icons.add),
             ),
           ],
         ),
         body: lists.isEmpty
-            ? Center(child: Text(music ? '暂无歌单' : '暂无书单'))
+            ? Center(
+                child: Text(
+                  music ? context.croonText("暂无歌单") : context.croonText("暂无书单"),
+                ),
+              )
             : ListView(
                 children: lists
                     .map(
@@ -1895,12 +2020,20 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                         leading: const Icon(Icons.queue_music, color: green),
                         title: Text('${p['title']}'),
                         subtitle: Text(
-                          '${p['item_count']} ${music ? '首歌曲' : '部作品'}',
+                          context.croonText(music ? "{0} 首歌曲" : "{0} 部作品", [
+                            p['item_count'],
+                          ]),
                         ),
                         trailing: PopupMenuButton<String>(
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'rename', child: Text('重命名')),
-                            PopupMenuItem(value: 'delete', child: Text('删除')),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text(context.croonText("重命名")),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text(context.croonText("删除")),
+                            ),
                           ],
                           onSelected: (action) =>
                               action == 'rename' ? create(p) : delete(p),
@@ -1922,26 +2055,26 @@ class StatsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final stats = state.stats;
     final values = [
-      ('作品', '${stats?['works'] ?? '—'}'),
-      ('音轨', '${stats?['tracks'] ?? '—'}'),
-      ('媒体源', '${stats?['sources'] ?? '—'}'),
-      ('进度记录', '${stats?['listening'] ?? '—'}'),
+      (context.croonText("作品"), '${stats?['works'] ?? '—'}'),
+      (context.croonText("音轨"), '${stats?['tracks'] ?? '—'}'),
+      (context.croonText("媒体源"), '${stats?['sources'] ?? '—'}'),
+      (context.croonText("进度记录"), '${stats?['listening'] ?? '—'}'),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('媒体库统计')),
+      appBar: AppBar(title: Text(context.croonText("媒体库统计"))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),
           child: ListView(
             padding: const EdgeInsets.all(24),
             children: [
-              const Text(
-                '服务端汇总',
+              Text(
+                context.croonText("服务端汇总"),
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
-              const Text(
-                '此数据来自服务端全站统计，并非个人累计收听时长。',
+              Text(
+                context.croonText("此数据来自服务端全站统计，并非个人累计收听时长。"),
                 style: TextStyle(color: muted, fontSize: 12),
               ),
               const SizedBox(height: 16),
@@ -1953,7 +2086,7 @@ class StatsPage extends StatelessWidget {
                       .map(
                         (v) => SizedBox(
                           width: (constraints.maxWidth - 12) / 2,
-                          child: metric(v.$1, v.$2, ''),
+                          child: metric(v.$1, v.$2),
                         ),
                       )
                       .toList(),
@@ -1986,15 +2119,15 @@ class _SourcesPageState extends State<SourcesPage> {
       );
       await widget.state.refresh();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('扫描完成，媒体库已刷新。')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("扫描完成，媒体库已刷新。"))),
+        );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('扫描失败：$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("扫描失败：{0}", [e]))),
+        );
       }
     } finally {
       if (mounted) setState(() => scanning.remove(id));
@@ -2006,17 +2139,17 @@ class _SourcesPageState extends State<SourcesPage> {
     animation: widget.state,
     builder: (context, _) => Scaffold(
       appBar: AppBar(
-        title: const Text('媒体源'),
+        title: Text(context.croonText("媒体源")),
         actions: [
           IconButton(
             onPressed: widget.state.refresh,
             icon: const Icon(Icons.refresh),
-            tooltip: '刷新',
+            tooltip: context.croonText("刷新"),
           ),
         ],
       ),
       body: widget.state.sources.isEmpty
-          ? const Center(child: Text('暂无媒体源'))
+          ? Center(child: Text(context.croonText("暂无媒体源")))
           : ListView(
               children: widget.state.sources.map((source) {
                 final id = source['id'] as int;
@@ -2029,7 +2162,11 @@ class _SourcesPageState extends State<SourcesPage> {
                           onPressed: scanning.contains(id)
                               ? null
                               : () => scan(id),
-                          child: Text(scanning.contains(id) ? '扫描中' : '扫描'),
+                          child: Text(
+                            scanning.contains(id)
+                                ? context.croonText("扫描中")
+                                : context.croonText("扫描"),
+                          ),
                         )
                       : null,
                 );

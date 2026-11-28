@@ -29,7 +29,11 @@ class _PlayerPageState extends State<PlayerPage> {
     builder: (sheet) => SafeArea(
       child: Column(
         children: [
-          ListTile(title: Text(music ? '播放队列' : '章节目录')),
+          ListTile(
+            title: Text(
+              music ? context.croonText("播放队列") : context.croonText("章节目录"),
+            ),
+          ),
           Expanded(
             child: ListView.builder(
               itemCount: s.tracks.length,
@@ -66,17 +70,17 @@ class _PlayerPageState extends State<PlayerPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const ListTile(title: Text('定时关闭')),
+          ListTile(title: Text(context.croonText("定时关闭"))),
           for (final minutes in [15, 30, 45, 60])
             ListTile(
-              title: Text('$minutes 分钟后'),
+              title: Text(context.croonText("{0} 分钟后", [minutes])),
               onTap: () {
                 s.setSleepTimer(Duration(minutes: minutes));
                 Navigator.pop(sheet);
               },
             ),
           ListTile(
-            title: const Text('取消定时'),
+            title: Text(context.croonText("取消定时")),
             onTap: () {
               s.setSleepTimer(null);
               Navigator.pop(sheet);
@@ -88,7 +92,7 @@ class _PlayerPageState extends State<PlayerPage> {
   );
 
   Widget _speed() => PopupMenuButton<double>(
-    tooltip: '播放倍速',
+    tooltip: context.croonText("播放倍速"),
     initialValue: s.bookSpeed,
     onSelected: (value) => _run(() => s.setBookSpeed(value)),
     itemBuilder: (_) => [
@@ -125,7 +129,9 @@ class _PlayerPageState extends State<PlayerPage> {
     builder: (context, _) {
       final work = s.currentWork;
       if (work == null) {
-        return const Scaffold(body: Center(child: Text('没有播放中的作品')));
+        return Scaffold(
+          body: Center(child: Text(context.croonText("没有播放中的作品"))),
+        );
       }
       final track = s.currentTrack;
       final music = work.contentType == 'music';
@@ -145,19 +151,21 @@ class _PlayerPageState extends State<PlayerPage> {
 
       return Scaffold(
         appBar: AppBar(
-          title: Text(music ? '正在播放' : '正在听书'),
+          title: Text(
+            music ? context.croonText("正在播放") : context.croonText("正在听书"),
+          ),
           actions: [
             if (track != null)
               TrackCacheButton(state: s, work: work, track: track),
             if (!music)
               IconButton(
-                tooltip: '添加书签',
+                tooltip: context.croonText("添加书签"),
                 onPressed: () => _run(() async {
                   await s.addBookmark();
                   if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(const SnackBar(content: Text('书签已保存')));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(context.croonText("书签已保存"))),
+                    );
                   }
                 }),
                 icon: const Icon(Icons.bookmark_add_outlined),
@@ -221,10 +229,10 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                         ),
                       if (track != null && s.cache.contains(track.id))
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(top: 6),
                           child: Text(
-                            '已缓存',
+                            context.croonText("已缓存"),
                             textAlign: TextAlign.center,
                             style: TextStyle(color: green, fontSize: 12),
                           ),
@@ -241,7 +249,11 @@ class _PlayerPageState extends State<PlayerPage> {
                                 Icons.repeat_one,
                                 Icons.shuffle,
                               ][s.playbackMode],
-                              ['顺序播放', '单曲循环', '随机播放'][s.playbackMode],
+                              [
+                                context.croonText("顺序播放"),
+                                context.croonText("单曲循环"),
+                                context.croonText("随机播放"),
+                              ][s.playbackMode],
                               s.cyclePlaybackMode,
                             )
                           else
@@ -249,19 +261,21 @@ class _PlayerPageState extends State<PlayerPage> {
                           if (music)
                             _playerTool(
                               Icons.lyrics_outlined,
-                              showLyrics ? '封面' : '歌词',
+                              showLyrics
+                                  ? context.croonText("封面")
+                                  : context.croonText("歌词"),
                               () => setState(() => showLyrics = !showLyrics),
                             )
                           else
                             _playerTool(
                               Icons.history,
-                              '收听历史',
+                              context.croonText("收听历史"),
                               () => Navigator.push(
                                 context,
                                 MaterialPageRoute<void>(
                                   builder: (_) => WorkListPage(
                                     state: s,
-                                    title: '收听历史',
+                                    title: context.croonText("收听历史"),
                                     works: recentWorks(s),
                                   ),
                                 ),
@@ -269,12 +283,16 @@ class _PlayerPageState extends State<PlayerPage> {
                             ),
                           _playerTool(
                             Icons.bedtime_outlined,
-                            s.sleepUntil == null ? '定时关闭' : '已定时',
+                            s.sleepUntil == null
+                                ? context.croonText("定时关闭")
+                                : context.croonText("已定时"),
                             _sleep,
                           ),
                           _playerTool(
                             Icons.format_list_bulleted,
-                            music ? '播放队列' : '章节目录',
+                            music
+                                ? context.croonText("播放队列")
+                                : context.croonText("章节目录"),
                             () => _queue(music),
                           ),
                         ],
@@ -316,7 +334,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         children: [
                           if (!music)
                             IconButton(
-                              tooltip: '后退 15 秒',
+                              tooltip: context.croonText("后退 15 秒"),
                               onPressed: () => jump(-15),
                               icon: const Text(
                                 '−15',
@@ -324,7 +342,9 @@ class _PlayerPageState extends State<PlayerPage> {
                               ),
                             ),
                           IconButton(
-                            tooltip: music ? '上一首' : '上一章',
+                            tooltip: music
+                                ? context.croonText("上一首")
+                                : context.croonText("上一章"),
                             onPressed: s.trackIndex > 0
                                 ? () =>
                                       _run(() => s.startTrack(s.trackIndex - 1))
@@ -341,11 +361,15 @@ class _PlayerPageState extends State<PlayerPage> {
                             ),
                             child: Icon(
                               playing ? Icons.pause : Icons.play_arrow,
-                              semanticLabel: playing ? '暂停' : '播放',
+                              semanticLabel: playing
+                                  ? context.croonText("暂停")
+                                  : context.croonText("播放"),
                             ),
                           ),
                           IconButton(
-                            tooltip: music ? '下一首' : '下一章',
+                            tooltip: music
+                                ? context.croonText("下一首")
+                                : context.croonText("下一章"),
                             onPressed:
                                 track != null &&
                                     s.trackIndex + 1 < s.tracks.length
@@ -356,7 +380,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                           if (!music)
                             IconButton(
-                              tooltip: '前进 30 秒',
+                              tooltip: context.croonText("前进 30 秒"),
                               onPressed: () => jump(30),
                               icon: const Icon(Icons.forward_30),
                             ),
@@ -462,8 +486,8 @@ class _LyricsViewState extends State<LyricsView> {
   @override
   Widget build(BuildContext context) {
     if (_lines.isEmpty) {
-      return const Center(
-        child: Text('暂无歌词', style: TextStyle(color: muted)),
+      return Center(
+        child: Text(context.croonText("暂无歌词"), style: TextStyle(color: muted)),
       );
     }
     return ListView.builder(
