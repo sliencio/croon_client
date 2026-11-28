@@ -11,6 +11,7 @@ import 'src/client_state.dart';
 import 'src/cache_page.dart';
 import 'src/chapter_label.dart';
 import 'src/chapter_playback.dart';
+import 'src/desktop_window.dart';
 import 'src/media_controls.dart';
 import 'src/playback_device.dart';
 import 'src/saved_session.dart';
@@ -20,10 +21,12 @@ part 'src/appearance.dart';
 part 'src/player_page.dart';
 part 'src/session_pages.dart';
 part 'src/library_pages.dart';
+part 'src/mini_windows.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeMediaControls();
+  await DesktopWindow.instance.initialize();
   runApp(const CroonApp());
 }
 
@@ -108,7 +111,7 @@ class _CroonAppState extends State<CroonApp> {
             value: Theme.of(context).brightness == Brightness.dark
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,
-            child: child!,
+            child: _DesktopWindowHost(child: child!),
           );
         },
         home: LoginPage(apiFactory: widget.apiFactory),
@@ -143,6 +146,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _activeClient.value = s;
+    });
   }
 
   @override
@@ -160,6 +166,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (_activeClient.value == s) _activeClient.value = null;
     _searchDebounce?.cancel();
     _search.dispose();
     _searchFocus.dispose();
@@ -203,86 +210,117 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     animation: s,
     builder: (context, _) => s.showOfflineLibrary
         ? offlineShell()
-        : Scaffold(
-            body: SafeArea(
-              bottom: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 620),
-                  child: Column(
-                    children: [
-                      if (s.offline)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(context.croonText("正在重新连接…")),
-                              ),
-                              TextButton(
-                                onPressed: s.reconnect,
-                                child: Text(context.croonText("重试")),
-                              ),
-                            ],
-                          ),
+        : _adaptiveScaffold(
+            index: tab,
+            onSelect: (v) {
+              if (v != 1) _searchFocus.unfocus();
+              setState(() => tab = v);
+              if (v == 1 &&
+                  !s.libraryMatches(contentType, musicView, query, source)) {
+                loadLibrary();
+              }
+            },
+            items: [
+              (Icons.home_outlined, context.croonText("主页")),
+              (Icons.library_books_outlined, context.croonText("媒体库")),
+              (Icons.tune, context.croonText("设置")),
+            ],
+            body: Column(
+              children: [
+                if (s.offline)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(context.croonText("正在重新连接…"))),
+                        TextButton(
+                          onPressed: s.reconnect,
+                          child: Text(context.croonText("重试")),
                         ),
-                      if (s.error != null)
-                        MaterialBanner(
-                          content: Text(s.error!),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                s.clearError();
-                              },
-                              child: Text(context.croonText("关闭")),
-                            ),
-                            TextButton(
-                              onPressed: s.refresh,
-                              child: Text(context.croonText("重试")),
-                            ),
-                          ],
-                        ),
-                      Expanded(
-                        child: IndexedStack(
-                          index: tab,
-                          children: [home(), library(), settings()],
-                        ),
+                      ],
+                    ),
+                  ),
+                if (s.error != null)
+                  MaterialBanner(
+                    content: Text(s.error!),
+                    actions: [
+                      TextButton(
+                        onPressed: () {
+                          s.clearError();
+                        },
+                        child: Text(context.croonText("关闭")),
                       ),
-                      if (s.currentWork != null) mini(),
+                      TextButton(
+                        onPressed: s.refresh,
+                        child: Text(context.croonText("重试")),
+                      ),
                     ],
                   ),
+                Expanded(
+                  child: IndexedStack(
+                    index: tab,
+                    children: [home(), library(), settings()],
+                  ),
                 ),
-              ),
-            ),
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: tab,
-              onDestinationSelected: (v) {
-                if (v != 1) _searchFocus.unfocus();
-                setState(() => tab = v);
-                if (v == 1 &&
-                    !s.libraryMatches(contentType, musicView, query, source)) {
-                  loadLibrary();
-                }
-              },
-              backgroundColor: context.colors.surfaceContainerLow,
-              indicatorColor: context.colors.secondaryContainer,
-              destinations: [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  label: context.croonText("主页"),
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.library_books_outlined),
-                  label: context.croonText("媒体库"),
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.tune),
-                  label: context.croonText("设置"),
-                ),
+                if (s.currentWork != null) mini(),
               ],
             ),
           ),
   );
+
+  /// Phones get a bottom bar; wide windows (desktop, tablets) get a side rail
+  /// and a roomier content column.
+  Widget _adaptiveScaffold({
+    required int index,
+    required ValueChanged<int> onSelect,
+    required List<(IconData, String)> items,
+    required Widget body,
+  }) {
+    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final content = SafeArea(
+      bottom: false,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: wide ? 980 : 620),
+          child: body,
+        ),
+      ),
+    );
+    if (!wide) {
+      return Scaffold(
+        body: content,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: index,
+          onDestinationSelected: onSelect,
+          backgroundColor: context.colors.surfaceContainerLow,
+          indicatorColor: context.colors.secondaryContainer,
+          destinations: [
+            for (final (icon, label) in items)
+              NavigationDestination(icon: Icon(icon), label: label),
+          ],
+        ),
+      );
+    }
+    return Scaffold(
+      body: Row(
+        children: [
+          NavigationRail(
+            selectedIndex: index,
+            onDestinationSelected: onSelect,
+            labelType: NavigationRailLabelType.all,
+            backgroundColor: context.colors.surfaceContainerLow,
+            indicatorColor: context.colors.secondaryContainer,
+            destinations: [
+              for (final (icon, label) in items)
+                NavigationRailDestination(icon: Icon(icon), label: Text(label)),
+            ],
+          ),
+          Expanded(child: content),
+        ],
+      ),
+    );
+  }
+
   Widget typeSwitch() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: SegmentedButton<String>(
@@ -827,7 +865,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                 sliver: SliverGrid.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: c.maxWidth >= 540 ? 4 : 3,
+                    crossAxisCount: (c.maxWidth / 135).floor().clamp(3, 8),
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
                     mainAxisExtent: 205,
@@ -914,43 +952,25 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   int offlineTab = 0;
 
   /// Offline mode: only the cached library and account switching remain.
-  Widget offlineShell() => Scaffold(
-    body: SafeArea(
-      bottom: false,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: Column(
-            children: [
-              Expanded(
-                child: IndexedStack(
-                  index: offlineTab,
-                  children: [offlineLibrary(), offlineSettings()],
-                ),
-              ),
-              if (s.currentWork != null) mini(),
-            ],
+  Widget offlineShell() => _adaptiveScaffold(
+    index: offlineTab,
+    onSelect: (v) {
+      if (v != 0) _searchFocus.unfocus();
+      setState(() => offlineTab = v);
+    },
+    items: [
+      (Icons.library_books_outlined, context.croonText("媒体库")),
+      (Icons.tune, context.croonText("设置")),
+    ],
+    body: Column(
+      children: [
+        Expanded(
+          child: IndexedStack(
+            index: offlineTab,
+            children: [offlineLibrary(), offlineSettings()],
           ),
         ),
-      ),
-    ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: offlineTab,
-      onDestinationSelected: (v) {
-        if (v != 0) _searchFocus.unfocus();
-        setState(() => offlineTab = v);
-      },
-      backgroundColor: context.colors.surfaceContainerLow,
-      indicatorColor: context.colors.secondaryContainer,
-      destinations: [
-        NavigationDestination(
-          icon: const Icon(Icons.library_books_outlined),
-          label: context.croonText("媒体库"),
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.tune),
-          label: context.croonText("设置"),
-        ),
+        if (s.currentWork != null) mini(),
       ],
     ),
   );
@@ -1066,7 +1086,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         sliver: SliverGrid.builder(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: MediaQuery.sizeOf(context).width >= 540 ? 4 : 3,
+            crossAxisCount:
+                ((MediaQuery.sizeOf(context).width.clamp(0, 980) - 48) / 135)
+                    .floor()
+                    .clamp(3, 8),
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
             mainAxisExtent: 205,
@@ -1275,6 +1298,18 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
         ),
       ),
+      if (DesktopWindow.instance.supported) ...[
+        entry(
+          Icons.picture_in_picture_alt_outlined,
+          context.croonText("小窗模式"),
+          () => DesktopWindow.instance.setMode(DesktopWindowMode.mini),
+        ),
+        entry(
+          Icons.crop_7_5_outlined,
+          context.croonText("小小窗模式"),
+          () => DesktopWindow.instance.setMode(DesktopWindowMode.micro),
+        ),
+      ],
       entry(
         Icons.switch_account_outlined,
         context.croonText("切换账号"),
@@ -1303,70 +1338,87 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     child: Material(
       color: context.colors.secondaryContainer,
       borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: showPlayer,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            children: [
-              WorkCover(
-                api: s.api,
-                work: s.currentWork!,
-                size: 44,
-                trackCoverId: s.musicCoverId,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                children: [
+                  WorkCover(
+                    api: s.api,
+                    work: s.currentWork!,
+                    size: 44,
+                    trackCoverId: s.musicCoverId,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
                       s.currentWork!.contentType == 'music'
                           ? s.currentTrack?.title ?? s.currentWork!.title
-                          : bookLine(s.currentWork!),
+                          : s.currentWork!.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    Text(
-                      s.currentWork!.contentType == 'music'
-                          ? s.currentWork!.author
-                          : s.currentChapterLabel(context),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.colors.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
+                  ),
+                  IconButton(
+                    tooltip: s.player.playing || s.waitingForPlayback
+                        ? context.croonText("暂停")
+                        : context.croonText("播放"),
+                    onPressed: () async {
+                      try {
+                        await s.togglePlayback();
+                      } catch (e) {
+                        if (!mounted) return;
+                        tell(context.croonText("播放失败：{0}", [e]));
+                      }
+                    },
+                    icon: Icon(
+                      s.player.playing || s.waitingForPlayback
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      size: 30,
+                      color: context.colors.primary,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              IconButton(
-                tooltip: s.player.playing || s.waitingForPlayback
-                    ? context.croonText("暂停")
-                    : context.croonText("播放"),
-                onPressed: () async {
-                  try {
-                    await s.togglePlayback();
-                  } catch (e) {
-                    if (!mounted) return;
-                    tell(context.croonText("播放失败：{0}", [e]));
-                  }
-                },
-                icon: Icon(
-                  s.player.playing || s.waitingForPlayback
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded,
-                  size: 30,
-                  color: context.colors.primary,
-                ),
-              ),
-            ],
-          ),
+            ),
+            _MiniProgress(state: s),
+          ],
         ),
       ),
     ),
+  );
+}
+
+/// Thin playback progress along the bottom edge of the mini player.
+class _MiniProgress extends StatelessWidget {
+  const _MiniProgress({required this.state});
+  final ClientState state;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<Duration>(
+    stream: state.player.positionStream,
+    initialData: state.player.position,
+    builder: (context, snapshot) {
+      final total =
+          (state.player.duration ??
+                  Duration(milliseconds: state.currentTrack?.durationMs ?? 0))
+              .inMilliseconds;
+      final value = total > 0
+          ? ((snapshot.data?.inMilliseconds ?? 0) / total).clamp(0.0, 1.0)
+          : 0.0;
+      return LinearProgressIndicator(
+        value: value,
+        minHeight: 3,
+        backgroundColor: context.colors.primary.withValues(alpha: .15),
+      );
+    },
   );
 }
 
@@ -1627,7 +1679,7 @@ class _WorkPageState extends State<WorkPage> {
         ),
         body: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
+            constraints: const BoxConstraints(maxWidth: 860),
             child: CustomScrollView(
               slivers: [
                 SliverPadding(

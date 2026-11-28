@@ -5,6 +5,7 @@ import 'package:croon_client/src/api.dart';
 import 'package:croon_client/src/saved_session.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -42,6 +43,32 @@ void main() {
       );
     },
   );
+
+  test('accounts and passwords survive an unreadable keychain', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final vault = SessionVault();
+    final profile = SavedSession(
+      cacheAddress: Uri.parse('https://croon.example'),
+      wan: Uri.parse('https://croon.example'),
+      token: 'secret-token',
+      rememberToken: 'device',
+      member: {'id': 3, 'handle': 'reader'},
+    );
+    vault.select(profile);
+    await vault.save();
+    await vault.savePassword(profile.id, 'pw');
+
+    // The keychain loses everything (re-signed build, cleared data, ...).
+    FlutterSecureStorage.setMockInitialValues({});
+    final reopened = SessionVault();
+    await reopened.load();
+    expect(reopened.accounts.single.handle, 'reader');
+    expect(reopened.accounts.single.addresses, [profile.wan]);
+    expect(reopened.accounts.single.token, isEmpty);
+    expect(reopened.selected?.id, profile.id);
+    expect(await reopened.readPassword(profile.id), isNull);
+  });
 
   test('auto sign-in uses the reachable route without waiting for LAN', () async {
     final lan = Uri.parse('http://croon.local');

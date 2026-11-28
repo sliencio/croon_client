@@ -299,9 +299,10 @@ void main() {
       tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
       'example.com',
     );
+    // The password is remembered, so signing back in needs no retyping.
     expect(
       tester.widget<TextField>(find.byType(TextField).at(3)).controller!.text,
-      isEmpty,
+      'pwd',
     );
   });
   testWidgets('登录后展示服务端作品并加载章节', (tester) async {
@@ -486,6 +487,42 @@ void main() {
     expect(find.text('真实作品'), findsNothing);
     expect(requests, contains('GET /music/songs'));
   });
+  testWidgets('宽窗口使用侧边导航栏，窄窗口使用底部导航栏', (tester) async {
+    final app = CroonApp(
+      apiFactory: (uri) => CroonApi(
+        uri,
+        client: MockClient((request) async {
+          final payload = switch (request.url.path) {
+            '/session' => {
+              'token': 'access',
+              'member': {'id': 1, 'handle': 'reader'},
+            },
+            _ => <String, Object>{},
+          };
+          return http.Response(jsonEncode(payload), 200);
+        }),
+      ),
+    );
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'example.com');
+    await tester.enterText(find.byType(TextField).at(2), 'reader');
+    await tester.enterText(find.byType(TextField).at(3), 'pwd');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+  });
+
   testWidgets('保存多个服务器并可切换到指定账号的离线缓存', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));

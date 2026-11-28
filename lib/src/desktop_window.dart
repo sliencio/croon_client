@@ -1,0 +1,94 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:window_manager/window_manager.dart';
+
+/// The three shapes of the desktop window: the full app, a small player
+/// strip, and a tiny always-on-top control.
+enum DesktopWindowMode { normal, mini, micro }
+
+class DesktopWindow extends ChangeNotifier {
+  DesktopWindow._();
+  static final instance = DesktopWindow._();
+
+  static const normalMinimum = Size(760, 520);
+  static const miniSize = Size(560, 176);
+  static const miniMinimum = Size(420, 176);
+  static const microSize = Size(300, 88);
+  static const microMinimum = Size(240, 88);
+
+  bool get supported =>
+      !kIsWeb &&
+      const {
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+      }.contains(defaultTargetPlatform);
+
+  DesktopWindowMode _mode = DesktopWindowMode.normal;
+  DesktopWindowMode get mode => _mode;
+  bool get isMini => _mode == DesktopWindowMode.mini;
+  bool get isMicro => _mode == DesktopWindowMode.micro;
+
+  /// The size the main UI is laid out at while a smaller window is showing.
+  Size normalSize = const Size(1100, 720);
+  Rect? _normalBounds;
+  bool _busy = false;
+
+  Future<void> initialize() async {
+    if (!supported) return;
+    await windowManager.ensureInitialized();
+    await windowManager.waitUntilReadyToShow(
+      const WindowOptions(
+        size: Size(1100, 720),
+        minimumSize: normalMinimum,
+        center: true,
+        title: 'Croon',
+      ),
+      () async {
+        await windowManager.show();
+        await windowManager.focus();
+      },
+    );
+  }
+
+  Future<void> setMode(DesktopWindowMode next) async {
+    if (!supported || next == _mode || _busy) return;
+    _busy = true;
+    final previous = _mode;
+    try {
+      if (next == DesktopWindowMode.normal) {
+        await windowManager.setAlwaysOnTop(false);
+        await windowManager.setTitleBarStyle(TitleBarStyle.normal);
+        await windowManager.setMinimumSize(normalMinimum);
+        final bounds = _normalBounds;
+        if (bounds != null) await windowManager.setBounds(bounds);
+        _normalBounds = null;
+      } else {
+        if (previous == DesktopWindowMode.normal) {
+          _normalBounds = await windowManager.getBounds();
+          normalSize = _normalBounds!.size;
+        }
+        final size = next == DesktopWindowMode.micro ? microSize : miniSize;
+        // Shrink the floor first, otherwise the OS refuses the smaller size.
+        await windowManager.setMinimumSize(
+          next == DesktopWindowMode.micro ? microMinimum : miniMinimum,
+        );
+        await windowManager.setTitleBarStyle(
+          TitleBarStyle.hidden,
+          windowButtonVisibility: false,
+        );
+        await windowManager.setSize(size);
+        await windowManager.setAlwaysOnTop(true);
+      }
+      _mode = next;
+      notifyListeners();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> startDragging() => windowManager.startDragging();
+  Future<void> close() => windowManager.close();
+}

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 
@@ -53,6 +54,25 @@ class SavedSession {
     'cache_server_id': cacheServerId,
     'member': member,
   };
+
+  /// Everything except the secrets, kept in ordinary app storage so accounts
+  /// stay listed (and usable offline) even if the keychain cannot be read.
+  Map<String, Object?> toMeta() => {
+    ...toJson(),
+    'token': '',
+    'remember_token': null,
+  };
+
+  /// The same account without its session, as left behind by signing out.
+  SavedSession signedOut() => SavedSession(
+    cacheAddress: cacheAddress,
+    wan: wan,
+    lan: lan,
+    token: '',
+    member: member,
+    serverId: serverId,
+    cacheServerId: cacheServerId,
+  );
 
   CroonApi api(Uri address, CroonApi Function(Uri)? factory) =>
       (factory?.call(address) ?? CroonApi(address))
@@ -122,46 +142,91 @@ Future<CroonApi> raceConnections(
 class SessionVault {
   static const _key = 'croon.accounts';
   static const _legacyKey = 'croon.session';
+  static const _metaKey = 'croon.accounts.meta';
+  static const _localKey = 'croon.accounts.local';
   static const _storage = FlutterSecureStorage(
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
     // Unsigned macOS builds have no keychain access group to use.
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
 
-  String _passwordKey(String id) => 'croon.password.$id';
-
-  Future<String?> readPassword(String id) async {
+  Future<SharedPreferences?> _prefs() async {
     try {
-      return await _storage.read(key: _passwordKey(id));
+      return await SharedPreferences.getInstance();
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> savePassword(String id, String password) =>
-      _storage.write(key: _passwordKey(id), value: password);
+  /// Writes to the keychain and reads it back. Re-signed or sideloaded builds
+  /// can accept a write they cannot later read, so a silent failure counts.
+  Future<bool> _secureWrite(String key, String value) async {
+    try {
+      await _storage.write(key: key, value: value);
+      return await _storage.read(key: key) == value;
+    } catch (_) {
+      return false;
+    }
+  }
 
-  Future<void> deletePassword(String id) =>
-      _storage.delete(key: _passwordKey(id));
+  Future<String?> _secureRead(String key) async {
+    try {
+      return await _storage.read(key: key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _passwordKey(String id) => 'croon.password.$id';
+
+  Future<String?> readPassword(String id) async =>
+      await _secureRead(_passwordKey(id)) ??
+      (await _prefs())?.getString(_passwordKey(id));
+
+  Future<void> savePassword(String id, String password) async {
+    final prefs = await _prefs();
+    if (await _secureWrite(_passwordKey(id), password)) {
+      await prefs?.remove(_passwordKey(id));
+    } else if (!(await prefs?.setString(_passwordKey(id), password) ?? false)) {
+      throw StateError('Could not save the password');
+    }
+  }
+
+  Future<void> deletePassword(String id) async {
+    try {
+      await _storage.delete(key: _passwordKey(id));
+    } catch (_) {}
+    await (await _prefs())?.remove(_passwordKey(id));
+  }
 
   final accounts = <SavedSession>[];
   String? active;
   SavedSession? get selected =>
       accounts.where((item) => item.id == active).firstOrNull;
 
-  Future<void> load() async {
-    final raw = await _storage.read(key: _key);
-    if (raw != null) {
+  bool _parse(String raw) {
+    try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      accounts.addAll(
-        (data['accounts'] as List).cast<Map<String, dynamic>>().map(
-          SavedSession.fromJson,
-        ),
-      );
+      for (final row
+          in (data['accounts'] as List).cast<Map<String, dynamic>>()) {
+        try {
+          accounts.add(SavedSession.fromJson(row));
+        } catch (_) {
+          // One unreadable account must not hide the others.
+        }
+      }
       active = data['active'] as String?;
-      return;
-    }
-    final legacy = await _storage.read(key: _legacyKey);
+    } catch (_) {}
+    return accounts.isNotEmpty;
+  }
+
+  Future<void> load() async {
+    final prefs = await _prefs();
+    final raw = await _secureRead(_key) ?? prefs?.getString(_localKey);
+    if (raw != null && _parse(raw)) return;
+    final meta = prefs?.getString(_metaKey);
+    if (meta != null && _parse(meta)) return;
+    final legacy = await _secureRead(_legacyKey);
     if (legacy == null) return;
     final profile = SavedSession.fromJson(
       jsonDecode(legacy) as Map<String, dynamic>,
@@ -169,16 +234,30 @@ class SessionVault {
     accounts.add(profile);
     active = profile.id;
     await save();
-    await _storage.delete(key: _legacyKey);
+    try {
+      await _storage.delete(key: _legacyKey);
+    } catch (_) {}
   }
 
-  Future<void> save() => _storage.write(
-    key: _key,
-    value: jsonEncode({
+  Future<void> save() async {
+    final prefs = await _prefs();
+    final full = jsonEncode({
       'active': active,
       'accounts': accounts.map((item) => item.toJson()).toList(),
-    }),
-  );
+    });
+    await prefs?.setString(
+      _metaKey,
+      jsonEncode({
+        'active': active,
+        'accounts': accounts.map((item) => item.toMeta()).toList(),
+      }),
+    );
+    if (await _secureWrite(_key, full)) {
+      await prefs?.remove(_localKey);
+    } else if (!(await prefs?.setString(_localKey, full) ?? false)) {
+      throw StateError('Could not save accounts');
+    }
+  }
 
   void select(SavedSession profile) {
     final index = accounts.indexWhere((item) => item.id == profile.id);

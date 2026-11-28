@@ -1,6 +1,8 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "小窗模式": "Mini window",
+    "小小窗模式": "Micro window",
     "播放设置": "Playback settings",
     "无法保存播放设置": "Could not save playback settings",
     "默认后退（秒）": "Default rewind (seconds)",
@@ -291,6 +293,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "小窗模式": "Ventana mini",
+    "小小窗模式": "Ventana micro",
     "播放设置": "Ajustes de reproducción",
     "无法保存播放设置": "No se pudieron guardar los ajustes de reproducción",
     "默认后退（秒）": "Retroceso predeterminado (segundos)",
@@ -588,6 +592,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "小窗模式": "मिनी विंडो",
+    "小小窗模式": "माइक्रो विंडो",
     "播放设置": "प्लेबैक सेटिंग",
     "无法保存播放设置": "प्लेबैक सेटिंग सहेजी नहीं जा सकीं",
     "默认后退（秒）": "पीछे जाने का समय (सेकंड)",
@@ -880,6 +886,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "小窗模式": "نافذة مصغّرة",
+    "小小窗模式": "نافذة مصغّرة جدًا",
     "播放设置": "إعدادات التشغيل",
     "无法保存播放设置": "تعذر حفظ إعدادات التشغيل",
     "默认后退（秒）": "مدة الرجوع الافتراضية بالثواني",
@@ -1170,6 +1178,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "小窗模式": "Mini-fenêtre",
+    "小小窗模式": "Micro-fenêtre",
     "播放设置": "Paramètres de lecture",
     "无法保存播放设置": "Impossible d’enregistrer les paramètres de lecture",
     "默认后退（秒）": "Recul par défaut (secondes)",
@@ -1471,6 +1481,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "小窗模式": "Mini janela",
+    "小小窗模式": "Micro janela",
     "播放设置": "Configurações de reprodução",
     "无法保存播放设置": "Não foi possível salvar as configurações de reprodução",
     "默认后退（秒）": "Retrocesso padrão (segundos)",
@@ -1766,6 +1778,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "小窗模式": "Мини-окно",
+    "小小窗模式": "Микро-окно",
     "播放设置": "Настройки воспроизведения",
     "无法保存播放设置": "Не удалось сохранить настройки воспроизведения",
     "默认后退（秒）": "Шаг назад (секунды)",
@@ -2059,6 +2073,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "小窗模式": "ミニウィンドウ",
+    "小小窗模式": "マイクロウィンドウ",
     "播放设置": "再生設定",
     "无法保存播放设置": "再生設定を保存できませんでした",
     "默认后退（秒）": "巻き戻しの既定値（秒）",
@@ -2338,6 +2354,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "小窗模式": "Mini-Fenster",
+    "小小窗模式": "Mikro-Fenster",
     "播放设置": "Wiedergabeeinstellungen",
     "无法保存播放设置": "Wiedergabeeinstellungen konnten nicht gespeichert werden",
     "默认后退（秒）": "Standard-Rücksprung (Sekunden)",
@@ -2641,6 +2659,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "小窗模式": "小窗模式",
+    "小小窗模式": "小小窗模式",
     "播放设置": "播放設定",
     "无法保存播放设置": "無法儲存播放設定",
     "默认后退（秒）": "預設後退（秒）",

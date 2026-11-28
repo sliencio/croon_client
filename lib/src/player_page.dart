@@ -460,6 +460,21 @@ class _PlayerPageState extends State<PlayerPage> {
         appBar: AppBar(
           title: Text(context.croonText(music ? "正在播放" : "正在听书")),
           actions: [
+            if (DesktopWindow.instance.supported)
+              PopupMenuButton<DesktopWindowMode>(
+                icon: const Icon(Icons.picture_in_picture_alt_outlined),
+                onSelected: DesktopWindow.instance.setMode,
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: DesktopWindowMode.mini,
+                    child: Text(context.croonText("小窗模式")),
+                  ),
+                  PopupMenuItem(
+                    value: DesktopWindowMode.micro,
+                    child: Text(context.croonText("小小窗模式")),
+                  ),
+                ],
+              ),
             if (music && track != null)
               TrackCacheButton(state: s, work: work, track: track)
             else if (!music)
@@ -490,10 +505,10 @@ class _PlayerPageState extends State<PlayerPage> {
           bottom: false,
           child: Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: music ? 840 : 520),
+              constraints: const BoxConstraints(maxWidth: 840),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final wide = music && constraints.maxWidth >= 640;
+                  final wide = constraints.maxWidth >= 640;
                   final inset = constraints.maxWidth < 380 ? 12.0 : 24.0;
                   final width = constraints.maxWidth - inset * 2;
                   final height = constraints.maxHeight;

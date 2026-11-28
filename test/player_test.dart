@@ -8,6 +8,7 @@ import 'package:croon_client/src/audio_cache.dart';
 import 'package:croon_client/src/cache_storage.dart';
 import 'package:croon_client/src/chapter_playback.dart';
 import 'package:croon_client/src/client_state.dart';
+import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -436,6 +437,50 @@ void main() {
       expect(find.textContaining('003_回目'), findsNothing);
     },
   );
+
+  testWidgets('small desktop windows fit their sizes and show the chapter', (
+    tester,
+  ) async {
+    final work = Work.fromJson({
+      ..._work('audiobook').toJson(),
+      'narrator': '林间',
+      'track_count': 120,
+    });
+    final state = _state(_Audio())
+      ..currentWork = work
+      ..tracks = [
+        Track.fromJson({'id': 3, 'title': '003.mp3', 'ordinal': 3}),
+      ]
+      ..trackIndex = 0;
+    Future<void> show(Size size, Widget window) async {
+      await tester.binding.setSurfaceSize(size);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: croonLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Material(child: window),
+        ),
+      );
+      await tester.pump();
+    }
+
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await show(DesktopWindow.miniSize, SmallPlayerWindow(state: state));
+    expect(tester.takeException(), isNull);
+    expect(find.text(work.title), findsOneWidget);
+    expect(find.text('第 3/120 集'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+
+    await show(DesktopWindow.microSize, MicroPlayerWindow(state: state));
+    expect(tester.takeException(), isNull);
+    expect(find.text('3'), findsOneWidget);
+    await tester.tap(find.text('3'));
+    await tester.pump();
+    expect(find.text('3/120'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
 
   testWidgets(
     'audiobook history expands the actual chapters and device details',

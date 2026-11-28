@@ -45,7 +45,10 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _fillPassword(SavedSession profile) async {
     final saved = await _vault.readPassword(profile.id);
-    if (saved != null && mounted && _editing?.id == profile.id) {
+    if (saved != null &&
+        mounted &&
+        _secret.text.isEmpty &&
+        _handle.text == profile.handle) {
       _secret.text = saved;
     }
   }
@@ -65,6 +68,14 @@ class _LoginPageState extends State<LoginPage> {
     if (profile != null) {
       _fill(profile);
       await _activate(profile);
+      return;
+    }
+    // Signed out: still offer the most recent account's address and name.
+    final recent = _vault.accounts.lastOrNull;
+    if (recent != null) {
+      _fill(recent);
+      _editing = null;
+      if (mounted) setState(() => _restoring = false);
       return;
     }
     try {
@@ -135,17 +146,26 @@ class _LoginPageState extends State<LoginPage> {
     } on ApiException catch (error) {
       if (!mounted || activation != _activation) return;
       if (error.status == 401 || error.status == 403) {
-        await _leaveSession();
-        if (mounted && activation == _activation) {
-          setState(() {
-            _restoring = false;
-            _busy = false;
-            _error = context.croonText("登录已过期，请重新登录。");
-          });
+        // The session ended; sign in again with the saved password if any.
+        api = await _relogin(profile);
+        if (!mounted || activation != _activation) {
+          api?.close();
+          return;
         }
-        return;
+        if (api == null) {
+          await _leaveSession();
+          if (mounted && activation == _activation) {
+            setState(() {
+              _restoring = false;
+              _busy = false;
+              _error = context.croonText("登录已过期，请重新登录。");
+            });
+          }
+          return;
+        }
+      } else {
+        unavailable = true;
       }
-      unavailable = true;
     } catch (_) {
       unavailable = true;
     }
@@ -167,6 +187,33 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
     _enter(api, updated, offline: unavailable, stayOffline: offline);
+  }
+
+  Future<CroonApi?> _relogin(SavedSession profile) async {
+    final secret = await _vault.readPassword(profile.id);
+    if (secret == null || secret.isEmpty) return null;
+    CroonApi create(Uri uri) => widget.apiFactory?.call(uri) ?? CroonApi(uri);
+    CroonApi? api;
+    try {
+      api = profile.addresses.length == 1
+          ? create(profile.addresses.first)
+          : await raceConnections(profile.addresses, create, (api) async {
+              api.serverId = await api.identifyServer();
+              if (profile.serverId != null &&
+                  api.serverId != profile.serverId) {
+                throw const FormatException('Server identity mismatch');
+              }
+            });
+      if (profile.serverId != null) api.serverId ??= profile.serverId;
+      await api.login(profile.handle, secret, remember: true);
+      if (api.member?['id'] != profile.member['id']) {
+        throw const FormatException('Account identity mismatch');
+      }
+      return api;
+    } catch (_) {
+      api?.close();
+      return null;
+    }
   }
 
   Future<void> _offlineLogin() async {
@@ -357,8 +404,11 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final result = await Navigator.of(context).push<_AccountAction>(
         MaterialPageRoute(
-          builder: (_) =>
-              _AccountPage(vault: _vault, inSession: _session != null),
+          builder: (_) => _AccountPage(
+            vault: _vault,
+            inSession: _session != null,
+            offline: _session?.offline ?? false,
+          ),
         ),
       );
       if (!mounted || result == null) return;
@@ -377,17 +427,20 @@ class _LoginPageState extends State<LoginPage> {
         try {
           if (!session.offline) await session.api.revokeSession();
         } catch (_) {}
-        _vault.accounts.removeWhere((item) => item.id == profile.id);
+        // Keep the account (address, name, password) so signing back in is
+        // one tap; only its session is dropped.
+        final index = _vault.accounts.indexWhere(
+          (item) => item.id == profile.id,
+        );
+        final remaining = profile.signedOut();
+        if (index >= 0) _vault.accounts[index] = remaining;
         _vault.active = null;
-        try {
-          await _vault.deletePassword(profile.id);
-        } catch (_) {}
         await _persist();
         await _leaveSession();
         if (mounted) {
           setState(() {
-            _fill(profile);
-            _editing = null;
+            _error = null;
+            _fill(remaining);
           });
         }
       } else {
@@ -574,9 +627,13 @@ class _LoginPageState extends State<LoginPage> {
 }
 
 class _AccountPage extends StatelessWidget {
-  const _AccountPage({required this.vault, required this.inSession});
+  const _AccountPage({
+    required this.vault,
+    required this.inSession,
+    required this.offline,
+  });
   final SessionVault vault;
-  final bool inSession;
+  final bool inSession, offline;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -618,6 +675,15 @@ class _AccountPage extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        if (inSession && !offline && vault.selected != null)
+          ListTile(
+            leading: const Icon(Icons.cloud_off_outlined),
+            title: Text(context.croonText("离线登录")),
+            onTap: () => Navigator.pop(context, (
+              profile: vault.selected,
+              mode: _AccountMode.offline,
+            )),
           ),
         ListTile(
           leading: const Icon(Icons.add),
