@@ -22,6 +22,7 @@ on:
           - without-android
           - android
           - ios
+          - macos
           - windows
           - web
           - harmonyos
@@ -81,6 +82,27 @@ jobs:
           path: ios-unsigned.ipa
           if-no-files-found: error
 
+  macos:
+    if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'macos'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: 打包应用
+        run: |
+          ditto -c -k --norsrc --noextattr --keepParent build/macos/Build/Products/Release/croon_client.app macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: macos.zip
+          if-no-files-found: error
+
   windows:
     if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'windows'
     runs-on: windows-latest
@@ -129,7 +151,7 @@ jobs:
           exit 1
 
   release:
-    needs: [android, ios, windows, web, harmonyos]
+    needs: [android, ios, macos, windows, web, harmonyos]
     if: >-
       always() && inputs.platform != 'harmonyos' &&
       !contains(needs.*.result, 'failure') &&
@@ -149,6 +171,9 @@ jobs:
           fi
           if [ -d artifacts/ios-unsigned-ipa ]; then
             cp artifacts/ios-unsigned-ipa/ios-unsigned.ipa release/
+          fi
+          if [ -d artifacts/macos ]; then
+            cp artifacts/macos/macos.zip release/
           fi
           if [ -d artifacts/windows-x64 ]; then
             cp artifacts/windows-x64/windows-x64.zip release/
@@ -189,6 +214,9 @@ jobs:
             fi
             if [ -f release/ios-unsigned.ipa ]; then
               printf '%s\n' 'iOS IPA 未签名，需自行签名后安装（可用 Sideloadly、AltStore 等工具注入签名）。' >> "$notes"
+            fi
+            if [ -f release/macos.zip ]; then
+              printf '%s\n' 'macOS 应用未签名公证，首次打开请右键选择“打开”，或在终端执行 xattr -cr 去除隔离属性。' >> "$notes"
             fi
             gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes-file "$notes"
           fi

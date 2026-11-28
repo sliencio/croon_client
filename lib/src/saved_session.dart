@@ -124,6 +124,8 @@ class SessionVault {
   static const _legacyKey = 'croon.session';
   static const _storage = FlutterSecureStorage(
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+    // Unsigned macOS builds have no keychain access group to use.
+    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
 
   final accounts = <SavedSession>[];
