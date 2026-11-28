@@ -81,6 +81,14 @@ class DesktopWindow extends ChangeNotifier {
         );
         await windowManager.setSize(size);
         await windowManager.setAlwaysOnTop(true);
+        // Some platforms ignore a resize while the title bar style changes;
+        // check the result and apply it again if it did not stick.
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        final actual = await windowManager.getSize();
+        if ((actual.width - size.width).abs() > 2 ||
+            (actual.height - size.height).abs() > 2) {
+          await windowManager.setSize(size);
+        }
       }
       _mode = next;
       notifyListeners();

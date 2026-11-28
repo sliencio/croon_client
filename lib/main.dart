@@ -281,7 +281,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       bottom: false,
       child: Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: wide ? 980 : 620),
+          constraints: BoxConstraints(maxWidth: wide ? double.infinity : 620),
           child: body,
         ),
       ),
@@ -308,6 +308,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             selectedIndex: index,
             onDestinationSelected: onSelect,
             labelType: NavigationRailLabelType.all,
+            minWidth: 88,
+            groupAlignment: -0.85,
             backgroundColor: context.colors.surfaceContainerLow,
             indicatorColor: context.colors.secondaryContainer,
             destinations: [
@@ -351,143 +353,177 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     final latest = recent?.work;
     final song = recent?.song;
     final music = contentType == 'music';
-    return RefreshIndicator(
-      onRefresh: s.refresh,
-      child: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
+    final main = <Widget>[
+      Text(
+        context.croonText("你好，{0}", [
+          s.api.member?['display_name'] ?? s.api.member?['handle'] ?? '',
+        ]),
+        style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        context.croonText("让喜欢的声音，陪伴今天。"),
+        style: TextStyle(color: context.colors.onSurfaceVariant),
+      ),
+      const SizedBox(height: 16),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          alignment: AlignmentDirectional.centerStart,
+          minimumSize: const Size.fromHeight(48),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+        ),
+        icon: const Icon(Icons.search),
+        label: Text(_searchHint),
+        onPressed: () {
+          setState(() => tab = 1);
+          if (!s.libraryMatches(contentType, musicView, query, source)) {
+            unawaited(loadLibrary());
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && tab == 1) _searchFocus.requestFocus();
+          });
+        },
+      ),
+      typeSwitch(),
+      Text(
+        music ? context.croonText("继续播放") : context.croonText("继续收听"),
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 12),
+      if (s.loading && latest == null)
+        const Center(child: CircularProgressIndicator())
+      else if (latest == null)
+        panel(
+          context,
           Text(
-            context.croonText("你好，{0}", [
-              s.api.member?['display_name'] ?? s.api.member?['handle'] ?? '',
-            ]),
-            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+            music
+                ? context.croonText("暂无音乐播放记录，去媒体库听一首吧。")
+                : context.croonText("暂无收听记录，去媒体库选择一部作品吧。"),
           ),
-          const SizedBox(height: 6),
-          Text(
-            context.croonText("让喜欢的声音，陪伴今天。"),
+        )
+      else
+        InkWell(
+          onTap: () => _openRecent(context, s, recent!),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: context.colors.primary,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              children: [
+                WorkCover(
+                  api: s.api,
+                  work: latest,
+                  size: 68,
+                  trackCoverId: song?.trackCover == true ? song!.id : null,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        music ? song?.title ?? latest.title : bookName(latest),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.colors.onPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        music
+                            ? (song?.artist ?? latest.author)
+                            : _bookSubtitle(context, recent!),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: context.colors.onPrimary),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: context.colors.onPrimary),
+              ],
+            ),
+          ),
+        ),
+    ];
+    final stats = <Widget>[
+      _sectionHeader(
+        context.croonText("收听统计"),
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => StatsPage(state: s, initialType: contentType),
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      _homeTrend(),
+    ];
+    final recents = <Widget>[
+      _sectionHeader(
+        context.croonText("最近收听"),
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => _HistoryPage(state: s, initialType: contentType),
+          ),
+        ),
+      ),
+      if ((s.recentLists[contentType] ?? const []).isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            music
+                ? context.croonText("暂无音乐播放记录，去媒体库听一首吧。")
+                : context.croonText("暂无收听记录，去媒体库选择一部作品吧。"),
             style: TextStyle(color: context.colors.onSurfaceVariant),
           ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              alignment: AlignmentDirectional.centerStart,
-              minimumSize: const Size.fromHeight(48),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-            ),
-            icon: const Icon(Icons.search),
-            label: Text(_searchHint),
-            onPressed: () {
-              setState(() => tab = 1);
-              if (!s.libraryMatches(contentType, musicView, query, source)) {
-                unawaited(loadLibrary());
-              }
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && tab == 1) _searchFocus.requestFocus();
-              });
-            },
-          ),
-          typeSwitch(),
-          Text(
-            music ? context.croonText("继续播放") : context.croonText("继续收听"),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          if (s.loading && latest == null)
-            const Center(child: CircularProgressIndicator())
-          else if (latest == null)
-            panel(
-              context,
-              Text(
-                music
-                    ? context.croonText("暂无音乐播放记录，去媒体库听一首吧。")
-                    : context.croonText("暂无收听记录，去媒体库选择一部作品吧。"),
-              ),
-            )
-          else
-            InkWell(
-              onTap: () => _openRecent(context, s, recent!),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: context.colors.primary,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Row(
-                  children: [
-                    WorkCover(
-                      api: s.api,
-                      work: latest,
-                      size: 68,
-                      trackCoverId: song?.trackCover == true ? song!.id : null,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            music ? song?.title ?? latest.title : latest.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.colors.onPrimary,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            music
-                                ? (song?.artist ?? latest.author)
-                                : _bookSubtitle(context, recent!),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: context.colors.onPrimary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(Icons.chevron_right, color: context.colors.onPrimary),
-                  ],
+        )
+      else
+        for (final item in s.recentLists[contentType]!) _recentTile(item),
+    ];
+    return RefreshIndicator(
+      onRefresh: s.refresh,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Wide windows split home into two columns instead of one long strip.
+          if (box.maxWidth < 900) {
+            return ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                ...main,
+                const SizedBox(height: 22),
+                ...stats,
+                const SizedBox(height: 22),
+                ...recents,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 3,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(32, 28, 16, 24),
+                  children: [...main, const SizedBox(height: 22), ...stats],
                 ),
               ),
-            ),
-          const SizedBox(height: 22),
-          _sectionHeader(
-            context.croonText("收听统计"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => StatsPage(state: s, initialType: contentType),
+              Expanded(
+                flex: 2,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 28, 32, 24),
+                  children: recents,
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _homeTrend(),
-          const SizedBox(height: 22),
-          _sectionHeader(
-            context.croonText("最近收听"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    _HistoryPage(state: s, initialType: contentType),
-              ),
-            ),
-          ),
-          if ((s.recentLists[contentType] ?? const []).isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                music
-                    ? context.croonText("暂无音乐播放记录，去媒体库听一首吧。")
-                    : context.croonText("暂无收听记录，去媒体库选择一部作品吧。"),
-                style: TextStyle(color: context.colors.onSurfaceVariant),
-              ),
-            )
-          else
-            for (final item in s.recentLists[contentType]!) _recentTile(item),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -547,7 +583,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         trackCoverId: song?.trackCover == true ? song!.id : null,
       ),
       title: Text(
-        music ? song?.title ?? item.work.title : item.work.title,
+        music ? song?.title ?? item.work.title : bookName(item.work),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -624,139 +660,147 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.croonText("我的媒体库"),
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      context.croonText("收藏的声音，都在这里。"),
-                      style: TextStyle(color: context.colors.onSurfaceVariant),
-                    ),
-                    typeSwitch(),
-                    TextField(
-                      controller: _search,
-                      focusNode: _searchFocus,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => loadLibrary(reset: true),
-                      onChanged: (v) {
-                        setState(() => query = v.trim());
-                        _searchDebounce?.cancel();
-                        _searchDebounce = Timer(
-                          const Duration(milliseconds: 300),
-                          () => loadLibrary(reset: true),
-                        );
-                      },
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: _searchHint,
-                        suffixIcon: _search.text.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: context.croonText("清除搜索"),
-                                icon: const Icon(Icons.clear),
-                                onPressed: () {
-                                  _search.clear();
-                                  setState(() => query = '');
-                                  loadLibrary(reset: true);
-                                },
-                              ),
-                        filled: true,
-                        fillColor: context.colors.surfaceContainerLow,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.croonText("我的媒体库"),
+                          style: TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<int?>(
-                      key: ValueKey('source-$contentType'),
-                      initialValue:
-                          s.sources.any((item) => item['id'] == source)
-                          ? source
-                          : null,
-                      decoration: InputDecoration(
-                        labelText: context.croonText("媒体源"),
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        DropdownMenuItem<int?>(
-                          value: null,
-                          child: Text(context.croonText("全部媒体源")),
+                        const SizedBox(height: 5),
+                        Text(
+                          context.croonText("收藏的声音，都在这里。"),
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                          ),
                         ),
-                        ...s.sources
-                            .where(
-                              (e) =>
-                                  (e['content_type'] ?? 'audiobook') ==
-                                  contentType,
-                            )
-                            .map(
-                              (e) => DropdownMenuItem<int?>(
-                                value: e['id'] as int,
-                                child: Text('${e['title']}'),
-                              ),
-                            ),
-                      ],
-                      onChanged: (v) {
-                        setState(() => source = v);
-                        loadLibrary(reset: true);
-                      },
-                    ),
-                    if (music)
-                      Wrap(
-                        spacing: 8,
-                        children:
-                            [
-                                  ('songs', context.croonText("歌曲")),
-                                  ('albums', context.croonText("专辑")),
-                                  ('artists', context.croonText("歌手")),
-                                  ('playlists', context.croonText("歌单")),
-                                ]
-                                .map(
-                                  (tab) => ChoiceChip(
-                                    label: Text(tab.$2),
-                                    selected: musicView == tab.$1,
-                                    onSelected: (_) {
-                                      if (tab.$1 == 'playlists') {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => PlaylistsPage(
-                                              state: s,
-                                              contentType: 'music',
-                                            ),
-                                          ),
-                                        );
-                                      } else {
-                                        setState(() => musicView = tab.$1);
-                                        loadLibrary(reset: true);
-                                      }
+                        typeSwitch(),
+                        TextField(
+                          controller: _search,
+                          focusNode: _searchFocus,
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: (_) => loadLibrary(reset: true),
+                          onChanged: (v) {
+                            setState(() => query = v.trim());
+                            _searchDebounce?.cancel();
+                            _searchDebounce = Timer(
+                              const Duration(milliseconds: 300),
+                              () => loadLibrary(reset: true),
+                            );
+                          },
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.search),
+                            hintText: _searchHint,
+                            suffixIcon: _search.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: context.croonText("清除搜索"),
+                                    icon: const Icon(Icons.clear),
+                                    onPressed: () {
+                                      _search.clear();
+                                      setState(() => query = '');
+                                      loadLibrary(reset: true);
                                     },
                                   ),
+                            filled: true,
+                            fillColor: context.colors.surfaceContainerLow,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<int?>(
+                          key: ValueKey('source-$contentType'),
+                          initialValue:
+                              s.sources.any((item) => item['id'] == source)
+                              ? source
+                              : null,
+                          decoration: InputDecoration(
+                            labelText: context.croonText("媒体源"),
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text(context.croonText("全部媒体源")),
+                            ),
+                            ...s.sources
+                                .where(
+                                  (e) =>
+                                      (e['content_type'] ?? 'audiobook') ==
+                                      contentType,
                                 )
-                                .toList(),
-                      ),
-                    const SizedBox(height: 16),
-                    Text(
-                      music
-                          ? switch (musicView) {
-                              'artists' => context.croonText("我的歌手"),
-                              'albums' => context.croonText("我的专辑"),
-                              _ => context.croonText("我的歌曲"),
-                            }
-                          : context.croonText("我的有声书"),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 17,
-                      ),
+                                .map(
+                                  (e) => DropdownMenuItem<int?>(
+                                    value: e['id'] as int,
+                                    child: Text('${e['title']}'),
+                                  ),
+                                ),
+                          ],
+                          onChanged: (v) {
+                            setState(() => source = v);
+                            loadLibrary(reset: true);
+                          },
+                        ),
+                        if (music)
+                          Wrap(
+                            spacing: 8,
+                            children:
+                                [
+                                      ('songs', context.croonText("歌曲")),
+                                      ('albums', context.croonText("专辑")),
+                                      ('artists', context.croonText("歌手")),
+                                      ('playlists', context.croonText("歌单")),
+                                    ]
+                                    .map(
+                                      (tab) => ChoiceChip(
+                                        label: Text(tab.$2),
+                                        selected: musicView == tab.$1,
+                                        onSelected: (_) {
+                                          if (tab.$1 == 'playlists') {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute<void>(
+                                                builder: (_) => PlaylistsPage(
+                                                  state: s,
+                                                  contentType: 'music',
+                                                ),
+                                              ),
+                                            );
+                                          } else {
+                                            setState(() => musicView = tab.$1);
+                                            loadLibrary(reset: true);
+                                          }
+                                        },
+                                      ),
+                                    )
+                                    .toList(),
+                          ),
+                        const SizedBox(height: 16),
+                        Text(
+                          music
+                              ? switch (musicView) {
+                                  'artists' => context.croonText("我的歌手"),
+                                  'albums' => context.croonText("我的专辑"),
+                                  _ => context.croonText("我的歌曲"),
+                                }
+                              : context.croonText("我的有声书"),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 17,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -864,11 +908,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                 sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: (c.maxWidth / 135).floor().clamp(3, 8),
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: c.maxWidth >= 840 ? 190 : 150,
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
-                    mainAxisExtent: 205,
+                    mainAxisExtent: c.maxWidth >= 840 ? 235 : 205,
                   ),
                   itemCount: shelf.length,
                   itemBuilder: (context, i) {
@@ -897,7 +941,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 7),
                           Text(
-                            seriesTitle ?? w.title,
+                            seriesTitle ?? bookName(w),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w700),
@@ -1085,14 +1129,13 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       body = SliverPadding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         sliver: SliverGrid.builder(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:
-                ((MediaQuery.sizeOf(context).width.clamp(0, 980) - 48) / 135)
-                    .floor()
-                    .clamp(3, 8),
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: MediaQuery.sizeOf(context).width >= 840
+                ? 190
+                : 150,
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
-            mainAxisExtent: 205,
+            mainAxisExtent: MediaQuery.sizeOf(context).width >= 840 ? 235 : 205,
           ),
           itemCount: shelf.length,
           itemBuilder: (context, i) {
@@ -1111,7 +1154,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    book.work.title,
+                    bookName(book.work),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700),
@@ -1139,53 +1182,59 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        context.croonText("离线缓存"),
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.croonText("离线缓存"),
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.cloud_off_outlined,
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                    typeSwitch(),
+                    TextField(
+                      controller: _search,
+                      focusNode: _searchFocus,
+                      textInputAction: TextInputAction.search,
+                      onChanged: (v) => setState(() => query = v.trim()),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: _searchHint,
+                        suffixIcon: _search.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: context.croonText("清除搜索"),
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _search.clear();
+                                  setState(() => query = '');
+                                },
+                              ),
+                        filled: true,
+                        fillColor: context.colors.surfaceContainerLow,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
                     ),
-                    Icon(
-                      Icons.cloud_off_outlined,
-                      color: context.colors.onSurfaceVariant,
-                    ),
                   ],
                 ),
-                typeSwitch(),
-                TextField(
-                  controller: _search,
-                  focusNode: _searchFocus,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (v) => setState(() => query = v.trim()),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: _searchHint,
-                    suffixIcon: _search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: context.croonText("清除搜索"),
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _search.clear();
-                              setState(() => query = '');
-                            },
-                          ),
-                    filled: true,
-                    fillColor: context.colors.surfaceContainerLow,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1194,21 +1243,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget settings() => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      Text(
-        context.croonText("设置"),
-        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 5),
-      Text(
-        context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
-        style: TextStyle(color: context.colors.onSurfaceVariant),
-      ),
-      const SizedBox(height: 22),
-      const _AppearanceSelector(),
-      const SizedBox(height: 16),
+  Widget settings() {
+    final entries = <Widget>[
       entry(
         Icons.history,
         context.croonText("收听历史"),
@@ -1315,8 +1351,42 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         context.croonText("切换账号"),
         widget.onSwitchAccount,
       ),
-    ],
-  );
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth >= 900;
+        return ListView(
+          padding: EdgeInsets.all(wide ? 32 : 24),
+          children: [
+            Text(
+              context.croonText("设置"),
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
+              style: TextStyle(color: context.colors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 22),
+            const _AppearanceSelector(),
+            const SizedBox(height: 16),
+            if (wide)
+              // Two columns of entries rather than one very wide strip.
+              Wrap(
+                spacing: 12,
+                children: [
+                  for (final item in entries)
+                    SizedBox(width: (box.maxWidth - 64 - 12) / 2, child: item),
+                ],
+              )
+            else
+              ...entries,
+          ],
+        );
+      },
+    );
+  }
+
   Widget entry(IconData icon, String name, VoidCallback action) => Padding(
     padding: const EdgeInsets.only(bottom: 7),
     child: Material(
@@ -1359,7 +1429,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     child: Text(
                       s.currentWork!.contentType == 'music'
                           ? s.currentTrack?.title ?? s.currentWork!.title
-                          : s.currentWork!.title,
+                          : bookName(s.currentWork!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700),
@@ -1653,7 +1723,7 @@ class _WorkPageState extends State<WorkPage> {
       final favorite = s.favorites.any((x) => x.id == w.id);
       return Scaffold(
         appBar: AppBar(
-          title: Text(w.title),
+          title: Text(bookName(w)),
           actions: [
             if (!s.offline)
               IconButton(
@@ -1677,120 +1747,136 @@ class _WorkPageState extends State<WorkPage> {
               ),
           ],
         ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 860),
-            child: CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Center(
-                          child: WorkCover(api: s.api, work: w, size: 180),
+        body: LayoutBuilder(
+          builder: (context, box) {
+            final header = <Widget>[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: WorkCover(api: s.api, work: w, size: 180),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        w.title,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
                         ),
-                        const SizedBox(height: 18),
-                        Text(
-                          w.title,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                          ),
+                      ),
+                      Text(
+                        [
+                          w.author,
+                          w.narrator,
+                        ].where((x) => x.isNotEmpty).join(' · '),
+                        style: TextStyle(
+                          color: context.colors.onSurfaceVariant,
                         ),
-                        Text(
-                          [
-                            w.author,
-                            w.narrator,
-                          ].where((x) => x.isNotEmpty).join(' · '),
-                          style: TextStyle(
-                            color: context.colors.onSurfaceVariant,
-                          ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (w.summary.isNotEmpty) Text(w.summary),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: _starting ? null : () => play(),
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(context.croonText("继续播放")),
+                      ),
+                      if (w.contentType == 'audiobook' && !s.offline)
+                        OutlinedButton.icon(
+                          onPressed: addToPlaylist,
+                          icon: const Icon(Icons.playlist_add),
+                          label: Text(context.croonText("加入书单")),
                         ),
-                        const SizedBox(height: 14),
-                        if (w.summary.isNotEmpty) Text(w.summary),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(
-                          onPressed: _starting ? null : () => play(),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(context.croonText("继续播放")),
+                      const SizedBox(height: 24),
+                      Text(
+                        '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${!_remoteTracks && !_tracksLoading && _tracks.isNotEmpty ? _tracks.length : w.trackCount}',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
                         ),
-                        if (w.contentType == 'audiobook' && !s.offline)
-                          OutlinedButton.icon(
-                            onPressed: addToPlaylist,
-                            icon: const Icon(Icons.playlist_add),
-                            label: Text(context.croonText("加入书单")),
-                          ),
-                        const SizedBox(height: 24),
-                        Text(
-                          '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${!_remoteTracks && !_tracksLoading && _tracks.isNotEmpty ? _tracks.length : w.trackCount}',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  sliver: SliverList.builder(
-                    itemCount: _tracks.length,
-                    itemBuilder: (context, i) {
-                      final track = _tracks[i];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          w.contentType == 'music'
-                              ? track.title
-                              : chapterLabel(context, trackNumber(track, i)),
-                        ),
-                        trailing: TrackCacheButton(
-                          state: s,
-                          work: w,
-                          track: track,
-                        ),
-                        onTap: _starting ? null : () => play(track.id),
-                      );
-                    },
+              ),
+            ];
+            final list = <Widget>[
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                sliver: SliverList.builder(
+                  itemCount: _tracks.length,
+                  itemBuilder: (context, i) {
+                    final track = _tracks[i];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        w.contentType == 'music'
+                            ? track.title
+                            : chapterLabel(context, trackNumber(track, i)),
+                      ),
+                      trailing: TrackCacheButton(
+                        state: s,
+                        work: w,
+                        track: track,
+                      ),
+                      onTap: _starting ? null : () => play(track.id),
+                    );
+                  },
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  child: Center(
+                    child: _tracksLoading
+                        ? const CircularProgressIndicator()
+                        : _trackError != null
+                        ? Column(
+                            children: [
+                              Text(
+                                context.croonText("加载章节失败：{0}", [_trackError]),
+                              ),
+                              TextButton(
+                                onPressed: _loadMoreTracks,
+                                child: Text(context.croonText("重试")),
+                              ),
+                            ],
+                          )
+                        : _hasMoreTracks
+                        ? TextButton(
+                            onPressed: _loadMoreTracks,
+                            child: Text(context.croonText("加载更多")),
+                          )
+                        : _tracks.isEmpty
+                        ? Text(context.croonText("暂无章节"))
+                        : const SizedBox.shrink(),
                   ),
                 ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                    child: Center(
-                      child: _tracksLoading
-                          ? const CircularProgressIndicator()
-                          : _trackError != null
-                          ? Column(
-                              children: [
-                                Text(
-                                  context.croonText("加载章节失败：{0}", [
-                                    _trackError,
-                                  ]),
-                                ),
-                                TextButton(
-                                  onPressed: _loadMoreTracks,
-                                  child: Text(context.croonText("重试")),
-                                ),
-                              ],
-                            )
-                          : _hasMoreTracks
-                          ? TextButton(
-                              onPressed: _loadMoreTracks,
-                              child: Text(context.croonText("加载更多")),
-                            )
-                          : _tracks.isEmpty
-                          ? Text(context.croonText("暂无章节"))
-                          : const SizedBox.shrink(),
-                    ),
+              ),
+            ];
+            // Wide windows: details on the left, the chapter list on the right.
+            if (box.maxWidth >= 900) {
+              return Row(
+                children: [
+                  SizedBox(
+                    width: 420,
+                    child: CustomScrollView(slivers: header),
                   ),
-                ),
-              ],
-            ),
-          ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: CustomScrollView(slivers: list)),
+                ],
+              );
+            }
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 860),
+                child: CustomScrollView(slivers: [...header, ...list]),
+              ),
+            );
+          },
         ),
       );
     },
@@ -1856,7 +1942,7 @@ class _WorkListPageState extends State<WorkListPage> {
               final work = works[i];
               return ListTile(
                 leading: WorkCover(api: state.api, work: work, size: 50),
-                title: Text(work.title),
+                title: Text(bookName(work)),
                 subtitle: Text(work.author),
                 trailing: widget.onRemove == null
                     ? const Icon(Icons.chevron_right)
@@ -1934,7 +2020,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
               final work = works[i];
               return ListTile(
                 leading: const Icon(Icons.menu_book_outlined),
-                title: Text(work.title),
+                title: Text(bookName(work)),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(

@@ -262,7 +262,7 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
         children: [
           Expanded(
             child: Text(
-              work.title,
+              bookName(work),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -317,7 +317,7 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
     return ListTile(
       contentPadding: const EdgeInsetsDirectional.only(start: 32, end: 16),
       title: Text(
-        chapter.isEmpty ? item.work.title : chapter,
+        chapter.isEmpty ? bookName(item.work) : chapter,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -374,7 +374,11 @@ class _SeriesPage extends StatelessWidget {
       load: _load,
       itemBuilder: (context, work) => ListTile(
         leading: WorkCover(api: state.api, work: work, size: 48),
-        title: Text(work.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(
+          bookName(work),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Text(context.croonText("{0} 集", [work.trackCount])),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -711,7 +715,7 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
               size: 42,
             ),
             title: Text(
-              book.work.title,
+              bookName(book.work),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

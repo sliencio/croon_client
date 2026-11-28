@@ -244,7 +244,7 @@ class CachePage extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              '${entry.work.title} · ${(entry.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+              '${bookName(entry.work)} · ${(entry.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

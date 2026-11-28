@@ -61,7 +61,7 @@ class _DesktopWindowHost extends StatelessWidget {
 }
 
 ButtonStyle _compactButton() => IconButton.styleFrom(
-  minimumSize: const Size(30, 30),
+  minimumSize: const Size(34, 34),
   padding: EdgeInsets.zero,
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   visualDensity: VisualDensity.compact,
@@ -171,7 +171,7 @@ class SmallPlayerWindow extends StatelessWidget {
             ? 'Croon'
             : music
             ? s.currentTrack?.title ?? work.title
-            : work.title;
+            : bookName(work);
         final subtitle = work == null
             ? ''
             : music
@@ -181,51 +181,66 @@ class SmallPlayerWindow extends StatelessWidget {
           children: [
             const _WindowBar(),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 10, 10),
-                child: Row(
-                  children: [
-                    if (work != null)
-                      WorkCover(
-                        api: s.api,
-                        work: work,
-                        size: 72,
-                        offline: s.offline,
-                        trackCoverId: music ? s.musicCoverId : null,
-                      ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  // The cover follows the window height, so the layout fills
+                  // the window whatever size the system gives it.
+                  final cover = (box.maxHeight - 14).clamp(56.0, 160.0);
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        if (work != null)
+                          WorkCover(
+                            api: s.api,
+                            work: work,
+                            size: cover,
+                            offline: s.offline,
+                            trackCoverId: music ? s.musicCoverId : null,
                           ),
-                          if (subtitle.isNotEmpty)
-                            Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: context.colors.onSurfaceVariant,
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                ),
                               ),
-                            ),
-                          _MiniSeek(state: s),
-                        ],
-                      ),
+                              if (subtitle.isNotEmpty)
+                                Text(
+                                  subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: context.colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              const SizedBox(height: 4),
+                              _MiniSeek(state: s),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: _transportButtons(
+                                  context,
+                                  s,
+                                  size: 26,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    ..._transportButtons(context, s),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
           ],
@@ -346,22 +361,25 @@ class MicroPlayerWindowState extends State<MicroPlayerWindow> {
                           onTap: () => setState(() => _showTotal = !_showTotal),
                           child: _ChapterRing(state: s, showTotal: _showTotal),
                         ),
-                        const SizedBox(width: 8),
-                        ..._transportButtons(context, s, size: 20),
-                        const Spacer(),
+                        Expanded(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: _transportButtons(context, s, size: 24),
+                          ),
+                        ),
                         Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             IconButton(
                               style: _compactButton(),
-                              iconSize: 15,
+                              iconSize: 16,
                               icon: const Icon(Icons.open_in_full_rounded),
                               onPressed: () =>
                                   window.setMode(DesktopWindowMode.mini),
                             ),
                             IconButton(
                               style: _compactButton(),
-                              iconSize: 15,
+                              iconSize: 16,
                               icon: const Icon(Icons.close_rounded),
                               onPressed: window.close,
                             ),
@@ -396,7 +414,7 @@ class _ChapterRing extends StatelessWidget {
         ? '$number/$total'
         : '$number';
     return SizedBox.square(
-      dimension: 52,
+      dimension: 58,
       child: StreamBuilder<Duration>(
         stream: state.player.positionStream,
         initialData: state.player.position,
@@ -417,7 +435,7 @@ class _ChapterRing extends StatelessWidget {
               SizedBox.expand(
                 child: CircularProgressIndicator(
                   value: value,
-                  strokeWidth: 3,
+                  strokeWidth: 4,
                   backgroundColor: context.colors.primary.withValues(
                     alpha: .15,
                   ),

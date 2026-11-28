@@ -6,6 +6,7 @@ import 'package:croon_client/main.dart';
 import 'package:croon_client/src/api.dart';
 import 'package:croon_client/src/audio_cache.dart';
 import 'package:croon_client/src/cache_storage.dart';
+import 'package:croon_client/src/chapter_label.dart';
 import 'package:croon_client/src/chapter_playback.dart';
 import 'package:croon_client/src/client_state.dart';
 import 'package:croon_client/src/desktop_window.dart';
@@ -432,7 +433,7 @@ void main() {
         ..trackIndex = 0;
       await tester.pumpWidget(_PlayerFixture(state));
       await tester.pumpAndSettle();
-      expect(find.text('${work.title} - 林间'), findsOneWidget);
+      expect(find.text('${shortTitle(work.title)} - 林间'), findsOneWidget);
       expect(find.text('第 3/120 集'), findsOneWidget);
       expect(find.textContaining('003_回目'), findsNothing);
     },
@@ -468,7 +469,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await show(DesktopWindow.miniSize, SmallPlayerWindow(state: state));
     expect(tester.takeException(), isNull);
-    expect(find.text(work.title), findsOneWidget);
+    expect(find.text(shortTitle(work.title)), findsOneWidget);
     expect(find.text('第 3/120 集'), findsOneWidget);
     expect(find.byType(Slider), findsOneWidget);
 
@@ -530,12 +531,12 @@ void main() {
       expect(find.text('第 2 集'), findsNothing);
       expect(queries.single['group_by'], 'work');
 
-      await tester.tap(find.text(_work('audiobook').title));
+      await tester.tap(find.text(shortTitle(_work('audiobook').title)));
       await tester.pumpAndSettle();
       expect(queries.last['work_id'], '1');
       expect(find.text('第 2 集'), findsOneWidget);
       expect(find.textContaining('iPhone 16'), findsNWidgets(2));
-      await tester.tap(find.text(_work('audiobook').title));
+      await tester.tap(find.text(shortTitle(_work('audiobook').title)));
       await tester.pumpAndSettle();
       expect(find.text('第 2 集'), findsNothing);
     },
@@ -576,7 +577,7 @@ void main() {
       await tester.drag(find.byType(ListView).first, const Offset(0, -280));
       await tester.pumpAndSettle();
       expect(find.text('最近收听书籍'), findsOneWidget);
-      expect(find.text(work.title), findsOneWidget);
+      expect(find.text(shortTitle(work.title)), findsOneWidget);
     },
   );
 }
