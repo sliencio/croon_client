@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -13,6 +14,8 @@ import 'src/localization.dart';
 
 part 'src/appearance.dart';
 part 'src/player_page.dart';
+part 'src/session_pages.dart';
+part 'src/library_pages.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -92,218 +95,14 @@ class _CroonAppState extends State<CroonApp> {
   }
 }
 
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, this.apiFactory});
-  final CroonApi Function(Uri)? apiFactory;
-  @override
-  State<LoginPage> createState() => _LoginPageState();
-}
-
-class _LoginPageState extends State<LoginPage> {
-  final address = TextEditingController(),
-      handle = TextEditingController(),
-      secret = TextEditingController();
-  bool busy = false;
-  String? error;
-  CroonApi? saved;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(loadSavedSession());
-  }
-
-  Future<void> loadSavedSession() async {
-    final restored = await SavedSession.restore();
-    if (!mounted) {
-      restored?.close();
-      return;
-    }
-    setState(() {
-      saved?.close();
-      saved = restored;
-      if (restored != null && address.text.isEmpty) {
-        address.text = restored.baseUri.toString();
-        handle.text = '${restored.member?['handle'] ?? ''}';
-      }
-    });
-  }
-
-  Future<void> openSavedSession() async {
-    if (saved == null || busy) return;
-    final api = saved!;
-    setState(() {
-      saved = null;
-      busy = true;
-      error = null;
-    });
-    final state = ClientState(api, offline: true);
-    unawaited(state.reconnect());
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => ClientShell(state: state)));
-    if (!mounted) return;
-    setState(() => busy = false);
-    await loadSavedSession();
-  }
-
-  @override
-  void dispose() {
-    saved?.close();
-    address.dispose();
-    handle.dispose();
-    secret.dispose();
-    super.dispose();
-  }
-
-  Future<void> login() async {
-    CroonApi? api;
-    try {
-      final uri = CroonApi.parseAddress(
-        address.text,
-        translate: context.croonText,
-      );
-      if (handle.text.trim().isEmpty || secret.text.isEmpty) {
-        throw FormatException(context.croonText("请输入账号和密码"));
-      }
-      setState(() {
-        busy = true;
-        error = null;
-      });
-      api = widget.apiFactory?.call(uri) ?? CroonApi(uri);
-      await api.login(handle.text.trim(), secret.text);
-      if (!mounted) {
-        api.close();
-        return;
-      }
-      secret.clear();
-      await SavedSession.save(api).catchError((Object _) {});
-      if (!mounted) {
-        api.close();
-        return;
-      }
-      final state = ClientState(api);
-      unawaited(state.refresh());
-      unawaited(state.syncPendingProgress());
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => ClientShell(state: state)),
-      );
-    } catch (e) {
-      api?.close();
-      if (mounted) setState(() => error = context.croonText("连接失败：{0}", [e]));
-    } finally {
-      if (mounted) {
-        setState(() => busy = false);
-        await loadSavedSession();
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(28),
-            children: [
-              Text(
-                context.croonText("听"),
-                style: TextStyle(
-                  color: context.colors.primary,
-                  fontSize: 42,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                context.croonText("连接你的声音"),
-                style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                context.croonText("输入 Croon 服务端地址与账号"),
-                style: TextStyle(color: context.colors.onSurfaceVariant),
-              ),
-              const SizedBox(height: 28),
-              TextField(
-                controller: address,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: context.croonText("服务器地址"),
-                  hintText: 'https://example.com',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: handle,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: context.croonText("账号"),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: secret,
-                obscureText: true,
-                onSubmitted: (_) {
-                  if (!busy) login();
-                },
-                decoration: InputDecoration(
-                  labelText: context.croonText("密码"),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Text(
-                    error!,
-                    style: TextStyle(color: context.colors.error),
-                  ),
-                ),
-              const SizedBox(height: 22),
-              FilledButton(
-                onPressed: busy ? null : login,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    busy ? context.croonText("正在连接…") : context.croonText("登录"),
-                  ),
-                ),
-              ),
-              if (saved != null)
-                TextButton.icon(
-                  onPressed: busy ? null : openSavedSession,
-                  icon: const Icon(Icons.download_done),
-                  label: Text(context.croonText("继续上次会话")),
-                ),
-              const SizedBox(height: 14),
-              Text(
-                context.croonText("此设备会保留登录会话，以便离线打开已缓存音频。"),
-                style: TextStyle(
-                  color: context.colors.onSurfaceVariant,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 24),
-              const _AppearanceSelector(),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 class ClientShell extends StatefulWidget {
-  const ClientShell({super.key, required this.state});
+  const ClientShell({
+    super.key,
+    required this.state,
+    required this.onSignedOut,
+  });
   final ClientState state;
+  final VoidCallback onSignedOut;
   @override
   State<ClientShell> createState() => _ClientShellState();
 }
@@ -379,7 +178,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         ? CachePage(
             state: s,
             open: openCached,
-            offlineAction: () => Navigator.pop(context),
+            offlineAction: logout,
             logout: logout,
           )
         : Scaffold(
@@ -471,10 +270,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   );
 
   Widget home() {
-    final recent = recentWorks(
-      s,
-    ).where((work) => work.contentType == contentType).toList();
-    final latest = recent.isEmpty ? null : recent.first;
+    final recent = s.recent[contentType];
+    final latest = recent?.work;
+    final song = recent?.song;
     final music = contentType == 'music';
     return RefreshIndicator(
       onRefresh: s.refresh,
@@ -511,7 +309,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             )
           else
             InkWell(
-              onTap: () => open(latest),
+              onTap: () => _openRecent(context, s, recent!),
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -520,16 +318,43 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 ),
                 child: Row(
                   children: [
-                    WorkCover(api: s.api, work: latest, size: 68),
+                    WorkCover(
+                      api: s.api,
+                      work: latest,
+                      size: 68,
+                      trackCoverId: song?.trackCover == true ? song!.id : null,
+                    ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: Text(
-                        latest.title,
-                        style: TextStyle(
-                          color: context.colors.onPrimary,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            song?.title ?? latest.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: context.colors.onPrimary,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            music
+                                ? (song?.artist ?? latest.author)
+                                : [
+                                    if (latest.narrator.isNotEmpty)
+                                      latest.narrator,
+                                    context.croonText("{0} 集", [
+                                      latest.trackCount,
+                                    ]),
+                                  ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: context.colors.onPrimary),
+                          ),
+                        ],
                       ),
                     ),
                     Icon(Icons.chevron_right, color: context.colors.onPrimary),
@@ -598,25 +423,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (_) => WorkListPage(
-                      state: s,
-                      title: context.croonText("收听历史"),
-                      works: recent,
-                    ),
+                    builder: (_) =>
+                        _HistoryPage(state: s, initialType: contentType),
                   ),
                 ),
                 child: Text(context.croonText("查看全部 ›")),
               ),
             ],
           ),
-          if (latest != null)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: WorkCover(api: s.api, work: latest, size: 48),
-              title: Text(latest.title),
-              subtitle: Text(latest.author),
-              onTap: () => open(latest),
-            ),
         ],
       ),
     );
@@ -664,6 +478,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               .map(Work.fromJson)
               .toList()
         : <Work>[];
+    final seenSeries = <int>{};
+    final shelf = [
+      for (final work in filteredWorks)
+        if (music ||
+            !s.collections.containsKey(work.collectionId) ||
+            seenSeries.add(work.collectionId!))
+          work,
+    ];
     return LayoutBuilder(
       builder: (context, c) => RefreshIndicator(
         onRefresh: () => loadLibrary(reset: true),
@@ -907,11 +729,25 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     mainAxisSpacing: 12,
                     mainAxisExtent: 205,
                   ),
-                  itemCount: filteredWorks.length,
+                  itemCount: shelf.length,
                   itemBuilder: (context, i) {
-                    final w = filteredWorks[i];
+                    final w = shelf[i];
+                    final seriesId = music ? null : w.collectionId;
+                    final series = s.collections[seriesId];
+                    final seriesTitle = series?['title'] as String?;
                     return InkWell(
-                      onTap: () => open(w),
+                      onTap: seriesId == null || seriesTitle == null
+                          ? () => open(w)
+                          : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => _SeriesPage(
+                                  state: s,
+                                  id: seriesId,
+                                  title: seriesTitle,
+                                  sourceId: source,
+                                ),
+                              ),
+                            ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -920,13 +756,15 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 7),
                           Text(
-                            w.title,
+                            seriesTitle ?? w.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            w.author,
+                            seriesTitle == null
+                                ? w.author
+                                : context.croonText("系列"),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -970,13 +808,28 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     }
   }
 
+  bool _signingOut = false;
+
   Future<void> logout() async {
+    if (_signingOut) return;
+    _signingOut = true;
     try {
-      await SavedSession.forget();
+      final confirmed = await Navigator.of(
+        context,
+      ).push<bool>(MaterialPageRoute(builder: (_) => const _SignOutPage()));
+      if (!mounted || confirmed != true) return;
       await s.saveProgress();
-      if (mounted) Navigator.pop(context);
+      await SavedSession.forget();
+      try {
+        await s.api.revokeSession();
+      } catch (_) {
+        // Signing out on this device also works while the server is unavailable.
+      }
+      if (mounted) widget.onSignedOut();
     } catch (e) {
       if (mounted) tell(context.croonText("退出登录失败：{0}", [e]));
+    } finally {
+      _signingOut = false;
     }
   }
 
@@ -1001,11 +854,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) => WorkListPage(
-              state: s,
-              title: context.croonText("收听历史"),
-              works: recentWorks(s),
-            ),
+            builder: (_) => _HistoryPage(state: s, initialType: contentType),
           ),
         ),
       ),
@@ -1081,10 +930,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       entry(
         Icons.info_outline,
         context.croonText("关于"),
-        () => showAboutDialog(
-          context: context,
-          applicationName: 'Croon',
-          applicationVersion: '0.2.2',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
         ),
       ),
       entry(Icons.logout, context.croonText("退出登录"), logout),
@@ -1175,9 +1023,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   );
 }
 
-List<Work> recentWorks(ClientState s) => s.recent
-    .map((e) => Work.fromJson(Map<String, dynamic>.from(e['work'] as Map)))
-    .toList();
 Widget panel(BuildContext context, Widget child) => Container(
   padding: const EdgeInsets.all(18),
   decoration: BoxDecoration(
@@ -1228,18 +1073,29 @@ class WorkCover extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
     ),
     child: trackCoverId == null
-        ? _workArtwork()
-        : _image('/tracks/$trackCoverId/cover', _workArtwork),
+        ? _workArtwork(context)
+        : _image(
+            context,
+            '/tracks/$trackCoverId/cover',
+            () => _workArtwork(context),
+          ),
   );
-  Widget _image(String path, Widget Function() fallback) => Image.network(
+  Widget _image(
+    BuildContext context,
+    String path,
+    Widget Function() fallback,
+  ) => Image.network(
     api.uri(path).toString(),
     headers: api.authorization,
     fit: BoxFit.cover,
+    cacheWidth: size == null || kIsWeb
+        ? null
+        : (size! * MediaQuery.devicePixelRatioOf(context)).ceil(),
     errorBuilder: (_, _, _) => fallback(),
   );
 
-  Widget _workArtwork() => work.cover
-      ? _image('/works/${work.id}/cover', _placeholder)
+  Widget _workArtwork(BuildContext context) => work.cover
+      ? _image(context, '/works/${work.id}/cover', _placeholder)
       : _placeholder();
 
   Widget _placeholder() => Builder(
@@ -1264,16 +1120,54 @@ class WorkPage extends StatefulWidget {
 }
 
 class _WorkPageState extends State<WorkPage> {
-  late Future<List<Track>> tracks;
+  final _tracks = <Track>[];
+  bool _tracksLoading = false, _hasMoreTracks = true, _remoteTracks = false;
+  bool _starting = false;
+  Object? _trackError;
+
   @override
   void initState() {
     super.initState();
-    tracks = widget.state.loadTracks(widget.work);
+    unawaited(_loadMoreTracks());
+  }
+
+  Future<void> _loadMoreTracks() async {
+    if (_tracksLoading || !_hasMoreTracks) return;
+    setState(() {
+      _tracksLoading = true;
+      _trackError = null;
+    });
+    try {
+      final page = await widget.state.loadTrackPage(
+        widget.work,
+        _tracks.length,
+      );
+      if (!mounted) return;
+      setState(() {
+        _tracks.addAll(page.items);
+        _hasMoreTracks = page.items.isNotEmpty && _tracks.length < page.total;
+        _remoteTracks = page.remote;
+        _tracksLoading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _trackError = e;
+          _tracksLoading = false;
+        });
+      }
+    }
   }
 
   Future<void> play([int? id]) async {
+    if (_starting) return;
+    setState(() => _starting = true);
     try {
-      await widget.state.openWork(widget.work, requestedTrack: id);
+      await widget.state.openWork(
+        widget.work,
+        requestedTrack: id,
+        knownTracks: !_hasMoreTracks && _remoteTracks ? List.of(_tracks) : null,
+      );
       if (!mounted) return;
       if (widget.state.tracks.isEmpty) {
         ScaffoldMessenger.of(
@@ -1295,6 +1189,8 @@ class _WorkPageState extends State<WorkPage> {
           SnackBar(content: Text(context.croonText("播放失败：{0}", [e]))),
         );
       }
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
   }
 
@@ -1380,77 +1276,109 @@ class _WorkPageState extends State<WorkPage> {
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 620),
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Center(
-                  child: WorkCover(api: s.api, work: w, size: 180),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  w.title,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: WorkCover(api: s.api, work: w, size: 180),
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          w.title,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          [
+                            w.author,
+                            w.narrator,
+                          ].where((x) => x.isNotEmpty).join(' · '),
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (w.summary.isNotEmpty) Text(w.summary),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: _starting ? null : () => play(),
+                          icon: const Icon(Icons.play_arrow),
+                          label: Text(context.croonText("继续播放")),
+                        ),
+                        if (w.contentType == 'audiobook')
+                          OutlinedButton.icon(
+                            onPressed: addToPlaylist,
+                            icon: const Icon(Icons.playlist_add),
+                            label: Text(context.croonText("加入书单")),
+                          ),
+                        const SizedBox(height: 24),
+                        Text(
+                          '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${w.trackCount}',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                Text(
-                  [w.author, w.narrator].where((x) => x.isNotEmpty).join(' · '),
-                  style: TextStyle(color: context.colors.onSurfaceVariant),
-                ),
-                const SizedBox(height: 14),
-                if (w.summary.isNotEmpty) Text(w.summary),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: () => play(),
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(context.croonText("继续播放")),
-                ),
-                if (w.contentType == 'audiobook')
-                  OutlinedButton.icon(
-                    onPressed: addToPlaylist,
-                    icon: const Icon(Icons.playlist_add),
-                    label: Text(context.croonText("加入书单")),
-                  ),
-                const SizedBox(height: 24),
-                Text(
-                  '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${w.trackCount}',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                FutureBuilder<List<Track>>(
-                  future: tracks,
-                  builder: (context, snap) {
-                    if (snap.hasError) {
-                      return Text(
-                        context.croonText("加载章节失败：{0}", [snap.error]),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  sliver: SliverList.builder(
+                    itemCount: _tracks.length,
+                    itemBuilder: (context, i) {
+                      final track = _tracks[i];
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(track.title),
+                        trailing: TrackCacheButton(
+                          state: s,
+                          work: w,
+                          track: track,
+                        ),
+                        onTap: _starting ? null : () => play(track.id),
                       );
-                    }
-                    if (!snap.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    if (snap.data!.isEmpty) {
-                      return Text(context.croonText("暂无章节"));
-                    }
-                    return Column(
-                      children: snap.data!
-                          .map(
-                            (t) => ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(t.title),
-                              trailing: TrackCacheButton(
-                                state: s,
-                                work: w,
-                                track: t,
-                              ),
-                              onTap: () => play(t.id),
-                            ),
-                          )
-                          .toList(),
-                    );
-                  },
+                    },
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                    child: Center(
+                      child: _tracksLoading
+                          ? const CircularProgressIndicator()
+                          : _trackError != null
+                          ? Column(
+                              children: [
+                                Text(
+                                  context.croonText("加载章节失败：{0}", [
+                                    _trackError,
+                                  ]),
+                                ),
+                                TextButton(
+                                  onPressed: _loadMoreTracks,
+                                  child: Text(context.croonText("重试")),
+                                ),
+                              ],
+                            )
+                          : _hasMoreTracks
+                          ? TextButton(
+                              onPressed: _loadMoreTracks,
+                              child: Text(context.croonText("加载更多")),
+                            )
+                          : _tracks.isEmpty
+                          ? Text(context.croonText("暂无章节"))
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -2120,136 +2048,5 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
               ),
       );
     },
-  );
-}
-
-class StatsPage extends StatelessWidget {
-  const StatsPage({super.key, required this.state});
-  final ClientState state;
-  @override
-  Widget build(BuildContext context) {
-    final stats = state.stats;
-    final values = [
-      (context.croonText("作品"), '${stats?['works'] ?? '—'}'),
-      (context.croonText("音轨"), '${stats?['tracks'] ?? '—'}'),
-      (context.croonText("媒体源"), '${stats?['sources'] ?? '—'}'),
-      (context.croonText("进度记录"), '${stats?['listening'] ?? '—'}'),
-    ];
-    return Scaffold(
-      appBar: AppBar(title: Text(context.croonText("媒体库统计"))),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              Text(
-                context.croonText("服务端汇总"),
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                context.croonText("此数据来自服务端全站统计，并非个人累计收听时长。"),
-                style: TextStyle(
-                  color: context.colors.onSurfaceVariant,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 16),
-              LayoutBuilder(
-                builder: (context, constraints) => Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: values
-                      .map(
-                        (v) => SizedBox(
-                          width: (constraints.maxWidth - 12) / 2,
-                          child: metric(context, v.$1, v.$2),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class SourcesPage extends StatefulWidget {
-  const SourcesPage({super.key, required this.state});
-  final ClientState state;
-  @override
-  State<SourcesPage> createState() => _SourcesPageState();
-}
-
-class _SourcesPageState extends State<SourcesPage> {
-  final Set<int> scanning = {};
-  Future<void> scan(int id) async {
-    setState(() => scanning.add(id));
-    try {
-      await widget.state.api.request(
-        'POST',
-        '/library/sources/$id/scan',
-        timeout: const Duration(minutes: 10),
-      );
-      await widget.state.refresh();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.croonText("扫描完成，媒体库已刷新。"))),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.croonText("扫描失败：{0}", [e]))),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => scanning.remove(id));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.state,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: Text(context.croonText("媒体源")),
-        actions: [
-          IconButton(
-            onPressed: widget.state.refresh,
-            icon: const Icon(Icons.refresh),
-            tooltip: context.croonText("刷新"),
-          ),
-        ],
-      ),
-      body: widget.state.sources.isEmpty
-          ? Center(child: Text(context.croonText("暂无媒体源")))
-          : ListView(
-              children: widget.state.sources.map((source) {
-                final id = source['id'] as int;
-                return ListTile(
-                  leading: Icon(Icons.storage, color: context.colors.primary),
-                  title: Text('${source['title']}'),
-                  subtitle: Text('${source['kind']}'),
-                  trailing: widget.state.api.member?['admin'] == true
-                      ? TextButton(
-                          onPressed: scanning.contains(id)
-                              ? null
-                              : () => scan(id),
-                          child: Text(
-                            scanning.contains(id)
-                                ? context.croonText("扫描中")
-                                : context.croonText("扫描"),
-                          ),
-                        )
-                      : null,
-                );
-              }).toList(),
-            ),
-    ),
   );
 }

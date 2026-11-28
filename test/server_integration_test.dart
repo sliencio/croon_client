@@ -17,7 +17,12 @@ void main() {
     }
     final api = CroonApi(address);
     addTearDown(api.close);
-    await api.login('admin', 'admin123');
+    await api.login('admin', 'admin123', remember: true);
+    expect(api.rememberToken, isNotNull);
+    final restored = CroonApi(address)..rememberToken = api.rememberToken;
+    addTearDown(restored.close);
+    await restored.restoreSession();
+    expect(restored.member?['handle'], 'admin');
     final books = await api.list(
       '/works',
       'works',
@@ -109,5 +114,16 @@ void main() {
     expect(bytes.take(32), orderedEquals(response.bodyBytes));
     await cache.trackCompleted(music, song.track);
     expect(await File.fromUri(cached).exists(), isTrue);
+    final recent = await api.list(
+      '/recent',
+      'items',
+      query: {'content_type': 'music', 'limit': '1'},
+    );
+    expect(recent.single['song']['id'], trackId);
+    await restored.revokeSession();
+    await expectLater(
+      restored.restoreSession(),
+      throwsA(isA<ApiException>().having((e) => e.status, 'status', 401)),
+    );
   }, skip: server.isEmpty ? '需要显式提供隔离测试服务地址' : false);
 }

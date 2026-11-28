@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
@@ -11,14 +10,15 @@ class SavedSession {
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
   );
 
-  static Future<CroonApi?> restore() async {
-    if (kIsWeb) return null;
+  static Future<CroonApi?> restore({CroonApi Function(Uri)? apiFactory}) async {
     try {
       final raw = await _storage.read(key: _key);
       if (raw == null) return null;
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      return CroonApi(CroonApi.parseAddress(data['address'] as String))
+      final uri = CroonApi.parseAddress(data['address'] as String);
+      return (apiFactory?.call(uri) ?? CroonApi(uri))
         ..token = data['token'] as String
+        ..rememberToken = data['remember_token'] as String?
         ..member = Map<String, dynamic>.from(data['member'] as Map);
     } catch (_) {
       return null;
@@ -26,18 +26,18 @@ class SavedSession {
   }
 
   static Future<void> save(CroonApi api) async {
-    if (kIsWeb) return;
     await _storage.write(
       key: _key,
       value: jsonEncode({
         'address': api.baseUri.toString(),
         'token': api.token,
-        'member': {'id': api.member?['id'], 'handle': api.member?['handle']},
+        'remember_token': api.rememberToken,
+        'member': api.member,
       }),
     );
   }
 
   static Future<void> forget() async {
-    if (!kIsWeb) await _storage.delete(key: _key);
+    await _storage.delete(key: _key);
   }
 }

@@ -28,7 +28,6 @@ class ClientState extends ChangeNotifier {
         notifyListeners();
       }),
     );
-    _subscriptions.add(player.positionStream.listen((_) => notifyListeners()));
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (player.playing) unawaited(saveProgress());
       if (offline) unawaited(reconnect());
@@ -45,7 +44,7 @@ class ClientState extends ChangeNotifier {
     if (!offline || _checkingConnection || sessionExpired || _disposed) return;
     _checkingConnection = true;
     try {
-      await api.request('GET', '/me', timeout: const Duration(seconds: 4));
+      await api.restoreSession();
       if (_disposed) return;
       offline = false;
       notifyListeners();
@@ -131,7 +130,9 @@ class ClientState extends ChangeNotifier {
   Timer? _timer, _sleepTimer;
   DateTime? sleepUntil;
   List<Work> favorites = [];
-  List<Map<String, dynamic>> recent = [], sources = [], playlists = [];
+  final recent = <String, RecentItem?>{};
+  Map<int, Map<String, dynamic>> collections = {};
+  List<Map<String, dynamic>> sources = [], playlists = [];
   Map<String, dynamic>? stats;
   final sectionErrors = <String, String>{};
   final _albums = <int, Future<Work>>{};
@@ -142,6 +143,11 @@ class ClientState extends ChangeNotifier {
   bool libraryMatches(String type, String view, String query, int? source) =>
       _libraryFilter == (type: type, view: view, query: query, source: source);
   ({String type, String view, String query, int? source})? _libraryFilter;
+
+  void invalidateLibrary() {
+    _libraryFilter = null;
+    _libraryGeneration++;
+  }
 
   Future<void> browseLibrary(
     String type,
@@ -179,6 +185,14 @@ class ClientState extends ChangeNotifier {
         ? 'artists'
         : 'works';
     try {
+      final collectionsRequest = type == 'audiobook' && _libraryOffset == 0
+          ? api
+                .list('/collections', 'collections')
+                .then<List<Map<String, dynamic>>?>(
+                  (rows) => rows,
+                  onError: (Object _) => null,
+                )
+          : null;
       final result = await api.get(
         path,
         query: {
@@ -186,11 +200,13 @@ class ClientState extends ChangeNotifier {
           'offset': '$_libraryOffset',
           if (query.isNotEmpty) 'q': query,
           if (!songs && !artists) 'content_type': type,
+          if (!songs && !artists && source != null) 'source_id': '$source',
         },
       );
       final page = (result[key] as List? ?? [])
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList();
+      final collectionRows = await collectionsRequest;
       var visible = page;
       if (!songs && !artists) {
         visible = page
@@ -225,6 +241,9 @@ class ClientState extends ChangeNotifier {
         }
       }
       if (generation != _libraryGeneration || _disposed) return;
+      if (collectionRows != null) {
+        collections = {for (final row in collectionRows) row['id'] as int: row};
+      }
       _libraryOffset += page.length;
       libraryTotal = (result['total'] as num?)?.toInt() ?? _libraryOffset;
       libraryHasMore = page.isNotEmpty && _libraryOffset < libraryTotal;
@@ -295,6 +314,12 @@ class ClientState extends ChangeNotifier {
       try {
         await action();
         sectionErrors.remove(section);
+      } on ApiException catch (e) {
+        if (e.status == 401) {
+          offline = true;
+          sessionExpired = true;
+        }
+        sectionErrors[section] = '$e';
       } catch (e) {
         sectionErrors[section] = '$e';
       }
@@ -302,14 +327,14 @@ class ClientState extends ChangeNotifier {
     }
 
     await Future.wait([
-      load(
-        croonText("最近收听"),
-        () async => recent = await api.list(
-          '/recent',
-          'items',
-          query: {'limit': '100'},
-        ),
-      ),
+      load(croonText("最近收听"), () async {
+        await Future.wait([
+          for (final type in ['audiobook', 'music'])
+            loadRecent(type, limit: 1).then((page) {
+              recent[type] = page.items.firstOrNull;
+            }),
+        ]);
+      }),
       load(
         croonText("收藏"),
         () async => favorites = (await api.listAll(
@@ -336,17 +361,57 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<List<Track>> loadTracks(Work work) async {
+  Future<({List<RecentItem> items, int total})> loadRecent(
+    String type, {
+    int offset = 0,
+    int limit = 30,
+  }) async {
+    final data = await api.get(
+      '/recent',
+      query: {'content_type': type, 'limit': '$limit', 'offset': '$offset'},
+    );
+    final items = (data['items'] as List? ?? [])
+        .map(
+          (row) => RecentItem.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
+        .toList();
+    return (
+      items: items,
+      total: (data['total'] as num?)?.toInt() ?? offset + items.length,
+    );
+  }
+
+  Future<({List<Track> items, int total, bool remote})> loadTrackPage(
+    Work work,
+    int offset,
+  ) async {
     try {
-      final rows = await api.list('/works/${work.id}/tracks', 'tracks');
-      return rows.map(Track.fromJson).toList();
+      final payload = await api.get(
+        '/works/${work.id}/tracks',
+        query: {'limit': '60', 'offset': '$offset'},
+      );
+      final rows = (payload['tracks'] as List? ?? [])
+          .map((row) => Track.fromJson(Map<String, dynamic>.from(row as Map)))
+          .toList();
+      return (
+        items: rows,
+        total: (payload['total'] as num?)?.toInt() ?? rows.length,
+        remote: true,
+      );
     } catch (_) {
       await cache.ready;
-      final local = cache.tracksFor(work.id);
-      if (local.isNotEmpty) return local;
+      final rows = cache.tracksFor(work.id);
+      if (rows.isNotEmpty && offset == 0) {
+        return (items: rows, total: rows.length, remote: false);
+      }
       rethrow;
     }
   }
+
+  Future<List<Track>> loadTracks(Work work) async => (await api.list(
+    '/works/${work.id}/tracks',
+    'tracks',
+  )).map(Track.fromJson).toList();
 
   Future<void> openCached(CachedTrack entry) async {
     await cache.ready;
@@ -372,6 +437,7 @@ class ClientState extends ChangeNotifier {
     Work work, {
     int? requestedTrack,
     Duration? requestedOffset,
+    List<Track>? knownTracks,
   }) async {
     await saveProgress();
     await syncPendingProgress();
@@ -382,12 +448,10 @@ class ClientState extends ChangeNotifier {
     var localOnly = false;
     try {
       final values = await Future.wait([
-        api.list('/works/${work.id}/tracks', 'tracks'),
+        knownTracks == null ? loadTracks(work) : Future.value(knownTracks),
         api.get('/works/${work.id}/position'),
       ]);
-      newTracks = (values[0] as List<Map<String, dynamic>>)
-          .map(Track.fromJson)
-          .toList();
+      newTracks = values[0] as List<Track>;
       pos = Position.fromJson(values[1] as Map<String, dynamic>);
       await cache.ready;
       cache.rememberRevision(work.id, pos.revision);
@@ -428,7 +492,11 @@ class ClientState extends ChangeNotifier {
     }
   }
 
-  Future<void> openSongs(List<Song> songs, int index) async {
+  Future<void> openSongs(
+    List<Song> songs,
+    int index, {
+    Duration? offset,
+  }) async {
     final selected = songs[index];
     final work = selected.albumWork;
     await saveProgress();
@@ -444,6 +512,7 @@ class ClientState extends ChangeNotifier {
       songs.map((song) => song.track).toList(),
       Position(),
       requestedTrack: selected.id,
+      requestedOffset: offset,
       localOnly: false,
     );
   }
@@ -531,6 +600,7 @@ class ClientState extends ChangeNotifier {
         await player.setFilePath(local.toFilePath(), initialPosition: resume);
       } else {
         if (_localOnly) throw StateError(croonText("此音轨未缓存"));
+        await api.prepareAudioSession();
         final target = api.audioUri(track.id, includeToken: kIsWeb);
         await player.setUrl(
           target.toString(),

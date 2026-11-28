@@ -113,6 +113,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const CroonApp());
+    await tester.pumpAndSettle();
     await tester.tap(find.text('登录'));
     await tester.pump();
     expect(find.textContaining('请输入有效的服务器地址'), findsOneWidget);
@@ -144,14 +145,44 @@ void main() {
   });
 
   testWidgets('外观可手动切换、记住选择并重新跟随系统', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final dispatcher = tester.platformDispatcher;
     addTearDown(dispatcher.clearPlatformBrightnessTestValue);
     dispatcher.platformBrightnessTestValue = Brightness.dark;
     final selector = find.byType(SegmentedButton<ThemeMode>);
     Brightness brightness() => Theme.of(tester.element(selector)).brightness;
 
-    await tester.pumpWidget(const CroonApp());
+    final app = CroonApp(
+      apiFactory: (uri) => CroonApi(
+        uri,
+        client: MockClient((request) async {
+          final payload = switch (request.url.path) {
+            '/session' || '/session/restore' => {
+              'token': 'abc',
+              'remember_token': 'remembered-device',
+              'member': {'id': 1, 'handle': 'reader'},
+            },
+            _ => <String, Object>{},
+          };
+          return http.Response(jsonEncode(payload), 200);
+        }),
+      ),
+    );
+    Future<void> openSettings() async {
+      await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(app);
     await tester.pumpAndSettle();
+    expect(selector, findsNothing);
+    await tester.enterText(find.byType(TextField).at(0), 'example.com');
+    await tester.enterText(find.byType(TextField).at(1), 'reader');
+    await tester.enterText(find.byType(TextField).at(2), 'pwd');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+    await openSettings();
     expect(brightness(), Brightness.dark);
 
     await tester.tap(find.text('浅色'));
@@ -165,8 +196,14 @@ void main() {
     expect(brightness(), Brightness.dark);
 
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(const CroonApp());
+    await tester.pumpWidget(app);
     await tester.pumpAndSettle();
+    expect(find.text('登录'), findsNothing);
+    expect(
+      Navigator.of(tester.element(find.byType(NavigationBar))).canPop(),
+      isFalse,
+    );
+    await openSettings();
     expect(brightness(), Brightness.dark);
     expect(tester.widget<SegmentedButton<ThemeMode>>(selector).selected, {
       ThemeMode.dark,
@@ -178,11 +215,49 @@ void main() {
     dispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pumpAndSettle();
     expect(brightness(), Brightness.dark);
+
+    final signOut = find.text('退出登录');
+    await tester.ensureVisible(signOut);
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    expect(find.text('确认退出'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.ensureVisible(signOut);
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认退出'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    expect(find.text('登录'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
+      'example.com',
+    );
+    expect(
+      tester.widget<TextField>(find.byType(TextField).at(2)).controller!.text,
+      isEmpty,
+    );
   });
   testWidgets('登录后展示服务端作品并加载章节', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final requests = <String>[];
+    final sources = <Map<String, dynamic>>[
+      {
+        'id': 2,
+        'title': '本地库',
+        'kind': 'local',
+        'root_path': '/audiobooks',
+        'content_type': 'audiobook',
+        'layout': 'book',
+        'enabled': true,
+      },
+    ];
     final mock = MockClient((request) async {
       requests.add('${request.method} ${request.url.path}');
       Object data;
@@ -190,7 +265,7 @@ void main() {
         case '/session':
           data = {
             'token': 'abc',
-            'member': {'id': 1, 'handle': 'reader'},
+            'member': {'id': 1, 'handle': 'reader', 'admin': true},
           };
         case '/works':
           data = {
@@ -217,6 +292,7 @@ void main() {
         case '/works/7/bookmarks':
           data = {'bookmarks': []};
         case '/works/7/tracks':
+          expect(request.url.queryParameters['limit'], '60');
           data = {
             'tracks': [
               {'id': 9, 'title': '第一章', 'duration_ms': 60000},
@@ -227,11 +303,20 @@ void main() {
         case '/favorites':
           data = {'works': [], 'total': 0};
         case '/library/sources':
-          data = {
-            'sources': [
-              {'id': 2, 'title': '本地库'},
-            ],
-          };
+          if (request.method == 'POST') {
+            sources.add({
+              'id': 3,
+              ...jsonDecode(request.body) as Map<String, dynamic>,
+            });
+          }
+          data = {'sources': sources};
+        case '/library/sources/3':
+          if (request.method == 'PATCH') {
+            sources[1].addAll(jsonDecode(request.body) as Map<String, dynamic>);
+          } else if (request.method == 'DELETE') {
+            sources.removeLast();
+          }
+          data = {};
         case '/playlists':
           data = {'playlists': []};
         case '/music/songs':
@@ -268,6 +353,7 @@ void main() {
     await tester.pumpWidget(
       CroonApp(apiFactory: (uri) => CroonApi(uri, client: mock)),
     );
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), 'https://example.com');
     await tester.enterText(find.byType(TextField).at(1), 'reader');
     await tester.enterText(find.byType(TextField).at(2), 'password');
@@ -277,6 +363,36 @@ void main() {
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
     expect(find.byType(SegmentedButton<ThemeMode>), findsOneWidget);
+    await tester.tap(find.text('媒体源'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加媒体源'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(0), '新媒体源');
+    await tester.enterText(find.byType(TextFormField).at(1), '/new-books');
+    await tester.ensureVisible(find.text('保存'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('新媒体源'), findsOneWidget);
+
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, '改名后的媒体源');
+    await tester.ensureVisible(find.text('保存'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('改名后的媒体源'), findsOneWidget);
+
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除').last);
+    await tester.pumpAndSettle();
+    expect(find.text('改名后的媒体源'), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('书签'));
     await tester.tap(find.text('书签'));
     await tester.pumpAndSettle();

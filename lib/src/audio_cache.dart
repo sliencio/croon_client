@@ -375,6 +375,8 @@ class AudioCache extends ChangeNotifier {
     final storage = _storage!;
     String? file;
     try {
+      await api.prepareAudioSession();
+      if (job.abort.isCompleted) return;
       final request = http.AbortableRequest(
         'GET',
         api.audioUri(job.track.id),

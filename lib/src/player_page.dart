@@ -10,6 +10,24 @@ class PlayerPage extends StatefulWidget {
 class _PlayerPageState extends State<PlayerPage> {
   bool showLyrics = false;
   ClientState get s => widget.state;
+  final _position = ValueNotifier(Duration.zero);
+  late final Listenable _changes = Listenable.merge([s, _position]);
+  late final StreamSubscription<Duration> _positions;
+
+  @override
+  void initState() {
+    super.initState();
+    _positions = s.player.positionStream.listen(
+      (value) => _position.value = value,
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_positions.cancel());
+    _position.dispose();
+    super.dispose();
+  }
 
   Future<void> _run(Future<void> Function() action) async {
     try {
@@ -128,7 +146,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: s,
+    animation: _changes,
     builder: (context, _) {
       final work = s.currentWork;
       if (work == null) {
@@ -281,11 +299,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               () => Navigator.push(
                                 context,
                                 MaterialPageRoute<void>(
-                                  builder: (_) => WorkListPage(
-                                    state: s,
-                                    title: context.croonText("收听历史"),
-                                    works: recentWorks(s),
-                                  ),
+                                  builder: (_) => _HistoryPage(state: s),
                                 ),
                               ),
                             ),

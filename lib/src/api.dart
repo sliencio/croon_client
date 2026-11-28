@@ -17,13 +17,21 @@ class CroonApi {
   final Uri baseUri;
   final http.Client _client;
   String? token;
+  String? rememberToken;
   Map<String, dynamic>? member;
+  Future<void>? _refreshingSession;
 
   static Uri parseAddress(
     String input, {
     CroonTranslator translate = croonText,
+    String? defaultScheme,
   }) {
-    final uri = Uri.tryParse(input.trim());
+    final value = input.trim();
+    final uri = Uri.tryParse(
+      defaultScheme != null && !value.contains('://')
+          ? '$defaultScheme://$value'
+          : value,
+    );
     if (uri == null ||
         !['http', 'https'].contains(uri.scheme) ||
         uri.host.isEmpty ||
@@ -47,12 +55,14 @@ class CroonApi {
     Map<String, String>? query,
     bool authenticated = true,
     Duration timeout = const Duration(seconds: 20),
+    bool retrySession = true,
   }) async {
     final request = http.Request(method, uri(path, query));
     request.headers['Accept'] = 'application/json';
     request.headers['Accept-Language'] = croonLocale.toLanguageTag();
-    if (authenticated && token != null) {
-      request.headers['Authorization'] = 'Bearer $token';
+    final requestToken = token;
+    if (authenticated && requestToken != null) {
+      request.headers['Authorization'] = 'Bearer $requestToken';
     }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -60,7 +70,21 @@ class CroonApi {
     }
     final response = await http.Response.fromStream(
       await _client.send(request).timeout(timeout),
-    );
+    ).timeout(timeout);
+    if (response.statusCode == 401 &&
+        authenticated &&
+        retrySession &&
+        rememberToken != null) {
+      if (token == requestToken) await renewSession(timeout: timeout);
+      return this.request(
+        method,
+        path,
+        body: body,
+        query: query,
+        timeout: timeout,
+        retrySession: false,
+      );
+    }
     dynamic data;
     if (response.bodyBytes.isNotEmpty) {
       try {
@@ -82,17 +106,95 @@ class CroonApi {
     return data;
   }
 
-  Future<void> login(String handle, String secret) async {
+  Future<void> login(
+    String handle,
+    String secret, {
+    bool remember = false,
+  }) async {
     final data =
         await request(
               'POST',
               '/session',
               authenticated: false,
-              body: {'handle': handle, 'secret': secret},
+              body: {
+                'handle': handle,
+                'secret': secret,
+                if (remember) 'remember': true,
+              },
             )
             as Map<String, dynamic>;
+    _applySession(data);
+    rememberToken = data['remember_token'] as String?;
+  }
+
+  void _applySession(Map<String, dynamic> data) {
     token = data['token'] as String;
     member = Map<String, dynamic>.from(data['member'] as Map);
+  }
+
+  Future<void> restoreSession({
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    if (rememberToken != null) {
+      await renewSession(timeout: timeout);
+    } else {
+      member = Map<String, dynamic>.from(
+        await request('GET', '/me', timeout: timeout) as Map,
+      );
+    }
+  }
+
+  Future<void> renewSession({required Duration timeout}) =>
+      _refreshingSession ??= _renewSession(timeout).whenComplete(() {
+        _refreshingSession = null;
+      });
+
+  Future<void> _renewSession(Duration timeout) async {
+    final data = await request(
+      'POST',
+      '/session/restore',
+      authenticated: false,
+      timeout: timeout,
+      body: {'remember_token': rememberToken},
+    );
+    _applySession(Map<String, dynamic>.from(data as Map));
+  }
+
+  Future<void> prepareAudioSession() async {
+    if (rememberToken == null) return;
+    final parts = token?.split('.');
+    if (parts?.length == 3) {
+      try {
+        final claims =
+            jsonDecode(
+                  utf8.decode(base64Url.decode(base64Url.normalize(parts![1]))),
+                )
+                as Map;
+        final expires = claims['exp'] as num?;
+        if (expires != null &&
+            expires * 1000 >
+                DateTime.now()
+                    .add(const Duration(minutes: 1))
+                    .millisecondsSinceEpoch) {
+          return;
+        }
+      } on FormatException {
+        // The server can issue a fresh access token if it cannot be read here.
+      }
+    }
+    await renewSession(timeout: const Duration(seconds: 8));
+  }
+
+  Future<void> revokeSession() async {
+    final device = rememberToken;
+    if (device == null) return;
+    await request(
+      'POST',
+      '/session/revoke',
+      authenticated: false,
+      timeout: const Duration(seconds: 4),
+      body: {'remember_token': device},
+    );
   }
 
   Future<Map<String, dynamic>> get(
@@ -146,12 +248,14 @@ class Work {
       title = (json['title'] ?? '').toString(),
       author = (json['author'] ?? '').toString(),
       narrator = (json['narrator'] ?? '').toString(),
+      collectionId = (json['collection_id'] as num?)?.toInt(),
       summary = (json['summary'] ?? '').toString(),
       contentType = (json['content_type'] ?? 'audiobook').toString(),
       cover = json['cover_path'] != null,
       trackCount = (json['track_count'] as num?)?.toInt() ?? 0,
       totalMs = (json['total_ms'] as num?)?.toInt() ?? 0;
   final int id, sourceId, trackCount, totalMs;
+  final int? collectionId;
   final String title, author, narrator, summary, contentType;
   final bool cover;
   Map<String, Object?> toJson() => {
@@ -160,12 +264,28 @@ class Work {
     'title': title,
     'author': author,
     'narrator': narrator,
+    'collection_id': collectionId,
     'summary': summary,
     'content_type': contentType,
     'cover_path': cover ? 'available' : null,
     'track_count': trackCount,
     'total_ms': totalMs,
   };
+}
+
+class RecentItem {
+  RecentItem.fromJson(Map<String, dynamic> json)
+    : work = Work.fromJson(Map<String, dynamic>.from(json['work'] as Map)),
+      position = Position.fromJson(
+        Map<String, dynamic>.from(json['position'] as Map? ?? const {}),
+      ),
+      song = json['song'] is Map
+          ? Song.fromJson(Map<String, dynamic>.from(json['song'] as Map))
+          : null;
+
+  final Work work;
+  final Position position;
+  final Song? song;
 }
 
 class Song {
