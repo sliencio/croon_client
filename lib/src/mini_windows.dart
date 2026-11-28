@@ -184,67 +184,72 @@ class SmallPlayerWindow extends StatelessWidget {
           children: [
             const _WindowBar(),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  // The cover follows the window height, so the layout fills
-                  // the window whatever size the system gives it.
-                  final cover = (box.maxHeight - 14).clamp(56.0, 160.0);
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (work != null)
-                          WorkCover(
-                            api: s.api,
-                            work: work,
-                            size: cover,
-                            offline: s.offline,
-                            trackCoverId: music ? s.musicCoverId : null,
-                          ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              if (subtitle.isNotEmpty)
+              child: Center(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    // The cover follows the window height, so the layout fills
+                    // the window whatever size the system gives it.
+                    final cover =
+                        ((box.maxHeight.isFinite ? box.maxHeight : 126) - 14)
+                            .clamp(56.0, 112.0)
+                            .toDouble();
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if (work != null)
+                            WorkCover(
+                              api: s.api,
+                              work: work,
+                              size: cover,
+                              offline: s.offline,
+                              trackCoverId: music ? s.musicCoverId : null,
+                            ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  subtitle,
+                                  title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: context.colors.onSurfaceVariant,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 16,
                                   ),
                                 ),
-                              const SizedBox(height: 4),
-                              _MiniSeek(state: s),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: _transportButtons(
-                                  context,
-                                  s,
-                                  size: 26,
-                                  gap: 20,
+                                if (subtitle.isNotEmpty)
+                                  Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: context.colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                const SizedBox(height: 4),
+                                _MiniSeek(state: s),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: _transportButtons(
+                                    context,
+                                    s,
+                                    size: 26,
+                                    gap: 20,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ],

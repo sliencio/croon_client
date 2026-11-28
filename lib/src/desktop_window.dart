@@ -60,6 +60,8 @@ class DesktopWindow extends ChangeNotifier {
     try {
       if (next == DesktopWindowMode.normal) {
         await windowManager.setAlwaysOnTop(false);
+        await windowManager.setResizable(true);
+        await windowManager.setMaximumSize(const Size(10000, 10000));
         await windowManager.setTitleBarStyle(TitleBarStyle.normal);
         await windowManager.setMinimumSize(normalMinimum);
         final bounds = _normalBounds;
@@ -71,15 +73,18 @@ class DesktopWindow extends ChangeNotifier {
           normalSize = _normalBounds!.size;
         }
         final size = next == DesktopWindowMode.micro ? microSize : miniSize;
-        // Shrink the floor first, otherwise the OS refuses the smaller size.
-        await windowManager.setMinimumSize(
-          next == DesktopWindowMode.micro ? microMinimum : miniMinimum,
-        );
+        // The small windows have one fixed size: pin min and max to it and
+        // turn resizing off, so they can never be stretched into blank space.
+        await windowManager.setResizable(true);
+        await windowManager.setMaximumSize(const Size(10000, 10000));
+        await windowManager.setMinimumSize(size);
         await windowManager.setTitleBarStyle(
           TitleBarStyle.hidden,
           windowButtonVisibility: false,
         );
         await windowManager.setSize(size);
+        await windowManager.setMaximumSize(size);
+        await windowManager.setResizable(false);
         await windowManager.setAlwaysOnTop(true);
         // Some platforms ignore a resize while the title bar style changes;
         // check the result and apply it again if it did not stick.
@@ -87,7 +92,9 @@ class DesktopWindow extends ChangeNotifier {
         final actual = await windowManager.getSize();
         if ((actual.width - size.width).abs() > 2 ||
             (actual.height - size.height).abs() > 2) {
+          await windowManager.setResizable(true);
           await windowManager.setSize(size);
+          await windowManager.setResizable(false);
         }
       }
       _mode = next;

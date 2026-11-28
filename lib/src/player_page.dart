@@ -365,8 +365,6 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _controls(Work work, Track? track, bool music) {
-    final duration =
-        s.player.duration ?? Duration(milliseconds: track?.durationMs ?? 0);
     final details = music ? s.musicCaption : s.currentChapterLabel(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -407,8 +405,6 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         const SizedBox(height: 8),
         _tools(music),
-        const SizedBox(height: 8),
-        _timeline(track, duration, music),
       ],
     );
   }
@@ -497,7 +493,24 @@ class _PlayerPageState extends State<PlayerPage> {
             heightFactor: 1,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
-              child: _transport(music, track),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                // The progress bar sits right above the transport keys, so the
+                // two read as one control.
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _timeline(
+                      track,
+                      s.player.duration ??
+                          Duration(milliseconds: track?.durationMs ?? 0),
+                      music,
+                    ),
+                    const SizedBox(height: 6),
+                    _transport(music, track),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
