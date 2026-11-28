@@ -67,12 +67,17 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
-      - name: 打包未签名应用
-        run: ditto -c -k --keepParent build/ios/iphoneos/Runner.app ios-unsigned-app.zip
+      - name: 打包未签名 ipa
+        run: |
+          rm -rf Payload ios-unsigned.ipa
+          mkdir -p Payload
+          ditto --norsrc --noextattr build/ios/iphoneos/Runner.app Payload/Runner.app
+          ditto -c -k --norsrc --noextattr --keepParent Payload ios-unsigned.ipa
+          rm -rf Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-unsigned-app
-          path: ios-unsigned-app.zip
+          name: ios-unsigned-ipa
+          path: ios-unsigned.ipa
           if-no-files-found: error
 
   windows:
@@ -141,8 +146,8 @@ jobs:
           if [ -d artifacts/android-apk-debug-signed ]; then
             cp artifacts/android-apk-debug-signed/app-release.apk release/android-debug-signed.apk
           fi
-          if [ -d artifacts/ios-unsigned-app ]; then
-            cp artifacts/ios-unsigned-app/ios-unsigned-app.zip release/
+          if [ -d artifacts/ios-unsigned-ipa ]; then
+            cp artifacts/ios-unsigned-ipa/ios-unsigned.ipa release/
           fi
           if [ -d artifacts/windows-x64 ]; then
             cp artifacts/windows-x64/windows-x64.zip release/
@@ -178,6 +183,6 @@ jobs:
             if [ -n "$RELEASE_NOTES" ]; then
               printf '%s\n\n' "$RELEASE_NOTES" > "$notes"
             fi
-            printf '%s\n' 'Android APK 使用测试签名。iOS 应用需要签名后安装。' >> "$notes"
+            printf '%s\n' 'Android APK 使用测试签名。iOS IPA 未签名，需自行签名后安装（可用 Sideloadly、AltStore 等工具注入签名）。' >> "$notes"
             gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes-file "$notes"
           fi

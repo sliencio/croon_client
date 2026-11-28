@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# iOS 未签名 ipa 打包产物
+/Payload/
+/ios-unsigned.ipa
