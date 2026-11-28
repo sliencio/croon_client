@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'src/api.dart';
 import 'src/audio_cache.dart';
 import 'src/client_state.dart';
@@ -9,6 +11,7 @@ import 'src/media_controls.dart';
 import 'src/saved_session.dart';
 import 'src/localization.dart';
 
+part 'src/appearance.dart';
 part 'src/player_page.dart';
 
 Future<void> main() async {
@@ -17,37 +20,76 @@ Future<void> main() async {
   runApp(const CroonApp());
 }
 
-const ink = Color(0xff243a32);
-const green = Color(0xff386957);
-const muted = Color(0xff74877c);
-const paper = Color(0xfff6f6f0);
-const soft = Color(0xffe5ede5);
-
-class CroonApp extends StatelessWidget {
+class CroonApp extends StatefulWidget {
   const CroonApp({super.key, this.apiFactory});
   final CroonApi Function(Uri)? apiFactory;
+
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Croon',
-    supportedLocales: croonLocales,
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    localeListResolutionCallback: (locales, _) => resolveCroonLocale(locales),
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: green, surface: paper),
-      scaffoldBackgroundColor: paper,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: paper,
-        foregroundColor: ink,
+  State<CroonApp> createState() => _CroonAppState();
+}
+
+class _CroonAppState extends State<CroonApp> {
+  late final Future<SharedPreferences> _preferences;
+  ThemeMode? _mode;
+
+  @override
+  void initState() {
+    super.initState();
+    _preferences = SharedPreferences.getInstance();
+    unawaited(_restoreAppearance());
+  }
+
+  Future<void> _restoreAppearance() async {
+    try {
+      final saved = (await _preferences).get(_appearanceKey);
+      if (!mounted || _mode != null || saved == null) return;
+      setState(
+        () => _mode = switch (saved) {
+          'dark' => ThemeMode.dark,
+          'light' => ThemeMode.light,
+          _ => ThemeMode.system,
+        },
+      );
+    } on Exception {
+      // The current session can still use Auto if storage is unavailable.
+    }
+  }
+
+  Future<void> _changeAppearance(ThemeMode mode) async {
+    setState(() => _mode = mode);
+    try {
+      await (await _preferences).setString(_appearanceKey, mode.name);
+    } on Exception {
+      // Keep the user's selection for the current session.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = _mode ?? ThemeMode.system;
+    return _AppearanceScope(
+      mode: mode,
+      onChanged: _changeAppearance,
+      child: MaterialApp(
+        title: 'Croon',
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        localeListResolutionCallback: (locales, _) =>
+            resolveCroonLocale(locales),
+        debugShowCheckedModeBanner: false,
+        theme: _lightTheme,
+        darkTheme: _darkTheme,
+        themeMode: mode,
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: Theme.of(context).brightness == Brightness.dark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark,
+          child: child!,
+        ),
+        home: LoginPage(apiFactory: widget.apiFactory),
       ),
-      textTheme: ThemeData.light().textTheme.apply(
-        bodyColor: ink,
-        displayColor: ink,
-      ),
-    ),
-    home: LoginPage(apiFactory: apiFactory),
-  );
+    );
+  }
 }
 
 class LoginPage extends StatefulWidget {
@@ -170,7 +212,7 @@ class _LoginPageState extends State<LoginPage> {
               Text(
                 context.croonText("听"),
                 style: TextStyle(
-                  color: green,
+                  color: context.colors.primary,
                   fontSize: 42,
                   fontWeight: FontWeight.w800,
                 ),
@@ -183,7 +225,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 8),
               Text(
                 context.croonText("输入 Croon 服务端地址与账号"),
-                style: TextStyle(color: muted),
+                style: TextStyle(color: context.colors.onSurfaceVariant),
               ),
               const SizedBox(height: 28),
               TextField(
@@ -222,7 +264,7 @@ class _LoginPageState extends State<LoginPage> {
                   padding: const EdgeInsets.only(top: 14),
                   child: Text(
                     error!,
-                    style: const TextStyle(color: Colors.red),
+                    style: TextStyle(color: context.colors.error),
                   ),
                 ),
               const SizedBox(height: 22),
@@ -244,8 +286,13 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 14),
               Text(
                 context.croonText("此设备会保留登录会话，以便离线打开已缓存音频。"),
-                style: TextStyle(color: muted, fontSize: 12),
+                style: TextStyle(
+                  color: context.colors.onSurfaceVariant,
+                  fontSize: 12,
+                ),
               ),
+              const SizedBox(height: 24),
+              const _AppearanceSelector(),
             ],
           ),
         ),
@@ -380,8 +427,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   loadLibrary();
                 }
               },
-              backgroundColor: Colors.white,
-              indicatorColor: soft,
+              backgroundColor: context.colors.surfaceContainerLow,
+              indicatorColor: context.colors.secondaryContainer,
               destinations: [
                 NavigationDestination(
                   icon: Icon(Icons.home_outlined),
@@ -443,7 +490,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           const SizedBox(height: 6),
           Text(
             context.croonText("让喜欢的声音，陪伴今天。"),
-            style: TextStyle(color: muted),
+            style: TextStyle(color: context.colors.onSurfaceVariant),
           ),
           typeSwitch(),
           Text(
@@ -455,6 +502,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             const Center(child: CircularProgressIndicator())
           else if (latest == null)
             panel(
+              context,
               Text(
                 music
                     ? context.croonText("暂无音乐播放记录，去媒体库听一首吧。")
@@ -467,7 +515,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: green,
+                  color: context.colors.primary,
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Row(
@@ -477,14 +525,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     Expanded(
                       child: Text(
                         latest.title,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: context.colors.onPrimary,
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    const Icon(Icons.chevron_right, color: Colors.white),
+                    Icon(Icons.chevron_right, color: context.colors.onPrimary),
                   ],
                 ),
               ),
@@ -514,6 +562,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: metric(
+                  context,
                   music ? context.croonText("歌曲") : context.croonText("作品"),
                   '${s.stats?[music ? 'music_tracks' : 'audiobook_works'] ?? '—'}',
                 ),
@@ -521,6 +570,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               const SizedBox(width: 12),
               Expanded(
                 child: metric(
+                  context,
                   music ? context.croonText("专辑") : context.croonText("章节"),
                   '${s.stats?[music ? 'music_albums' : 'audiobook_tracks'] ?? '—'}',
                 ),
@@ -530,7 +580,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           const SizedBox(height: 12),
           Text(
             context.croonText("这里显示媒体库统计。"),
-            style: TextStyle(color: muted, fontSize: 11),
+            style: TextStyle(
+              color: context.colors.onSurfaceVariant,
+              fontSize: 11,
+            ),
           ),
           const SizedBox(height: 26),
           Row(
@@ -632,7 +685,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     const SizedBox(height: 5),
                     Text(
                       context.croonText("收藏的声音，都在这里。"),
-                      style: TextStyle(color: muted),
+                      style: TextStyle(color: context.colors.onSurfaceVariant),
                     ),
                     typeSwitch(),
                     TextField(
@@ -651,7 +704,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             ? context.croonText("搜索歌曲、歌手、专辑")
                             : context.croonText("搜索作品、作者、演播者"),
                         filled: true,
-                        fillColor: soft,
+                        fillColor: context.colors.secondaryContainer,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide.none,
@@ -756,7 +809,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       child: Center(
                         child: Text(
                           context.croonText("暂无歌曲"),
-                          style: TextStyle(color: muted),
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     )
@@ -805,7 +860,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       child: Center(
                         child: Text(
                           context.croonText("暂无歌手"),
-                          style: TextStyle(color: muted),
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     )
@@ -836,7 +893,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 child: Center(
                   child: Text(
                     context.croonText("暂无作品"),
-                    style: TextStyle(color: muted),
+                    style: TextStyle(color: context.colors.onSurfaceVariant),
                   ),
                 ),
               )
@@ -872,7 +929,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             w.author,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: muted, fontSize: 11),
+                            style: TextStyle(
+                              color: context.colors.onSurfaceVariant,
+                              fontSize: 11,
+                            ),
                           ),
                         ],
                       ),
@@ -930,9 +990,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       const SizedBox(height: 5),
       Text(
         context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
-        style: const TextStyle(color: muted),
+        style: TextStyle(color: context.colors.onSurfaceVariant),
       ),
       const SizedBox(height: 22),
+      const _AppearanceSelector(),
+      const SizedBox(height: 16),
       entry(
         Icons.history,
         context.croonText("收听历史"),
@@ -1022,7 +1084,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         () => showAboutDialog(
           context: context,
           applicationName: 'Croon',
-          applicationVersion: '0.2.1',
+          applicationVersion: '0.2.2',
         ),
       ),
       entry(Icons.logout, context.croonText("退出登录"), logout),
@@ -1031,12 +1093,15 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   Widget entry(IconData icon, String name, VoidCallback action) => Padding(
     padding: const EdgeInsets.only(bottom: 7),
     child: Material(
-      color: Colors.white,
+      color: context.colors.surfaceContainerLow,
       borderRadius: BorderRadius.circular(13),
       child: ListTile(
-        leading: Icon(icon, color: green),
+        leading: Icon(icon, color: context.colors.primary),
         title: Text(name),
-        trailing: const Icon(Icons.chevron_right, color: muted),
+        trailing: Icon(
+          Icons.chevron_right,
+          color: context.colors.onSurfaceVariant,
+        ),
         onTap: action,
       ),
     ),
@@ -1044,7 +1109,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   Widget mini() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
     child: Material(
-      color: soft,
+      color: context.colors.secondaryContainer,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: showPlayer,
@@ -1077,7 +1142,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           : s.currentTrack?.title ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: muted, fontSize: 11),
+                      style: TextStyle(
+                        color: context.colors.onSurfaceVariant,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
@@ -1096,7 +1164,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 },
                 icon: Icon(
                   s.player.playing ? Icons.pause : Icons.play_arrow,
-                  color: green,
+                  color: context.colors.primary,
                 ),
               ),
             ],
@@ -1110,25 +1178,25 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 List<Work> recentWorks(ClientState s) => s.recent
     .map((e) => Work.fromJson(Map<String, dynamic>.from(e['work'] as Map)))
     .toList();
-Widget panel(Widget child) => Container(
+Widget panel(BuildContext context, Widget child) => Container(
   padding: const EdgeInsets.all(18),
   decoration: BoxDecoration(
-    color: Colors.white,
+    color: context.colors.surfaceContainerLow,
     borderRadius: BorderRadius.circular(16),
   ),
   child: child,
 );
-Widget metric(String label, String value) => Container(
+Widget metric(BuildContext context, String label, String value) => Container(
   height: 96,
   padding: const EdgeInsets.all(16),
   decoration: BoxDecoration(
-    color: Colors.white,
+    color: context.colors.surfaceContainerLow,
     borderRadius: BorderRadius.circular(16),
   ),
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: const TextStyle(color: muted)),
+      Text(label, style: TextStyle(color: context.colors.onSurfaceVariant)),
       const Spacer(),
       Text(
         value,
@@ -1156,7 +1224,7 @@ class WorkCover extends StatelessWidget {
     height: size,
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: const Color(0xffc7d7c4),
+      color: context.colors.primaryContainer,
       borderRadius: BorderRadius.circular(10),
     ),
     child: trackCoverId == null
@@ -1174,11 +1242,15 @@ class WorkCover extends StatelessWidget {
       ? _image('/works/${work.id}/cover', _placeholder)
       : _placeholder();
 
-  Widget _placeholder() => Center(
-    child: Icon(
-      work.contentType == 'music' ? Icons.music_note : Icons.menu_book_outlined,
-      size: size == null ? 40 : size! * .48,
-      color: green,
+  Widget _placeholder() => Builder(
+    builder: (context) => Center(
+      child: Icon(
+        work.contentType == 'music'
+            ? Icons.music_note
+            : Icons.menu_book_outlined,
+        size: size == null ? 40 : size! * .48,
+        color: context.colors.onPrimaryContainer,
+      ),
     ),
   );
 }
@@ -1324,7 +1396,7 @@ class _WorkPageState extends State<WorkPage> {
                 ),
                 Text(
                   [w.author, w.narrator].where((x) => x.isNotEmpty).join(' · '),
-                  style: const TextStyle(color: muted),
+                  style: TextStyle(color: context.colors.onSurfaceVariant),
                 ),
                 const SizedBox(height: 14),
                 if (w.summary.isNotEmpty) Text(w.summary),
@@ -1439,7 +1511,7 @@ class _WorkListPageState extends State<WorkListPage> {
         ? Center(
             child: Text(
               context.croonText("暂无内容"),
-              style: TextStyle(color: muted),
+              style: TextStyle(color: context.colors.onSurfaceVariant),
             ),
           )
         : ListView.builder(
@@ -1728,7 +1800,7 @@ class _SongListPageState extends State<SongListPage> {
     final work = song.albumWork;
     return ListTile(
       key: ValueKey(song.id),
-      leading: const Icon(Icons.music_note, color: green),
+      leading: Icon(Icons.music_note, color: context.colors.primary),
       title: Text(song.title),
       subtitle: Text(
         '${song.artist.isEmpty ? context.croonText("未知歌手") : song.artist} · ${song.album}',
@@ -2017,7 +2089,10 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                 children: lists
                     .map(
                       (p) => ListTile(
-                        leading: const Icon(Icons.queue_music, color: green),
+                        leading: Icon(
+                          Icons.queue_music,
+                          color: context.colors.primary,
+                        ),
                         title: Text('${p['title']}'),
                         subtitle: Text(
                           context.croonText(music ? "{0} 首歌曲" : "{0} 部作品", [
@@ -2075,7 +2150,10 @@ class StatsPage extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 context.croonText("此数据来自服务端全站统计，并非个人累计收听时长。"),
-                style: TextStyle(color: muted, fontSize: 12),
+                style: TextStyle(
+                  color: context.colors.onSurfaceVariant,
+                  fontSize: 12,
+                ),
               ),
               const SizedBox(height: 16),
               LayoutBuilder(
@@ -2086,7 +2164,7 @@ class StatsPage extends StatelessWidget {
                       .map(
                         (v) => SizedBox(
                           width: (constraints.maxWidth - 12) / 2,
-                          child: metric(v.$1, v.$2),
+                          child: metric(context, v.$1, v.$2),
                         ),
                       )
                       .toList(),
@@ -2154,7 +2232,7 @@ class _SourcesPageState extends State<SourcesPage> {
               children: widget.state.sources.map((source) {
                 final id = source['id'] as int;
                 return ListTile(
-                  leading: const Icon(Icons.storage, color: green),
+                  leading: Icon(Icons.storage, color: context.colors.primary),
                   title: Text('${source['title']}'),
                   subtitle: Text('${source['kind']}'),
                   trailing: widget.state.api.member?['admin'] == true

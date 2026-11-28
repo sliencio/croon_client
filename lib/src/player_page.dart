@@ -108,9 +108,12 @@ class _PlayerPageState extends State<PlayerPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: green),
+          Icon(icon, color: context.colors.primary),
           const SizedBox(height: 4),
-          Text(label, style: const TextStyle(color: ink, fontSize: 12)),
+          Text(
+            label,
+            style: TextStyle(color: context.colors.onSurface, fontSize: 12),
+          ),
         ],
       ),
     );
@@ -225,7 +228,9 @@ class _PlayerPageState extends State<PlayerPage> {
                             textAlign: TextAlign.center,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: muted),
+                            style: TextStyle(
+                              color: context.colors.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       if (track != null && s.cache.contains(track.id))
@@ -234,7 +239,10 @@ class _PlayerPageState extends State<PlayerPage> {
                           child: Text(
                             context.croonText("已缓存"),
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: green, fontSize: 12),
+                            style: TextStyle(
+                              color: context.colors.primary,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
                       const SizedBox(height: 12),
@@ -313,18 +321,22 @@ class _PlayerPageState extends State<PlayerPage> {
                                 ),
                               ),
                         onChangeEnd: (_) => unawaited(s.saveProgress()),
-                        activeColor: green,
+                        activeColor: context.colors.primary,
                       ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             formatDuration(s.player.position),
-                            style: const TextStyle(color: muted),
+                            style: TextStyle(
+                              color: context.colors.onSurfaceVariant,
+                            ),
                           ),
                           Text(
                             formatDuration(duration),
-                            style: const TextStyle(color: muted),
+                            style: TextStyle(
+                              color: context.colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
@@ -487,7 +499,10 @@ class _LyricsViewState extends State<LyricsView> {
   Widget build(BuildContext context) {
     if (_lines.isEmpty) {
       return Center(
-        child: Text(context.croonText("暂无歌词"), style: TextStyle(color: muted)),
+        child: Text(
+          context.croonText("暂无歌词"),
+          style: TextStyle(color: context.colors.onSurfaceVariant),
+        ),
       );
     }
     return ListView.builder(
@@ -506,7 +521,9 @@ class _LyricsViewState extends State<LyricsView> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: _active == index ? green : muted,
+                color: _active == index
+                    ? context.colors.primary
+                    : context.colors.onSurfaceVariant,
                 fontWeight: _active == index
                     ? FontWeight.w700
                     : FontWeight.normal,

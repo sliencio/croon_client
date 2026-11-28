@@ -7,11 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
     binding.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
   });
   tearDown(binding.platformDispatcher.clearLocalesTestValue);
@@ -140,6 +142,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sign in'), findsOneWidget);
   });
+
+  testWidgets('外观可手动切换、记住选择并重新跟随系统', (tester) async {
+    final dispatcher = tester.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    final selector = find.byType(SegmentedButton<ThemeMode>);
+    Brightness brightness() => Theme.of(tester.element(selector)).brightness;
+
+    await tester.pumpWidget(const CroonApp());
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.dark);
+
+    await tester.tap(find.text('浅色'));
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.light);
+
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+    dispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.dark);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const CroonApp());
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.dark);
+    expect(tester.widget<SegmentedButton<ThemeMode>>(selector).selected, {
+      ThemeMode.dark,
+    });
+
+    await tester.tap(find.text('自动'));
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.light);
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.dark);
+  });
   testWidgets('登录后展示服务端作品并加载章节', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -237,6 +276,7 @@ void main() {
     expect(find.textContaining('reader'), findsOneWidget);
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
+    expect(find.byType(SegmentedButton<ThemeMode>), findsOneWidget);
     await tester.ensureVisible(find.text('书签'));
     await tester.tap(find.text('书签'));
     await tester.pumpAndSettle();

@@ -1,6 +1,11 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "外观": "Appearance",
+    "深色": "Dark",
+    "浅色": "Light",
+    "自动": "Auto",
+    "跟随系统": "Follow system",
     "Wi-Fi 下自动缓存后续章节": "Automatically cache upcoming chapters on Wi-Fi",
     "{0} 个等待缓存": "Waiting to cache: {0}",
     "{0} 分钟后": "In {0} min",
@@ -210,6 +215,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "外观": "Apariencia",
+    "深色": "Oscuro",
+    "浅色": "Claro",
+    "自动": "Auto",
+    "跟随系统": "Seguir el sistema",
     "Wi-Fi 下自动缓存后续章节":
         "Almacenar en caché automáticamente los capítulos siguientes mediante Wi-Fi",
     "{0} 个等待缓存": "caché de espera {0}",
@@ -425,6 +435,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "外观": "दिखावट",
+    "深色": "गहरा",
+    "浅色": "हल्का",
+    "自动": "स्वतः",
+    "跟随系统": "सिस्टम के अनुसार",
     "Wi-Fi 下自动缓存后续章节":
         "वाई-फ़ाई के अंतर्गत बाद के अध्यायों को स्वचालित रूप से कैश करें",
     "{0} 个等待缓存": "{0} प्रतीक्षा कैश",
@@ -636,6 +651,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "外观": "المظهر",
+    "深色": "داكن",
+    "浅色": "فاتح",
+    "自动": "تلقائي",
+    "跟随系统": "وفق إعداد النظام",
     "Wi-Fi 下自动缓存后续章节": "تخزين الفصول اللاحقة تلقائيًا تحت شبكة Wi-Fi",
     "{0} 个等待缓存": "{0} انتظار ذاكرة التخزين المؤقت",
     "{0} 分钟后": "{0} بعد دقائق",
@@ -845,6 +865,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "外观": "Apparence",
+    "深色": "Sombre",
+    "浅色": "Clair",
+    "自动": "Auto",
+    "跟随系统": "Suivre le système",
     "Wi-Fi 下自动缓存后续章节":
         "Mettre automatiquement en cache les chapitres suivants sous Wi-Fi",
     "{0} 个等待缓存": "Cache en attente {0}",
@@ -1062,6 +1087,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "外观": "Aparência",
+    "深色": "Escuro",
+    "浅色": "Claro",
+    "自动": "Auto",
+    "跟随系统": "Seguir o sistema",
     "Wi-Fi 下自动缓存后续章节":
         "Armazenar em cache automaticamente os capítulos subsequentes em Wi-Fi",
     "{0} 个等待缓存": "Cache de espera {0}",
@@ -1276,6 +1306,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "外观": "Оформление",
+    "深色": "Тёмная",
+    "浅色": "Светлая",
+    "自动": "Авто",
+    "跟随系统": "Как в системе",
     "Wi-Fi 下自动缓存后续章节": "Автоматически кэшировать последующие главы под Wi-Fi.",
     "{0} 个等待缓存": "{0} кэш ожидания",
     "{0} 分钟后": "{0} минут спустя",
@@ -1486,6 +1521,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "外观": "外観",
+    "深色": "ダーク",
+    "浅色": "ライト",
+    "自动": "自動",
+    "跟随系统": "システム設定に従う",
     "Wi-Fi 下自动缓存后续章节": "Wi-Fi 環境下で後続のチャプターを自動的にキャッシュする",
     "{0} 个等待缓存": "{0} 待機中のキャッシュ",
     "{0} 分钟后": "{0} 分後",
@@ -1686,6 +1726,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "外观": "Darstellung",
+    "深色": "Dunkel",
+    "浅色": "Hell",
+    "自动": "Auto",
+    "跟随系统": "Systemeinstellung verwenden",
     "Wi-Fi 下自动缓存后续章节":
         "Nachfolgende Kapitel automatisch über WLAN zwischenspeichern",
     "{0} 个等待缓存": "{0} Wartecache",
@@ -1904,6 +1949,11 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "外观": "外觀",
+    "深色": "深色",
+    "浅色": "淺色",
+    "自动": "自動",
+    "跟随系统": "跟隨系統",
     "Wi-Fi 下自动缓存后续章节": "Wi-Fi 下自動快取後續章節",
     "{0} 个等待缓存": "{0} 個等待緩存",
     "{0} 分钟后": "{0} 分鐘後",
