@@ -353,15 +353,24 @@ void main() {
       final rewind = find.widgetWithIcon(IconButton, Icons.replay_30);
       final forward = find.widgetWithIcon(IconButton, Icons.forward_30);
       final slider = tester.getCenter(find.byType(Slider));
-      expect(tester.getCenter(rewind).dy, slider.dy);
-      expect(tester.getCenter(forward).dy, slider.dy);
+      // Seek buttons sit below the slider, one at each end of the track.
+      expect(tester.getCenter(rewind).dy, greaterThan(slider.dy));
+      expect(tester.getCenter(forward).dy, tester.getCenter(rewind).dy);
       expect(tester.getCenter(rewind).dx, lessThan(slider.dx));
       expect(tester.getCenter(forward).dx, greaterThan(slider.dx));
+      expect(
+        tester.getTopLeft(rewind).dx,
+        closeTo(tester.getTopLeft(find.byType(Slider)).dx, 8),
+      );
+      expect(
+        tester.getTopRight(forward).dx,
+        closeTo(tester.getTopRight(find.byType(Slider)).dx, 8),
+      );
       expect(find.text('收听历史'), findsOneWidget);
       expect(find.byTooltip('缓存音轨'), findsNothing);
       await tester.tap(find.text('章节目录'));
       await tester.pumpAndSettle();
-      final chapter = find.widgetWithText(ListTile, '章节 2');
+      final chapter = find.widgetWithText(ListTile, '第 2 集');
       await tester.tap(
         find.descendant(of: chapter, matching: find.byTooltip('缓存音轨')),
       );
@@ -406,6 +415,28 @@ void main() {
       expect(find.text('还剩 2 章'), findsOneWidget);
     },
   );
+  testWidgets(
+    'audiobook player shows book - narrator and chapter, not file names',
+    (tester) async {
+      final work = Work.fromJson({
+        ..._work('audiobook').toJson(),
+        'narrator': '林间',
+        'track_count': 120,
+      });
+      final state = _state(_Audio())
+        ..currentWork = work
+        ..tracks = [
+          Track.fromJson({'id': 3, 'title': '003_回目.mp3', 'ordinal': 3}),
+        ]
+        ..trackIndex = 0;
+      await tester.pumpWidget(_PlayerFixture(state));
+      await tester.pumpAndSettle();
+      expect(find.text('${work.title} - 林间'), findsOneWidget);
+      expect(find.text('第 3/120 集'), findsOneWidget);
+      expect(find.textContaining('003_回目'), findsNothing);
+    },
+  );
+
   testWidgets(
     'audiobook history expands the actual chapters and device details',
     (tester) async {

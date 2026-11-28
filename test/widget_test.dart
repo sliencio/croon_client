@@ -474,7 +474,8 @@ void main() {
     expect(find.text('真实作品'), findsWidgets);
     await tester.tap(find.text('真实作品').last);
     await tester.pumpAndSettle();
-    expect(find.text('第一章'), findsOneWidget);
+    expect(find.text('第一章'), findsNothing);
+    expect(find.text('第 1 集'), findsOneWidget);
     expect(requests, contains('GET /works/7/tracks'));
     expect(requests, contains('GET /works'));
     await tester.tap(find.byType(BackButton));
@@ -544,7 +545,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
     expect(find.text('离线缓存'), findsOneWidget);
     expect(restoredHosts, isEmpty);
-    await tester.tap(find.widgetWithText(TextButton, '切换账号'));
+    // Offline keeps only the library and settings tabs.
+    expect(find.byType(NavigationDestination), findsNWidgets(2));
+    expect(find.text('主页'), findsNothing);
+    await tester.tap(find.text('设置').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('缓存管理'), findsNothing);
+    await tester.tap(find.text('切换账号'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     await tester.tap(find.text('first.example'));

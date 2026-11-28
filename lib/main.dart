@@ -9,8 +9,10 @@ import 'src/api.dart';
 import 'src/audio_cache.dart';
 import 'src/client_state.dart';
 import 'src/cache_page.dart';
+import 'src/chapter_label.dart';
 import 'src/chapter_playback.dart';
 import 'src/media_controls.dart';
+import 'src/playback_device.dart';
 import 'src/saved_session.dart';
 import 'src/localization.dart';
 
@@ -182,11 +184,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: s,
     builder: (context, _) => s.showOfflineLibrary
-        ? CachePage(
-            state: s,
-            open: openCached,
-            offlineAction: widget.onSwitchAccount,
-          )
+        ? offlineShell()
         : Scaffold(
             body: SafeArea(
               bottom: false,
@@ -287,7 +285,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           _search.clear();
           musicView = 'songs';
         });
-        if (tab == 1) loadLibrary(reset: true);
+        if (tab == 1 && !s.showOfflineLibrary) loadLibrary(reset: true);
       },
     ),
   );
@@ -373,7 +371,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            song?.title ?? latest.title,
+                            music ? song?.title ?? latest.title : latest.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -385,13 +383,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           Text(
                             music
                                 ? (song?.artist ?? latest.author)
-                                : [
-                                    if (latest.narrator.isNotEmpty)
-                                      latest.narrator,
-                                    context.croonText("{0} 集", [
-                                      latest.trackCount,
-                                    ]),
-                                  ].join(' · '),
+                                : _bookSubtitle(context, recent!),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: context.colors.onPrimary),
@@ -404,42 +396,113 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          const SizedBox(height: 18),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.bar_chart_outlined),
-            title: Text(context.croonText("收听统计")),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(
+          const SizedBox(height: 22),
+          _sectionHeader(
+            context.croonText("收听统计"),
+            () => Navigator.push(
               context,
               MaterialPageRoute<void>(
                 builder: (_) => StatsPage(state: s, initialType: contentType),
               ),
             ),
           ),
-          const SizedBox(height: 26),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.croonText("最近收听"),
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                ),
+          const SizedBox(height: 8),
+          _homeTrend(),
+          const SizedBox(height: 22),
+          _sectionHeader(
+            context.croonText("最近收听"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    _HistoryPage(state: s, initialType: contentType),
               ),
-              TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        _HistoryPage(state: s, initialType: contentType),
-                  ),
-                ),
-                child: Text(context.croonText("查看全部 ›")),
-              ),
-            ],
+            ),
           ),
+          if ((s.recentLists[contentType] ?? const []).isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                music
+                    ? context.croonText("暂无音乐播放记录，去媒体库听一首吧。")
+                    : context.croonText("暂无收听记录，去媒体库选择一部作品吧。"),
+                style: TextStyle(color: context.colors.onSurfaceVariant),
+              ),
+            )
+          else
+            for (final item in s.recentLists[contentType]!) _recentTile(item),
         ],
       ),
+    );
+  }
+
+  Widget _sectionHeader(String title, VoidCallback onMore) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          title,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+      ),
+      TextButton(onPressed: onMore, child: Text(context.croonText("查看全部 ›"))),
+    ],
+  );
+
+  Widget _homeTrend() {
+    final data = s.trends[contentType];
+    final series = data == null ? null : _trendSeries(data);
+    if (series == null || !series.durations.any((value) => value != null)) {
+      return Text(
+        s.loading && data == null ? '' : context.croonText("暂无收听统计"),
+        style: TextStyle(color: context.colors.onSurfaceVariant),
+      );
+    }
+    return _ListeningTrend(
+      key: ValueKey(contentType),
+      dates: series.dates,
+      durations: series.durations,
+      durationLabel: (value) => _durationText(context, value),
+    );
+  }
+
+  /// "演播 · 第 3/120 集" for audiobooks, never a file name.
+  String _bookSubtitle(BuildContext context, RecentItem item) {
+    final work = item.work;
+    final chapter = chapterLabel(context, item.chapterOrdinal, work.trackCount);
+    return [
+      if (work.narrator.isNotEmpty) work.narrator,
+      if (chapter.isNotEmpty)
+        chapter
+      else if (work.trackCount > 0)
+        context.croonText("{0} 集", [work.trackCount]),
+    ].join(' · ');
+  }
+
+  Widget _recentTile(RecentItem item) {
+    final music = item.work.contentType == 'music';
+    final song = item.song;
+    final artist = (song?.artist ?? item.work.author).trim();
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: WorkCover(
+        api: s.api,
+        work: item.work,
+        size: 48,
+        trackCoverId: song?.trackCover == true ? song!.id : null,
+      ),
+      title: Text(
+        music ? song?.title ?? item.work.title : item.work.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        music
+            ? (artist.isEmpty ? context.croonText("未知歌手") : artist)
+            : _bookSubtitle(context, item),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: () => _openRecent(context, s, item),
     );
   }
 
@@ -830,6 +893,266 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     }
   }
 
+  int offlineTab = 0;
+
+  /// Offline mode: only the cached library and account switching remain.
+  Widget offlineShell() => Scaffold(
+    body: SafeArea(
+      bottom: false,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Column(
+            children: [
+              Expanded(
+                child: IndexedStack(
+                  index: offlineTab,
+                  children: [offlineLibrary(), offlineSettings()],
+                ),
+              ),
+              if (s.currentWork != null) mini(),
+            ],
+          ),
+        ),
+      ),
+    ),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: offlineTab,
+      onDestinationSelected: (v) {
+        if (v != 0) _searchFocus.unfocus();
+        setState(() => offlineTab = v);
+      },
+      backgroundColor: context.colors.surfaceContainerLow,
+      indicatorColor: context.colors.secondaryContainer,
+      destinations: [
+        NavigationDestination(
+          icon: const Icon(Icons.library_books_outlined),
+          label: context.croonText("媒体库"),
+        ),
+        NavigationDestination(
+          icon: const Icon(Icons.tune),
+          label: context.croonText("设置"),
+        ),
+      ],
+    ),
+  );
+
+  Widget offlineSettings() => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      Text(
+        context.croonText("设置"),
+        style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 5),
+      Text(
+        context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
+        style: TextStyle(color: context.colors.onSurfaceVariant),
+      ),
+      const SizedBox(height: 22),
+      entry(
+        Icons.switch_account_outlined,
+        context.croonText("切换账号"),
+        widget.onSwitchAccount,
+      ),
+    ],
+  );
+
+  Widget offlineLibrary() {
+    final cache = s.cache;
+    final music = contentType == 'music';
+    final needle = query.toLowerCase();
+    bool matches(Iterable<String> fields) =>
+        needle.isEmpty || fields.any((f) => f.toLowerCase().contains(needle));
+    final entries = [
+      for (final entry in cache.entries)
+        if ((entry.work.contentType == 'music') == music &&
+            matches([
+              entry.work.title,
+              entry.work.author,
+              entry.work.narrator,
+              if (music) entry.track.title,
+            ]))
+          entry,
+    ];
+    final books = <int, ({Work work, int count})>{};
+    if (!music) {
+      for (final entry in entries) {
+        final known = books[entry.work.id];
+        books[entry.work.id] = (
+          work: entry.work,
+          count: (known?.count ?? 0) + 1,
+        );
+      }
+    }
+    final Widget body;
+    if (!cache.initialized) {
+      body = const SliverFillRemaining(
+        child: Center(child: CircularProgressIndicator()),
+      );
+    } else if (!cache.available) {
+      body = SliverToBoxAdapter(
+        child: Center(
+          child: Text(cache.error ?? context.croonText("此平台不支持音频离线缓存。")),
+        ),
+      );
+    } else if (entries.isEmpty) {
+      body = SliverToBoxAdapter(
+        child: Center(
+          child: Text(
+            context.croonText("暂无缓存"),
+            style: TextStyle(color: context.colors.onSurfaceVariant),
+          ),
+        ),
+      );
+    } else if (music) {
+      body = SliverList.builder(
+        itemCount: entries.length,
+        itemBuilder: (context, i) {
+          final entry = entries[i];
+          return ListTile(
+            leading: WorkCover(
+              api: s.api,
+              work: entry.work,
+              size: 48,
+              offline: true,
+            ),
+            title: Text(
+              entry.track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              [
+                entry.work.author.isEmpty
+                    ? context.croonText("未知歌手")
+                    : entry.work.author,
+                entry.work.title,
+              ].where((v) => v.isNotEmpty).join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: () async {
+              try {
+                await openCached(entry);
+              } catch (e) {
+                if (mounted) tell(croonText("播放失败：{0}", [e]));
+              }
+            },
+          );
+        },
+      );
+    } else {
+      final shelf = books.values.toList();
+      body = SliverPadding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+        sliver: SliverGrid.builder(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: MediaQuery.sizeOf(context).width >= 540 ? 4 : 3,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            mainAxisExtent: 205,
+          ),
+          itemCount: shelf.length,
+          itemBuilder: (context, i) {
+            final book = shelf[i];
+            return InkWell(
+              onTap: () => open(book.work),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: WorkCover(
+                      api: s.api,
+                      work: book.work,
+                      offline: true,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    book.work.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    book.work.narrator.isEmpty
+                        ? context.croonText("{0} 集", [book.count])
+                        : '${book.work.narrator} · ${context.croonText("{0} 集", [book.count])}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.colors.onSurfaceVariant,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    }
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.croonText("离线缓存"),
+                        style: const TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.cloud_off_outlined,
+                      color: context.colors.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+                typeSwitch(),
+                TextField(
+                  controller: _search,
+                  focusNode: _searchFocus,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (v) => setState(() => query = v.trim()),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: _searchHint,
+                    suffixIcon: _search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: context.croonText("清除搜索"),
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => query = '');
+                            },
+                          ),
+                    filled: true,
+                    fillColor: context.colors.surfaceContainerLow,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        body,
+      ],
+    );
+  }
+
   Widget settings() => ListView(
     padding: const EdgeInsets.all(24),
     children: [
@@ -982,7 +1305,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     Text(
                       s.currentWork!.contentType == 'music'
                           ? s.currentTrack?.title ?? s.currentWork!.title
-                          : s.currentWork!.title,
+                          : bookLine(s.currentWork!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700),
@@ -990,7 +1313,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     Text(
                       s.currentWork!.contentType == 'music'
                           ? s.currentWork!.author
-                          : s.currentTrack?.title ?? '',
+                          : s.currentChapterLabel(context),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1262,25 +1585,26 @@ class _WorkPageState extends State<WorkPage> {
         appBar: AppBar(
           title: Text(w.title),
           actions: [
-            IconButton(
-              tooltip: favorite
-                  ? context.croonText("取消收藏")
-                  : context.croonText("收藏"),
-              onPressed: () async {
-                try {
-                  await s.toggleFavorite(w);
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(context.croonText("操作失败：{0}", [e])),
-                      ),
-                    );
+            if (!s.offline)
+              IconButton(
+                tooltip: favorite
+                    ? context.croonText("取消收藏")
+                    : context.croonText("收藏"),
+                onPressed: () async {
+                  try {
+                    await s.toggleFavorite(w);
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(context.croonText("操作失败：{0}", [e])),
+                        ),
+                      );
+                    }
                   }
-                }
-              },
-              icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
-            ),
+                },
+                icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
+              ),
           ],
         ),
         body: Center(
@@ -1322,7 +1646,7 @@ class _WorkPageState extends State<WorkPage> {
                           icon: const Icon(Icons.play_arrow),
                           label: Text(context.croonText("继续播放")),
                         ),
-                        if (w.contentType == 'audiobook')
+                        if (w.contentType == 'audiobook' && !s.offline)
                           OutlinedButton.icon(
                             onPressed: addToPlaylist,
                             icon: const Icon(Icons.playlist_add),
@@ -1330,7 +1654,7 @@ class _WorkPageState extends State<WorkPage> {
                           ),
                         const SizedBox(height: 24),
                         Text(
-                          '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${w.trackCount}',
+                          '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${!_remoteTracks && !_tracksLoading && _tracks.isNotEmpty ? _tracks.length : w.trackCount}',
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
@@ -1348,7 +1672,11 @@ class _WorkPageState extends State<WorkPage> {
                       final track = _tracks[i];
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: Text(track.title),
+                        title: Text(
+                          w.contentType == 'music'
+                              ? track.title
+                              : chapterLabel(context, trackNumber(track, i)),
+                        ),
                         trailing: TrackCacheButton(
                           state: s,
                           work: w,

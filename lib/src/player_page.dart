@@ -71,7 +71,9 @@ class _PlayerPageState extends State<PlayerPage> {
                       selected ? Icons.graphic_eq : Icons.play_arrow_rounded,
                     ),
                     title: Text(
-                      track.title,
+                      music
+                          ? track.title
+                          : chapterLabel(context, trackNumber(track, i)),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -232,49 +234,55 @@ class _PlayerPageState extends State<PlayerPage> {
         : total > 0
         ? (current.inMilliseconds / total).clamp(0.0, 1.0)
         : 0.0;
+    final elapsed = Text(
+      formatDuration(
+        total > 0 ? Duration(milliseconds: (total * value).round()) : current,
+      ),
+    );
+    final remaining = Text(formatDuration(duration));
     return Column(
       children: [
-        Row(
-          children: [
-            if (!music) _seekButton(s.rewindSeconds, false, total),
-            Expanded(
-              child: Slider(
-                key: ValueKey(id),
-                value: value,
-                onChanged: id == null || total <= 0
-                    ? null
-                    : (value) => setState(
-                        () => _scrub = (trackId: id, fraction: value),
-                      ),
-                onChangeEnd: (value) {
-                  setState(() => _scrub = null);
-                  if (id != s.currentTrack?.id || total <= 0) return;
-                  unawaited(
-                    _run(() async {
-                      await s.player.seek(
-                        Duration(milliseconds: (total * value).round()),
-                      );
-                      await s.saveProgress();
-                    }),
+        // The track spans the full width so the buttons below line up with it.
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackShape: const RoundedRectSliderTrackShape(),
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            overlayShape: SliderComponentShape.noOverlay,
+          ),
+          child: Slider(
+            key: ValueKey(id),
+            value: value,
+            onChanged: id == null || total <= 0
+                ? null
+                : (value) =>
+                      setState(() => _scrub = (trackId: id, fraction: value)),
+            onChangeEnd: (value) {
+              setState(() => _scrub = null);
+              if (id != s.currentTrack?.id || total <= 0) return;
+              unawaited(
+                _run(() async {
+                  await s.player.seek(
+                    Duration(milliseconds: (total * value).round()),
                   );
-                },
-              ),
-            ),
-            if (!music) _seekButton(s.forwardSeconds, true, total),
-          ],
+                  await s.saveProgress();
+                }),
+              );
+            },
+          ),
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              formatDuration(
-                total > 0
-                    ? Duration(milliseconds: (total * value).round())
-                    : current,
-              ),
-            ),
-            Text(formatDuration(duration)),
-          ],
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Row(
+            children: [
+              if (!music) _seekButton(s.rewindSeconds, false, total),
+              if (!music) const SizedBox(width: 6),
+              elapsed,
+              const Spacer(),
+              remaining,
+              if (!music) const SizedBox(width: 6),
+              if (!music) _seekButton(s.forwardSeconds, true, total),
+            ],
+          ),
         ),
       ],
     );
@@ -291,6 +299,9 @@ class _PlayerPageState extends State<PlayerPage> {
       _ => Icons.replay,
     };
     return IconButton(
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 40),
       tooltip: context.croonText(forward ? "前进 {0} 秒" : "后退 {0} 秒", [seconds]),
       onPressed: total <= 0
           ? null
@@ -356,12 +367,12 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _controls(Work work, Track? track, bool music) {
     final duration =
         s.player.duration ?? Duration(milliseconds: track?.durationMs ?? 0);
-    final details = music ? s.musicCaption : track?.title ?? '';
+    final details = music ? s.musicCaption : s.currentChapterLabel(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          music ? track?.title ?? work.title : work.title,
+          music ? track?.title ?? work.title : bookLine(work),
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -432,6 +443,12 @@ class _PlayerPageState extends State<PlayerPage> {
     animation: _changes,
     builder: (context, _) {
       final work = s.currentWork;
+      if (s.opening) {
+        return Scaffold(
+          appBar: AppBar(),
+          body: const Center(child: CircularProgressIndicator()),
+        );
+      }
       if (work == null) {
         return Scaffold(
           body: Center(child: Text(context.croonText("没有播放中的作品"))),

@@ -14,35 +14,49 @@ Future<void> _openRecent(
     );
     return;
   }
+  final song = item.song;
+  final alreadyOpen =
+      !fromHistory &&
+      (song == null
+          ? state.currentWork?.id == item.work.id &&
+                state.currentTrack != null &&
+                state.currentWork?.contentType == 'audiobook'
+          : state.currentTrack?.id == song.id);
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final route = MaterialPageRoute<void>(
+    builder: (_) => PlayerPage(state: state),
+  );
+  // Show the player straight away; the audio keeps loading behind it.
+  final shown = navigator.push(route);
   try {
-    final song = item.song;
-    if (song == null) {
-      await state.openWork(
-        item.work,
-        requestedTrack: fromHistory ? item.position.trackId : null,
-        requestedOffset: fromHistory && item.position.trackId != null
-            ? Duration(milliseconds: item.position.offsetMs)
-            : null,
-      );
-    } else {
-      await state.openSongs(
-        [song],
-        0,
-        offset: Duration(milliseconds: item.position.offsetMs),
-      );
+    if (!alreadyOpen) {
+      if (song == null) {
+        await state.openWork(
+          item.work,
+          requestedTrack: fromHistory ? item.position.trackId : null,
+          requestedOffset: fromHistory && item.position.trackId != null
+              ? Duration(milliseconds: item.position.offsetMs)
+              : null,
+        );
+      } else {
+        await state.openSongs(
+          [song],
+          0,
+          offset: Duration(milliseconds: item.position.offsetMs),
+        );
+      }
+      if (state.tracks.isEmpty) {
+        if (route.isActive) navigator.removeRoute(route);
+        return;
+      }
     }
-    if (!context.mounted || state.tracks.isEmpty) return;
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => PlayerPage(state: state)));
+    await shown;
     await state.saveProgress();
     await state.refresh();
   } catch (e) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.croonText("播放失败：{0}", [e]))),
-      );
-    }
+    if (route.isActive) navigator.removeRoute(route);
+    messenger.showSnackBar(SnackBar(content: Text(croonText("播放失败：{0}", [e]))));
   }
 }
 
@@ -130,12 +144,7 @@ class _HistoryPage extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (details.isNotEmpty)
-                      Text(
-                        details,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
+                      _historyDetails(context, details, item.position.device),
                   ],
                 ),
                 onTap: () async {
@@ -154,12 +163,47 @@ class _HistoryPage extends StatelessWidget {
 }
 
 String _historyChapter(BuildContext context, RecentItem item) =>
-    switch (item.chapterOrdinal) {
-      final int ordinal when ordinal > 0 => context.croonText("第 {0} 集", [
-        ordinal,
-      ]),
-      _ => item.chapter,
-    };
+    chapterLabel(context, item.chapterOrdinal);
+
+IconData _deviceIcon(PlaybackDevice device) {
+  final platform = device.platform.toLowerCase();
+  if (platform.contains('iphone') ||
+      platform.contains('ipad') ||
+      platform == 'ios') {
+    return Icons.apple;
+  }
+  if (platform.contains('mac')) return Icons.laptop_mac;
+  if (platform.contains('android')) return Icons.android;
+  if (platform.contains('win')) return Icons.desktop_windows;
+  if (platform.contains('linux')) return Icons.computer;
+  if (platform.contains('web')) return Icons.language;
+  return Icons.devices_other;
+}
+
+/// One line of history details, led by an icon for the playing device.
+Widget _historyDetails(
+  BuildContext context,
+  String text,
+  PlaybackDevice device,
+) {
+  final color = Theme.of(context).colorScheme.onSurfaceVariant;
+  return Row(
+    children: [
+      if (device.label.isNotEmpty) ...[
+        Icon(_deviceIcon(device), size: 16, color: color),
+        const SizedBox(width: 6),
+      ],
+      Expanded(
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    ],
+  );
+}
 
 class _BookHistoryTile extends StatefulWidget {
   const _BookHistoryTile({super.key, required this.state, required this.items});
@@ -259,7 +303,6 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
 
   Widget _record(BuildContext context, RecentItem item) {
     final chapter = _historyChapter(context, item);
-    final title = item.chapter;
     final local = item.position.touchedAt?.toLocal();
     final translations = MaterialLocalizations.of(context);
     final meta = [
@@ -278,14 +321,9 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(
-        [
-          if (title.isNotEmpty && title != chapter) title,
-          if (meta.isNotEmpty) meta,
-        ].join(' · '),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: meta.isEmpty
+          ? null
+          : _historyDetails(context, meta, item.position.device),
       onTap: () async {
         await _openRecent(context, widget.state, item, fromHistory: true);
         if (!context.mounted) return;
@@ -567,19 +605,7 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
     }
   }
 
-  String _duration(Object? value) {
-    final duration = Duration(milliseconds: (value as num?)?.toInt() ?? 0);
-    if (duration.inHours > 0) {
-      return context.croonText("{0} 小时 {1} 分钟", [
-        duration.inHours,
-        duration.inMinutes.remainder(60),
-      ]);
-    }
-    if (duration.inMinutes > 0) {
-      return context.croonText("{0} 分钟", [duration.inMinutes]);
-    }
-    return context.croonText("{0} 秒", [duration.inSeconds]);
-  }
+  String _duration(Object? value) => _durationText(context, value);
 
   @override
   Widget build(BuildContext context) {
@@ -631,21 +657,7 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
     final music = widget.type == 'music';
     final ranking = (data['ranking'] as List? ?? [])
         .cast<Map<String, dynamic>>();
-    final days = <String, int>{
-      for (final row
-          in (data['days'] as List? ?? []).cast<Map<String, dynamic>>())
-        if ((row['listened_ms'] as num) > 0)
-          (row['date'] as String): (row['listened_ms'] as num).toInt(),
-    };
-    final now = DateTime.now();
-    final today = DateTime.utc(now.year, now.month, now.day);
-    final period = ((data['period_days'] as num?)?.toInt() ?? 7).clamp(1, 90);
-    final dates = [
-      for (var i = period - 1; i >= 0; i--) today.subtract(Duration(days: i)),
-    ];
-    final durations = [
-      for (final date in dates) days[date.toIso8601String().substring(0, 10)],
-    ];
+    final (:dates, :durations) = _trendSeries(data);
     final titleStyle = Theme.of(context).textTheme.titleMedium;
 
     return [
@@ -743,8 +755,46 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
   }
 }
 
+String _durationText(BuildContext context, Object? value) {
+  final duration = Duration(milliseconds: (value as num?)?.toInt() ?? 0);
+  if (duration.inHours > 0) {
+    return context.croonText("{0} 小时 {1} 分钟", [
+      duration.inHours,
+      duration.inMinutes.remainder(60),
+    ]);
+  }
+  if (duration.inMinutes > 0) {
+    return context.croonText("{0} 分钟", [duration.inMinutes]);
+  }
+  return context.croonText("{0} 秒", [duration.inSeconds]);
+}
+
+({List<DateTime> dates, List<int?> durations}) _trendSeries(
+  Map<String, dynamic> data,
+) {
+  final days = <String, int>{
+    for (final row
+        in (data['days'] as List? ?? []).cast<Map<String, dynamic>>())
+      if ((row['listened_ms'] as num) > 0)
+        (row['date'] as String): (row['listened_ms'] as num).toInt(),
+  };
+  final now = DateTime.now();
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final period = ((data['period_days'] as num?)?.toInt() ?? 7).clamp(1, 90);
+  final dates = [
+    for (var i = period - 1; i >= 0; i--) today.subtract(Duration(days: i)),
+  ];
+  return (
+    dates: dates,
+    durations: [
+      for (final date in dates) days[date.toIso8601String().substring(0, 10)],
+    ],
+  );
+}
+
 class _ListeningTrend extends StatefulWidget {
   const _ListeningTrend({
+    super.key,
     required this.dates,
     required this.durations,
     required this.durationLabel,

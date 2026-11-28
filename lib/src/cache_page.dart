@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'audio_cache.dart';
+import 'chapter_label.dart';
 import 'client_state.dart';
 import 'localization.dart';
 
@@ -236,7 +237,9 @@ class CachePage extends StatelessWidget {
           ListTile(
             leading: Icon(music ? Icons.music_note : Icons.headphones),
             title: Text(
-              entry.track.title,
+              music
+                  ? entry.track.title
+                  : chapterLabel(context, trackNumber(entry.track, 0)),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

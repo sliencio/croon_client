@@ -300,6 +300,8 @@ class ClientState extends ChangeNotifier {
 
   List<Work> favorites = [];
   final recent = <String, RecentItem?>{};
+  final recentLists = <String, List<RecentItem>>{};
+  final trends = <String, Map<String, dynamic>>{};
   Map<int, Map<String, dynamic>> collections = {};
   List<Map<String, dynamic>> sources = [], playlists = [];
   final sectionErrors = <String, String>{};
@@ -494,9 +496,27 @@ class ClientState extends ChangeNotifier {
       load(croonText("最近收听"), () async {
         await Future.wait([
           for (final type in ['audiobook', 'music'])
-            loadRecent(type, limit: 1).then((page) {
+            loadRecent(type, limit: 6).then((page) {
               recent[type] = page.items.firstOrNull;
+              recentLists[type] = page.items;
             }),
+        ]);
+      }),
+      load(croonText("收听统计"), () async {
+        await flushListeningActivity();
+        await Future.wait([
+          for (final type in ['audiobook', 'music'])
+            _fetchStatistics(type).then<void>(
+              (data) => trends[type] = data,
+              onError: (Object e) {
+                // Older servers have no statistics; the home chart stays empty.
+                if (e is ApiException && e.status == 404) {
+                  trends.remove(type);
+                  return;
+                }
+                throw e;
+              },
+            ),
         ]);
       }),
       load(
@@ -524,18 +544,20 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<Map<String, dynamic>> _fetchStatistics(String type) => api.get(
+    '/history/statistics',
+    query: {
+      'content_type': type,
+      'utc_offset': '${DateTime.now().timeZoneOffset.inMinutes}',
+      'days': '30',
+    },
+  );
+
   Future<({Map<String, dynamic> summary, List<RecentItem> books})>
   loadListeningStatistics(String type) async {
     await flushListeningActivity();
     final (summary, recent) = await (
-      api.get(
-        '/history/statistics',
-        query: {
-          'content_type': type,
-          'utc_offset': '${DateTime.now().timeZoneOffset.inMinutes}',
-          'days': '30',
-        },
-      ),
+      _fetchStatistics(type),
       type == 'audiobook'
           ? _recentBooksForStatistics()
           : Future.value(<RecentItem>[]),
@@ -600,6 +622,7 @@ class ClientState extends ChangeNotifier {
     int offset,
   ) async {
     try {
+      if (offline) throw StateError('Server unavailable');
       final payload = await api.get(
         '/works/${work.id}/tracks',
         query: {'limit': '60', 'offset': '$offset'},
@@ -633,17 +656,41 @@ class ClientState extends ChangeNotifier {
     if (!local.any((track) => track.id == entry.track.id)) {
       throw StateError(croonText("本地缓存已移除"));
     }
-    await stopPlayback();
-    _queueWorks.clear();
-    await _openTracks(
-      entry.work,
-      local,
-      cache.localPosition(entry.work.id) ??
-          Position(revision: cache.revisionFor(entry.work.id)),
-      requestedTrack: entry.track.id,
-      localOnly: true,
-      resumeRequested: true,
-    );
+    final ticket = _beginOpening();
+    try {
+      await stopPlayback();
+      if (ticket != _openTicket) return;
+      _queueWorks.clear();
+      await _openTracks(
+        entry.work,
+        local,
+        cache.localPosition(entry.work.id) ??
+            Position(revision: cache.revisionFor(entry.work.id)),
+        requestedTrack: entry.track.id,
+        localOnly: true,
+        resumeRequested: true,
+      );
+    } finally {
+      _endOpening(ticket);
+    }
+  }
+
+  /// True from the moment a work or song is requested until its player state
+  /// is ready to show, so the player page can open before audio finishes loading.
+  bool opening = false;
+  int _openTicket = 0;
+
+  int _beginOpening() {
+    opening = true;
+    notifyListeners();
+    return ++_openTicket;
+  }
+
+  void _endOpening(int ticket) {
+    if (ticket == _openTicket && opening) {
+      opening = false;
+      notifyListeners();
+    }
   }
 
   Future<void> openWork(
@@ -652,44 +699,67 @@ class ClientState extends ChangeNotifier {
     Duration? requestedOffset,
     List<Track>? knownTracks,
   }) async {
-    await stopPlayback();
-    await syncPendingProgress();
-    _queueWorks.clear();
-    List<Track> newTracks;
-    Position pos;
-    var localOnly = false;
+    final ticket = _beginOpening();
     try {
-      final values = await Future.wait([
-        knownTracks == null ? loadTracks(work) : Future.value(knownTracks),
-        api.get('/works/${work.id}/position'),
-      ]);
-      newTracks = values[0] as List<Track>;
-      pos = Position.fromJson(values[1] as Map<String, dynamic>);
+      await stopPlayback();
+      if (ticket != _openTicket) return;
       await cache.ready;
-      cache.rememberRevision(work.id, pos.revision);
-      final pending = cache.pendingPositions[work.id];
-      if (pending != null && pending.revision == pos.revision) pos = pending;
-    } catch (_) {
-      await cache.ready;
-      newTracks = cache.tracksFor(work.id);
-      if (newTracks.isEmpty ||
-          (requestedTrack != null &&
-              !newTracks.any((track) => track.id == requestedTrack))) {
-        rethrow;
+      // Only wait for the upload when the server's copy would otherwise be stale.
+      if (!offline && cache.pendingPositions.containsKey(work.id)) {
+        await syncPendingProgress();
       }
-      pos =
-          cache.localPosition(work.id) ??
-          Position(revision: cache.revisionFor(work.id));
-      localOnly = true;
+      if (ticket != _openTicket) return;
+      _queueWorks.clear();
+      List<Track> newTracks = const [];
+      var pos = Position();
+      Object? failure;
+      StackTrace? failureStack;
+      if (!offline) {
+        try {
+          final values = await Future.wait([
+            knownTracks == null ? loadTracks(work) : Future.value(knownTracks),
+            api.get('/works/${work.id}/position'),
+          ]);
+          newTracks = values[0] as List<Track>;
+          pos = Position.fromJson(values[1] as Map<String, dynamic>);
+          await cache.ready;
+          cache.rememberRevision(work.id, pos.revision);
+          final pending = cache.pendingPositions[work.id];
+          if (pending != null && pending.revision == pos.revision) {
+            pos = pending;
+          }
+        } catch (e, stack) {
+          failure = e;
+          failureStack = stack;
+        }
+      }
+      if (ticket != _openTicket) return;
+      final localOnly = offline || failure != null;
+      if (localOnly) {
+        newTracks = cache.tracksFor(work.id);
+        if (newTracks.isEmpty ||
+            (requestedTrack != null &&
+                !newTracks.any((track) => track.id == requestedTrack))) {
+          if (failure != null) {
+            Error.throwWithStackTrace(failure, failureStack!);
+          }
+          throw StateError(croonText("此音轨未缓存"));
+        }
+        pos =
+            cache.localPosition(work.id) ??
+            Position(revision: cache.revisionFor(work.id));
+      }
+      await _openTracks(
+        work,
+        newTracks,
+        pos,
+        requestedTrack: requestedTrack,
+        requestedOffset: requestedOffset,
+        localOnly: localOnly,
+      );
+    } finally {
+      _endOpening(ticket);
     }
-    await _openTracks(
-      work,
-      newTracks,
-      pos,
-      requestedTrack: requestedTrack,
-      requestedOffset: requestedOffset,
-      localOnly: localOnly,
-    );
   }
 
   Future<Work> resolveAlbum(Song song) async {
@@ -711,21 +781,27 @@ class ClientState extends ChangeNotifier {
   }) async {
     final selected = songs[index];
     final work = selected.albumWork;
-    await stopPlayback();
-    _queueWorks
-      ..clear()
-      ..[selected.id] = work;
-    for (final song in songs) {
-      _queueWorks.putIfAbsent(song.id, () => song.albumWork);
+    final ticket = _beginOpening();
+    try {
+      await stopPlayback();
+      if (ticket != _openTicket) return;
+      _queueWorks
+        ..clear()
+        ..[selected.id] = work;
+      for (final song in songs) {
+        _queueWorks.putIfAbsent(song.id, () => song.albumWork);
+      }
+      await _openTracks(
+        work,
+        songs.map((song) => song.track).toList(),
+        Position(),
+        requestedTrack: selected.id,
+        requestedOffset: offset,
+        localOnly: false,
+      );
+    } finally {
+      _endOpening(ticket);
     }
-    await _openTracks(
-      work,
-      songs.map((song) => song.track).toList(),
-      Position(),
-      requestedTrack: selected.id,
-      requestedOffset: offset,
-      localOnly: false,
-    );
   }
 
   void playNext(Song song) {
@@ -838,6 +914,7 @@ class ClientState extends ChangeNotifier {
       work.title,
     ].where((value) => value.isNotEmpty).join(' · ');
     final lyricsRequest = ++_lyricsRequest;
+    opening = false;
     notifyListeners();
     try {
       final local = await cache.uriFor(track.id);
