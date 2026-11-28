@@ -496,7 +496,7 @@ class ClientState extends ChangeNotifier {
       load(croonText("最近收听"), () async {
         await Future.wait([
           for (final type in ['audiobook', 'music'])
-            loadRecent(type, limit: 6).then((page) {
+            _loadHomeRecent(type).then((page) {
               recent[type] = page.items.firstOrNull;
               recentLists[type] = page.items;
             }),
@@ -582,6 +582,27 @@ class ClientState extends ChangeNotifier {
     } catch (_) {
       return [];
     }
+  }
+
+  /// Audiobooks come from the activity feed, whose rows carry the chapter
+  /// number that /recent lacks. Older servers fall back to /recent.
+  Future<({List<RecentItem> items, int total})> _loadHomeRecent(
+    String type,
+  ) async {
+    if (type == 'audiobook' && api.serverId != null) {
+      try {
+        final page = await loadRecent(
+          type,
+          limit: 6,
+          activity: true,
+          groupBooks: true,
+        );
+        if (page.items.isNotEmpty) return page;
+      } catch (_) {
+        // Fall through to the plain recent list.
+      }
+    }
+    return loadRecent(type, limit: 6);
   }
 
   Future<({List<RecentItem> items, int total})> loadRecent(

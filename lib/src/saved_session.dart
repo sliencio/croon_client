@@ -128,6 +128,22 @@ class SessionVault {
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
 
+  String _passwordKey(String id) => 'croon.password.$id';
+
+  Future<String?> readPassword(String id) async {
+    try {
+      return await _storage.read(key: _passwordKey(id));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> savePassword(String id, String password) =>
+      _storage.write(key: _passwordKey(id), value: password);
+
+  Future<void> deletePassword(String id) =>
+      _storage.delete(key: _passwordKey(id));
+
   final accounts = <SavedSession>[];
   String? active;
   SavedSession? get selected =>

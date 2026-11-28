@@ -27,6 +27,21 @@ Future<void> main() async {
   runApp(const CroonApp());
 }
 
+bool? _phonePortrait;
+
+/// Phones stay in portrait; tablets and desktops rotate freely.
+void _lockPhonePortrait(Size size) {
+  if (kIsWeb) return;
+  final phone = size.shortestSide < 600;
+  if (_phonePortrait == phone) return;
+  _phonePortrait = phone;
+  unawaited(
+    SystemChrome.setPreferredOrientations(
+      phone ? [DeviceOrientation.portraitUp] : DeviceOrientation.values,
+    ),
+  );
+}
+
 class CroonApp extends StatefulWidget {
   const CroonApp({super.key, this.apiFactory});
   final CroonApi Function(Uri)? apiFactory;
@@ -87,12 +102,15 @@ class _CroonAppState extends State<CroonApp> {
         theme: _lightTheme,
         darkTheme: _darkTheme,
         themeMode: mode,
-        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-          value: Theme.of(context).brightness == Brightness.dark
-              ? SystemUiOverlayStyle.light
-              : SystemUiOverlayStyle.dark,
-          child: child!,
-        ),
+        builder: (context, child) {
+          _lockPhonePortrait(MediaQuery.sizeOf(context));
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: Theme.of(context).brightness == Brightness.dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: child!,
+          );
+        },
         home: LoginPage(apiFactory: widget.apiFactory),
       ),
     );

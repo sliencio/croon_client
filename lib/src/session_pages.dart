@@ -40,6 +40,14 @@ class _LoginPageState extends State<LoginPage> {
     _lanScheme = lan?.scheme ?? 'http';
     _handle.text = profile?.handle ?? '';
     _secret.clear();
+    if (profile != null) unawaited(_fillPassword(profile));
+  }
+
+  Future<void> _fillPassword(SavedSession profile) async {
+    final saved = await _vault.readPassword(profile.id);
+    if (saved != null && mounted && _editing?.id == profile.id) {
+      _secret.text = saved;
+    }
   }
 
   String _host(Uri? uri) =>
@@ -314,10 +322,14 @@ class _LoginPageState extends State<LoginPage> {
         throw FormatException(context.croonText("地址与已保存的服务器不匹配。"));
       }
       TextInput.finishAutofillContext();
-      _secret.clear();
       final profile = _profile(api, wan, lan);
       _vault.select(profile);
       await _persist();
+      try {
+        await _vault.savePassword(profile.id, password);
+      } catch (_) {
+        // The session itself is saved; the password just won't be prefilled.
+      }
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('croon.lastAddress', (wan ?? lan).toString());
@@ -367,6 +379,9 @@ class _LoginPageState extends State<LoginPage> {
         } catch (_) {}
         _vault.accounts.removeWhere((item) => item.id == profile.id);
         _vault.active = null;
+        try {
+          await _vault.deletePassword(profile.id);
+        } catch (_) {}
         await _persist();
         await _leaveSession();
         if (mounted) {
