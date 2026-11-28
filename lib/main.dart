@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'src/api.dart';
 import 'src/audio_cache.dart';
 import 'src/client_state.dart';
 import 'src/cache_page.dart';
+import 'src/chapter_playback.dart';
 import 'src/media_controls.dart';
 import 'src/saved_session.dart';
 import 'src/localization.dart';
@@ -1013,8 +1015,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 },
                 icon: Icon(
                   s.player.playing || s.waitingForPlayback
-                      ? Icons.pause
-                      : Icons.play_arrow,
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                  size: 30,
                   color: context.colors.primary,
                 ),
               ),

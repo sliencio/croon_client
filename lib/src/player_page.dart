@@ -3,16 +3,20 @@ part of '../main.dart';
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.state});
   final ClientState state;
+
   @override
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
+enum _PlayerAction { skips, history }
+
 class _PlayerPageState extends State<PlayerPage> {
-  bool showLyrics = false;
+  bool _showLyrics = false;
   ClientState get s => widget.state;
-  final _position = ValueNotifier(Duration.zero);
+  late final _position = ValueNotifier(s.player.position);
   late final Listenable _changes = Listenable.merge([s, _position]);
   late final StreamSubscription<Duration> _positions;
+  ({int trackId, double fraction})? _scrub;
 
   @override
   void initState() {
@@ -45,69 +49,93 @@ class _PlayerPageState extends State<PlayerPage> {
     context: context,
     showDragHandle: true,
     builder: (sheet) => SafeArea(
-      child: Column(
-        children: [
-          ListTile(
-            title: Text(
-              music ? context.croonText("播放队列") : context.croonText("章节目录"),
+      child: ListenableBuilder(
+        listenable: s,
+        builder: (context, _) => Column(
+          children: [
+            ListTile(
+              title: Text(
+                context.croonText(music ? "播放队列" : "章节目录"),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: s.tracks.length,
-              itemBuilder: (_, i) => ListTile(
-                leading: Icon(
-                  s.cache.contains(s.tracks[i].id)
-                      ? Icons.download_done
-                      : i == s.trackIndex
-                      ? Icons.graphic_eq
-                      : Icons.play_arrow,
-                ),
-                title: Text(
-                  s.tracks[i].title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                selected: i == s.trackIndex,
-                onTap: () {
-                  Navigator.pop(sheet);
-                  unawaited(_run(() => s.startTrack(i)));
+            Expanded(
+              child: ListView.builder(
+                itemCount: s.tracks.length,
+                itemBuilder: (_, i) {
+                  final track = s.tracks[i];
+                  final selected = i == s.trackIndex;
+                  final work = s.currentWork;
+                  return ListTile(
+                    leading: Icon(
+                      selected ? Icons.graphic_eq : Icons.play_arrow_rounded,
+                    ),
+                    title: Text(
+                      track.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: selected,
+                    trailing:
+                        !music &&
+                            work != null &&
+                            (!s.offline || s.cache.contains(track.id))
+                        ? TrackCacheButton(state: s, work: work, track: track)
+                        : null,
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      if (!selected) unawaited(_run(() => s.startTrack(i)));
+                    },
+                  );
                 },
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
 
-  void _sleep() => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(title: Text(context.croonText("定时关闭"))),
-          for (final minutes in [15, 30, 45, 60])
-            ListTile(
-              title: Text(context.croonText("{0} 分钟后", [minutes])),
-              onTap: () {
-                s.setSleepTimer(Duration(minutes: minutes));
-                Navigator.pop(sheet);
-              },
-            ),
-          ListTile(
-            title: Text(context.croonText("取消定时")),
-            onTap: () {
-              s.setSleepTimer(null);
-              Navigator.pop(sheet);
-            },
-          ),
-        ],
+  Future<void> _sleep(bool music) async {
+    final selection = await showModalBottomSheet<({int count, bool chapters})>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _SleepOptions(
+        allowChapters: !music,
+        remainingChapters: s.sleepChapters,
+        active: s.sleepUntil != null || s.sleepChapters != null,
       ),
-    ),
-  );
+    );
+    if (!mounted || selection == null) return;
+    if (selection.chapters) {
+      s.setChapterSleepTimer(selection.count);
+    } else {
+      s.setSleepTimer(
+        selection.count == 0 ? null : Duration(minutes: selection.count),
+      );
+    }
+  }
+
+  Future<void> _more(_PlayerAction action) async {
+    switch (action) {
+      case _PlayerAction.skips:
+        final work = s.currentWork;
+        if (work == null || work.contentType != 'audiobook') return;
+        final skips = await showDialog<ChapterSkips>(
+          context: context,
+          builder: (_) => _ChapterSkipDialog(initial: s.chapterSkips),
+        );
+        if (mounted && skips != null) {
+          await _run(() => s.setChapterSkips(work.id, skips));
+        }
+      case _PlayerAction.history:
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => _HistoryPage(state: s)),
+        );
+    }
+  }
 
   Widget _speed() => PopupMenuButton<double>(
     tooltip: context.croonText("播放倍速"),
@@ -130,6 +158,7 @@ class _PlayerPageState extends State<PlayerPage> {
           const SizedBox(height: 4),
           Text(
             label,
+            textAlign: TextAlign.center,
             style: TextStyle(color: context.colors.onSurface, fontSize: 12),
           ),
         ],
@@ -144,6 +173,230 @@ class _PlayerPageState extends State<PlayerPage> {
           );
   }
 
+  Widget _tools(bool music) {
+    final sleep = s.sleepChapters;
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 4,
+      children: [
+        if (music) ...[
+          _playerTool(
+            [Icons.repeat, Icons.repeat_one, Icons.shuffle][s.playbackMode],
+            context.croonText(["顺序播放", "单曲循环", "随机播放"][s.playbackMode]),
+            s.cyclePlaybackMode,
+          ),
+          _playerTool(
+            _showLyrics ? Icons.album_outlined : Icons.lyrics_outlined,
+            context.croonText(_showLyrics ? "封面" : "歌词"),
+            () => setState(() => _showLyrics = !_showLyrics),
+          ),
+        ] else
+          _speed(),
+        _playerTool(
+          Icons.bedtime_outlined,
+          !music && sleep != null
+              ? context.croonText("还剩 {0} 章", [sleep])
+              : context.croonText(s.sleepUntil == null ? "定时关闭" : "已定时"),
+          () => _sleep(music),
+        ),
+        _playerTool(
+          Icons.format_list_bulleted,
+          context.croonText(music ? "播放队列" : "章节目录"),
+          () => _queue(music),
+        ),
+      ],
+    );
+  }
+
+  Widget _timeline(Track? track, Duration duration) {
+    final total = duration.inMilliseconds;
+    final id = track?.id;
+    final current = _position.value;
+    final scrub = _scrub;
+    final value = scrub != null && scrub.trackId == id
+        ? scrub.fraction
+        : total > 0
+        ? (current.inMilliseconds / total).clamp(0.0, 1.0)
+        : 0.0;
+    return Column(
+      children: [
+        Slider(
+          key: ValueKey(id),
+          value: value,
+          onChanged: id == null || total <= 0
+              ? null
+              : (value) =>
+                    setState(() => _scrub = (trackId: id, fraction: value)),
+          onChangeEnd: (value) {
+            setState(() => _scrub = null);
+            if (id != s.currentTrack?.id || total <= 0) return;
+            unawaited(
+              _run(() async {
+                await s.player.seek(
+                  Duration(milliseconds: (total * value).round()),
+                );
+                await s.saveProgress();
+              }),
+            );
+          },
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              formatDuration(
+                total > 0
+                    ? Duration(milliseconds: (total * value).round())
+                    : current,
+              ),
+            ),
+            Text(formatDuration(duration)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _transport(bool music, Track? track, Duration duration) {
+    const jumpSeconds = 30;
+    final total = duration.inMilliseconds;
+    final playing =
+        (s.player.playing || s.waitingForPlayback) && !s.playbackEnded;
+
+    void jump(int seconds) {
+      final offset = (s.player.position.inMilliseconds + seconds * 1000).clamp(
+        0,
+        total,
+      );
+      unawaited(
+        _run(() async {
+          await s.player.seek(Duration(milliseconds: offset));
+          await s.saveProgress();
+        }),
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        if (!music)
+          IconButton(
+            tooltip: context.croonText("后退 30 秒"),
+            onPressed: total > 0 ? () => jump(-jumpSeconds) : null,
+            icon: const Icon(Icons.replay_30),
+          ),
+        IconButton(
+          tooltip: context.croonText(music ? "上一首" : "上一章"),
+          onPressed: s.trackIndex > 0
+              ? () => _run(() => s.startTrack(s.trackIndex - 1))
+              : null,
+          icon: const Icon(Icons.skip_previous_rounded),
+          iconSize: 29,
+        ),
+        SizedBox.square(
+          dimension: 68,
+          child: IconButton.filled(
+            tooltip: context.croonText(playing ? "暂停" : "播放"),
+            onPressed: track == null ? null : () => _run(s.togglePlayback),
+            icon: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            ),
+            iconSize: 42,
+          ),
+        ),
+        IconButton(
+          tooltip: context.croonText(music ? "下一首" : "下一章"),
+          onPressed: track != null && s.trackIndex + 1 < s.tracks.length
+              ? () => _run(() => s.startTrack(s.trackIndex + 1))
+              : null,
+          icon: const Icon(Icons.skip_next_rounded),
+          iconSize: 29,
+        ),
+        if (!music)
+          IconButton(
+            tooltip: context.croonText("前进 30 秒"),
+            onPressed: total > 0 ? () => jump(jumpSeconds) : null,
+            icon: const Icon(Icons.forward_30),
+          ),
+      ],
+    );
+  }
+
+  Widget _controls(Work work, Track? track, bool music) {
+    final duration =
+        s.player.duration ?? Duration(milliseconds: track?.durationMs ?? 0);
+    final details = music ? s.musicCaption : track?.title ?? '';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          music ? track?.title ?? work.title : work.title,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(
+            context,
+          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        if (details.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              details,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.colors.onSurfaceVariant),
+            ),
+          ),
+        if (s.waitingForPlayback)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              context.croonText("正在重新连接…"),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        if (s.playbackIssue case final issue?)
+          Text(
+            issue,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: context.colors.error),
+          ),
+        const SizedBox(height: 8),
+        _timeline(track, duration),
+        const SizedBox(height: 12),
+        _transport(music, track, duration),
+        const SizedBox(height: 12),
+        _tools(music),
+      ],
+    );
+  }
+
+  Widget _artwork(
+    Work work,
+    Track? track,
+    double width,
+    double height,
+    bool music,
+  ) => SizedBox(
+    width: width,
+    height: height,
+    child: music && _showLyrics
+        ? LyricsView(
+            key: ValueKey(track?.id),
+            lyrics: s.lyrics,
+            position: _position.value,
+            onSeek: (duration) => _run(() => s.player.seek(duration)),
+          )
+        : WorkCover(
+            api: s.api,
+            work: work,
+            size: width,
+            trackCoverId: music ? s.musicCoverId : null,
+          ),
+  );
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _changes,
@@ -156,276 +409,78 @@ class _PlayerPageState extends State<PlayerPage> {
       }
       final track = s.currentTrack;
       final music = work.contentType == 'music';
-      final duration =
-          s.player.duration ?? Duration(milliseconds: track?.durationMs ?? 0);
-      final total = duration.inMilliseconds;
-      final position = s.player.position.inMilliseconds;
-      final headline = music ? track?.title ?? work.title : work.title;
-      final details = music ? s.musicCaption : track?.title ?? '';
-      final playing =
-          (s.player.playing || s.waitingForPlayback) && !s.playbackEnded;
-
-      void jump(int seconds) {
-        if (total <= 0) return;
-        final offset = (position + seconds * 1000).clamp(0, total);
-        unawaited(_run(() => s.player.seek(Duration(milliseconds: offset))));
-      }
-
       return Scaffold(
         appBar: AppBar(
-          title: Text(
-            music ? context.croonText("正在播放") : context.croonText("正在听书"),
-          ),
+          title: Text(context.croonText(music ? "正在播放" : "正在听书")),
           actions: [
-            if (track != null)
-              TrackCacheButton(state: s, work: work, track: track),
-            if (!music)
-              IconButton(
-                tooltip: context.croonText("添加书签"),
-                onPressed: () => _run(() async {
-                  await s.addBookmark();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(context.croonText("书签已保存"))),
-                    );
-                  }
-                }),
-                icon: const Icon(Icons.bookmark_add_outlined),
+            if (music && track != null)
+              TrackCacheButton(state: s, work: work, track: track)
+            else if (!music)
+              PopupMenuButton<_PlayerAction>(
+                tooltip: context.croonText("更多"),
+                icon: const Icon(Icons.more_vert),
+                onSelected: _more,
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: _PlayerAction.skips,
+                    child: Text(context.croonText("跳过片头片尾")),
+                  ),
+                  PopupMenuItem(
+                    value: _PlayerAction.history,
+                    child: Text(context.croonText("收听历史")),
+                  ),
+                ],
               ),
           ],
         ),
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+              constraints: BoxConstraints(maxWidth: music ? 840 : 520),
               child: LayoutBuilder(
-                builder: (_, constraints) {
-                  final artWidth = (constraints.maxHeight * .40).clamp(
-                    130.0,
-                    270.0,
+                builder: (context, constraints) {
+                  final wide = music && constraints.maxWidth >= 640;
+                  final inset = constraints.maxWidth < 380 ? 12.0 : 24.0;
+                  final width = constraints.maxWidth - inset * 2;
+                  final height = constraints.maxHeight;
+                  final availableHeight = (height - 28).clamp(
+                    0.0,
+                    double.infinity,
                   );
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 18),
-                    children: [
-                      Center(
-                        child: SizedBox(
-                          width: music && showLyrics
-                              ? double.infinity
-                              : artWidth,
-                          height: music ? artWidth : artWidth * 1.15,
-                          child: music && showLyrics
-                              ? LyricsView(
-                                  key: ValueKey(track?.id),
-                                  lyrics: s.lyrics,
-                                  position: s.player.position,
-                                  onSeek: (duration) =>
-                                      _run(() => s.player.seek(duration)),
-                                )
-                              : WorkCover(
-                                  api: s.api,
-                                  work: work,
-                                  trackCoverId: music ? s.musicCoverId : null,
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        headline,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      if (details.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 5),
-                          child: Text(
-                            details,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      if (track != null && s.cache.contains(track.id))
-                        Padding(
-                          padding: EdgeInsets.only(top: 6),
-                          child: Text(
-                            context.croonText("已缓存"),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: context.colors.primary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 4,
-                        children: [
-                          if (music)
-                            _playerTool(
-                              [
-                                Icons.repeat,
-                                Icons.repeat_one,
-                                Icons.shuffle,
-                              ][s.playbackMode],
-                              [
-                                context.croonText("顺序播放"),
-                                context.croonText("单曲循环"),
-                                context.croonText("随机播放"),
-                              ][s.playbackMode],
-                              s.cyclePlaybackMode,
+                  final artRatio = !music && height < 600 ? .30 : .42;
+                  final artwork = wide
+                      ? min(width * .42, availableHeight.clamp(96.0, 330.0))
+                      : min(width, (height * artRatio).clamp(100.0, 320.0));
+                  final controls = _controls(work, track, music);
+                  final visual = _artwork(
+                    work,
+                    track,
+                    !wide && music && _showLyrics ? width : artwork,
+                    music ? artwork : artwork * 1.08,
+                    music,
+                  );
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(inset, 12, inset, 16),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: availableHeight),
+                      child: wide
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                visual,
+                                const SizedBox(width: 32),
+                                Expanded(child: controls),
+                              ],
                             )
-                          else
-                            _speed(),
-                          if (music)
-                            _playerTool(
-                              Icons.lyrics_outlined,
-                              showLyrics
-                                  ? context.croonText("封面")
-                                  : context.croonText("歌词"),
-                              () => setState(() => showLyrics = !showLyrics),
-                            )
-                          else
-                            _playerTool(
-                              Icons.history,
-                              context.croonText("收听历史"),
-                              () => Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(
-                                  builder: (_) => _HistoryPage(state: s),
-                                ),
-                              ),
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                visual,
+                                SizedBox(height: height < 600 ? 14 : 22),
+                                controls,
+                              ],
                             ),
-                          _playerTool(
-                            Icons.bedtime_outlined,
-                            s.sleepUntil == null
-                                ? context.croonText("定时关闭")
-                                : context.croonText("已定时"),
-                            _sleep,
-                          ),
-                          _playerTool(
-                            Icons.format_list_bulleted,
-                            music
-                                ? context.croonText("播放队列")
-                                : context.croonText("章节目录"),
-                            () => _queue(music),
-                          ),
-                        ],
-                      ),
-                      if (s.waitingForPlayback)
-                        Text(
-                          context.croonText("正在重新连接…"),
-                          style: TextStyle(
-                            color: context.colors.onSurfaceVariant,
-                          ),
-                        ),
-                      if (s.playbackIssue case final issue?)
-                        Text(
-                          issue,
-                          style: TextStyle(color: context.colors.error),
-                        ),
-                      Slider(
-                        value: total > 0
-                            ? (position / total).clamp(0.0, 1.0)
-                            : 0,
-                        onChanged: total <= 0
-                            ? null
-                            : (value) => unawaited(
-                                _run(
-                                  () => s.player.seek(
-                                    Duration(
-                                      milliseconds: (total * value).round(),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                        onChangeEnd: (_) => unawaited(s.saveProgress()),
-                        activeColor: context.colors.primary,
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            formatDuration(s.player.position),
-                            style: TextStyle(
-                              color: context.colors.onSurfaceVariant,
-                            ),
-                          ),
-                          Text(
-                            formatDuration(duration),
-                            style: TextStyle(
-                              color: context.colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          if (!music)
-                            IconButton(
-                              tooltip: context.croonText("后退 15 秒"),
-                              onPressed: () => jump(-15),
-                              icon: const Text(
-                                '−15',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: music
-                                ? context.croonText("上一首")
-                                : context.croonText("上一章"),
-                            onPressed: s.trackIndex > 0
-                                ? () =>
-                                      _run(() => s.startTrack(s.trackIndex - 1))
-                                : null,
-                            icon: const Icon(Icons.skip_previous),
-                          ),
-                          FilledButton(
-                            onPressed: track == null
-                                ? null
-                                : () => _run(s.togglePlayback),
-                            style: FilledButton.styleFrom(
-                              shape: const CircleBorder(),
-                              padding: const EdgeInsets.all(20),
-                            ),
-                            child: Icon(
-                              playing ? Icons.pause : Icons.play_arrow,
-                              semanticLabel: playing
-                                  ? context.croonText("暂停")
-                                  : context.croonText("播放"),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: music
-                                ? context.croonText("下一首")
-                                : context.croonText("下一章"),
-                            onPressed:
-                                track != null &&
-                                    s.trackIndex + 1 < s.tracks.length
-                                ? () =>
-                                      _run(() => s.startTrack(s.trackIndex + 1))
-                                : null,
-                            icon: const Icon(Icons.skip_next),
-                          ),
-                          if (!music)
-                            IconButton(
-                              tooltip: context.croonText("前进 30 秒"),
-                              onPressed: () => jump(30),
-                              icon: const Icon(Icons.forward_30),
-                            ),
-                        ],
-                      ),
-                    ],
+                    ),
                   );
                 },
               ),
@@ -434,6 +489,184 @@ class _PlayerPageState extends State<PlayerPage> {
         ),
       );
     },
+  );
+}
+
+class _ChapterSkipDialog extends StatefulWidget {
+  const _ChapterSkipDialog({required this.initial});
+  final ChapterSkips initial;
+
+  @override
+  State<_ChapterSkipDialog> createState() => _ChapterSkipDialogState();
+}
+
+class _ChapterSkipDialogState extends State<_ChapterSkipDialog> {
+  late int intro = widget.initial.intro;
+  late int outro = widget.initial.outro;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget field(String label, int value, ValueChanged<String> change) =>
+        TextFormField(
+          initialValue: value.toString(),
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(4),
+          ],
+          decoration: InputDecoration(labelText: context.croonText(label)),
+          onChanged: change,
+        );
+
+    return AlertDialog(
+      scrollable: true,
+      title: Text(context.croonText("跳过片头片尾")),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          field("跳过片头（秒）", intro, (value) => intro = int.tryParse(value) ?? 0),
+          const SizedBox(height: 12),
+          field("跳过片尾（秒）", outro, (value) => outro = int.tryParse(value) ?? 0),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.croonText("取消")),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.pop(context, ChapterSkips(intro: intro, outro: outro)),
+          child: Text(context.croonText("保存")),
+        ),
+      ],
+    );
+  }
+}
+
+class _SleepOptions extends StatefulWidget {
+  const _SleepOptions({
+    required this.allowChapters,
+    required this.remainingChapters,
+    required this.active,
+  });
+  final bool allowChapters, active;
+  final int? remainingChapters;
+
+  @override
+  State<_SleepOptions> createState() => _SleepOptionsState();
+}
+
+class _SleepOptionsState extends State<_SleepOptions> {
+  late bool _chapters =
+      widget.allowChapters && widget.remainingChapters != null;
+  int? _custom;
+  final _input = TextEditingController();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _select(int count) =>
+      Navigator.pop(context, (count: count, chapters: count > 0 && _chapters));
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        24,
+        4,
+        24,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            context.croonText("定时关闭"),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          if (widget.allowChapters) ...[
+            const SizedBox(height: 12),
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  label: Text(context.croonText("按分钟")),
+                ),
+                ButtonSegment(
+                  value: true,
+                  label: Text(context.croonText("按章节")),
+                ),
+              ],
+              selected: {_chapters},
+              onSelectionChanged: (value) => setState(() {
+                _chapters = value.single;
+                _input.clear();
+                _custom = null;
+              }),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final count in (_chapters ? [1, 2, 3, 4] : [15, 30, 45, 60]))
+                OutlinedButton(
+                  onPressed: () => _select(count),
+                  child: Text(
+                    _chapters && count == 1
+                        ? context.croonText("播完本章")
+                        : context.croonText(
+                            _chapters ? "播完 {0} 章" : "{0} 分钟后",
+                            [count],
+                          ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: context.croonText(
+                      _chapters ? "自定义章节数" : "自定义分钟数",
+                    ),
+                  ),
+                  onChanged: (value) =>
+                      setState(() => _custom = int.tryParse(value)),
+                  onSubmitted: (_) {
+                    if ((_custom ?? 0) > 0) _select(_custom!);
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton(
+                onPressed: (_custom ?? 0) > 0 ? () => _select(_custom!) : null,
+                child: Text(context.croonText("设置")),
+              ),
+            ],
+          ),
+          if (widget.active)
+            TextButton(
+              onPressed: () => _select(0),
+              child: Text(context.croonText("取消定时")),
+            ),
+        ],
+      ),
+    ),
   );
 }
 

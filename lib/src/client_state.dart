@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'api.dart';
 import 'audio_cache.dart';
-import 'localization.dart';
+import 'chapter_playback.dart';
 import 'listening_activity.dart';
+import 'localization.dart';
 import 'media_controls.dart';
 import 'server_connection.dart';
 
@@ -16,7 +22,10 @@ class ClientState extends ChangeNotifier {
     this.stayOffline = false,
     this.alternateConnection,
     bool routeVerified = true,
-  }) : cache = AudioCache(api),
+    AudioPlayer? audioPlayer,
+    AudioCache? audioCache,
+  }) : player = audioPlayer ?? AudioPlayer(useProxyForRequestHeaders: false),
+       cache = audioCache ?? AudioCache(api),
        _routeVerified = routeVerified,
        _openedOffline = offline {
     _connection = ServerConnection(
@@ -44,17 +53,8 @@ class ClientState extends ChangeNotifier {
           );
         }
         _watchBuffering(state);
-        if (state.processingState == ProcessingState.completed &&
-            !_changingTrack) {
-          _changingTrack = true;
-          unawaited(
-            _completeTrack()
-                .catchError((Object e) {
-                  error = croonText("切换音轨失败：{0}", [e]);
-                  notifyListeners();
-                })
-                .whenComplete(() => _changingTrack = false),
-          );
+        if (state.processingState == ProcessingState.completed) {
+          _finishCurrentTrack();
         }
         notifyListeners();
       }),
@@ -71,6 +71,17 @@ class ClientState extends ChangeNotifier {
       player.positionStream.listen((position) {
         if (_trackReady && _remoteTrack && _resume == null) {
           _lastTrackPosition = position;
+        }
+        final duration =
+            player.duration ??
+            Duration(milliseconds: currentTrack?.durationMs ?? 0);
+        if (_trackReady &&
+            _wantsPlayback &&
+            player.playing &&
+            player.processingState == ProcessingState.ready &&
+            currentWork?.contentType == 'audiobook' &&
+            chapterSkips.reachedOutro(position, duration)) {
+          _finishCurrentTrack();
         }
       }),
     );
@@ -216,15 +227,51 @@ class ClientState extends ChangeNotifier {
   int? musicCoverId;
   double bookSpeed = 1;
   int _lyricsRequest = 0;
-  final AudioPlayer player = AudioPlayer(useProxyForRequestHeaders: false);
+  final AudioPlayer player;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Timer? _timer, _sleepTimer, _bufferTimeout;
   bool _wantsPlayback = false, _remoteTrack = false;
   bool _recoveryAttempted = false;
   int _trackRequest = 0;
+  int? _completedRequest;
   int? _openingTrack;
   ({int trackId, Duration offset, Object? failure, bool retry})? _resume;
   DateTime? sleepUntil;
+  int? sleepChapters;
+  int? _nextAfterSleep;
+  ChapterSkips chapterSkips = const ChapterSkips();
+
+  String _skipsKey(int workId) =>
+      'croon.chapter_skips.${sha256.convert(utf8.encode(api.cacheIdentity))}.$workId';
+
+  Future<ChapterSkips> _loadChapterSkips(int workId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final values = prefs.getStringList(_skipsKey(workId));
+      if (values != null && values.length == 2) {
+        return ChapterSkips(
+          intro: int.tryParse(values[0]) ?? 0,
+          outro: int.tryParse(values[1]) ?? 0,
+        );
+      }
+    } catch (_) {}
+    return const ChapterSkips();
+  }
+
+  Future<void> setChapterSkips(int workId, ChapterSkips skips) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setStringList(_skipsKey(workId), [
+      '${skips.intro}',
+      '${skips.outro}',
+    ])) {
+      throw StateError(croonText("无法保存跳过设置"));
+    }
+    if (currentWork?.id == workId && currentWork?.contentType == 'audiobook') {
+      chapterSkips = skips;
+      notifyListeners();
+    }
+  }
+
   List<Work> favorites = [];
   final recent = <String, RecentItem?>{};
   Map<int, Map<String, dynamic>> collections = {};
@@ -380,10 +427,7 @@ class ClientState extends ChangeNotifier {
   int trackIndex = -1;
   Position position = Position();
   String? error;
-  bool loading = false,
-      syncingConflict = false,
-      _changingTrack = false,
-      _trackReady = false;
+  bool loading = false, syncingConflict = false, _trackReady = false;
   int playbackMode = 0;
   Future<void> _saveQueue = Future.value();
   bool _disposed = false;
@@ -642,6 +686,15 @@ class ClientState extends ChangeNotifier {
     bool resumeRequested = false,
     Duration? requestedOffset,
   }) async {
+    final request = _trackRequest;
+    final skips = work.contentType == 'audiobook'
+        ? await _loadChapterSkips(work.id)
+        : const ChapterSkips();
+    if (_disposed || request != _trackRequest) return;
+    if (currentWork?.id != work.id || work.contentType != 'audiobook') {
+      sleepChapters = null;
+    }
+    chapterSkips = skips;
     currentWork = work;
     tracks = newTracks;
     position = pos;
@@ -685,6 +738,7 @@ class ClientState extends ChangeNotifier {
   }) async {
     if (_disposed || index < 0 || index >= tracks.length) return;
     final request = ++_trackRequest;
+    _nextAfterSleep = null;
     _activity?.setPlaying(false);
     if (saveOld) unawaited(saveProgress());
     _openingTrack = request;
@@ -742,6 +796,16 @@ class ClientState extends ChangeNotifier {
       }
       if (_disposed || request != _trackRequest) return;
       final music = work.contentType == 'music';
+      if (!music && !recovering) {
+        final duration =
+            player.duration ?? Duration(milliseconds: track.durationMs);
+        final start = chapterSkips.startAt(resume, duration);
+        if (start != resume) {
+          await player.seek(start);
+          if (_disposed || request != _trackRequest) return;
+          _lastTrackPosition = start;
+        }
+      }
       final rate = music ? 1.0 : bookSpeed;
       if (player.speed != rate) await player.setSpeed(rate);
       if (_disposed || request != _trackRequest) return;
@@ -893,6 +957,7 @@ class ClientState extends ChangeNotifier {
     _bufferTimeout?.cancel();
     _bufferTimeout = null;
     _trackReady = false;
+    _nextAfterSleep = null;
     _manualRetryOffset = null;
     playbackIssue = null;
     await player.stop();
@@ -928,7 +993,9 @@ class ClientState extends ChangeNotifier {
 
   Future<void> togglePlayback() async {
     final retryOffset = _manualRetryOffset;
-    if (waitingForPlayback || player.playing) {
+    if (_nextAfterSleep case final next?) {
+      await startTrack(next, saveOld: false);
+    } else if (waitingForPlayback || player.playing) {
       await pausePlayback();
     } else if (_resume != null) {
       _wantsPlayback = true;
@@ -954,6 +1021,17 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _finishCurrentTrack() {
+    if (!_trackReady || _completedRequest == _trackRequest) return;
+    _completedRequest = _trackRequest;
+    unawaited(
+      _completeTrack().catchError((Object e) {
+        error = croonText("切换音轨失败：{0}", [e]);
+        notifyListeners();
+      }),
+    );
+  }
+
   Future<void> _completeTrack() async {
     final work = currentWork, completed = currentTrack;
     if (work == null || completed == null || !_trackReady) return;
@@ -965,11 +1043,19 @@ class ClientState extends ChangeNotifier {
         !music &&
         completed.ordinal > 0 &&
         tracks[trackIndex + 1].ordinal > completed.ordinal + 1;
-    unawaited(
-      saveProgress(
-        finished: last && !_localOnly && (!music || playbackMode == 0),
-      ),
+    final remaining = music ? null : sleepChapters;
+    final shouldStop = remaining == 1;
+    final canAdvance = !last && !gap;
+    final next = shouldStop && canAdvance ? trackIndex + 1 : null;
+    if (remaining != null) {
+      sleepChapters = canAdvance && !shouldStop ? remaining - 1 : null;
+    }
+    _activity?.setPlaying(false);
+    final saved = saveProgress(
+      finished: last && !_localOnly && (!music || playbackMode == 0),
+      nextChapter: next == null ? null : tracks[next],
     );
+    unawaited(saved);
     try {
       if (music && playbackMode == 1) {
         await startTrack(trackIndex, saveOld: false);
@@ -978,13 +1064,16 @@ class ClientState extends ChangeNotifier {
             (trackIndex + 1 + Random().nextInt(tracks.length - 1)) %
             tracks.length;
         await startTrack(next, saveOld: false);
-      } else if (!last && !gap) {
+      } else if (canAdvance && !shouldStop) {
         await startTrack(trackIndex + 1, saveOld: false);
       } else {
         _trackReady = false;
         _wantsPlayback = false;
         _resume = null;
+        final request = _trackRequest;
         await player.stop();
+        if (_disposed || request != _trackRequest) return;
+        _nextAfterSleep = next;
         playbackEnded = true;
         notifyListeners();
       }
@@ -998,21 +1087,23 @@ class ClientState extends ChangeNotifier {
     }
   }
 
-  Future<void> saveProgress({bool finished = false}) async {
+  Future<void> saveProgress({bool finished = false, Track? nextChapter}) async {
     final activity = _activity;
     final offset = (_resume?.offset ?? _manualRetryOffset ?? player.position)
         .inMilliseconds;
     await Future.wait([
       if (activity != null) activity.checkpoint(_outbox, offset),
-      _savePosition(finished: finished),
+      _savePosition(finished: finished, nextChapter: nextChapter),
     ]);
   }
 
-  Future<void> _savePosition({required bool finished}) {
-    final work = currentWork, track = currentTrack;
+  Future<void> _savePosition({required bool finished, Track? nextChapter}) {
+    final work = currentWork, track = nextChapter ?? currentTrack;
     if (work == null || track == null || !_trackReady) return _saveQueue;
-    final offset = (_resume?.offset ?? _manualRetryOffset ?? player.position)
-        .inMilliseconds;
+    final offset = nextChapter != null
+        ? 0
+        : (_resume?.offset ?? _manualRetryOffset ?? player.position)
+              .inMilliseconds;
     cache.rememberPosition(
       work.id,
       Position(
@@ -1106,14 +1197,28 @@ class ClientState extends ChangeNotifier {
 
   void setSleepTimer(Duration? duration) {
     _sleepTimer?.cancel();
+    sleepChapters = null;
     sleepUntil = duration == null ? null : DateTime.now().add(duration);
     if (duration != null) {
-      _sleepTimer = Timer(duration, () async {
-        await pausePlayback();
+      _sleepTimer = Timer(duration, () {
         sleepUntil = null;
         notifyListeners();
+        unawaited(
+          pausePlayback().catchError((Object e) {
+            error = croonText("播放失败：{0}", [e]);
+            notifyListeners();
+          }),
+        );
       });
     }
+    notifyListeners();
+  }
+
+  void setChapterSleepTimer(int count) {
+    if (count < 1 || currentWork?.contentType != 'audiobook') return;
+    _sleepTimer?.cancel();
+    sleepUntil = null;
+    sleepChapters = count;
     notifyListeners();
   }
 
