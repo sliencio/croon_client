@@ -77,7 +77,9 @@ class CroonMediaHandler extends BaseAudioHandler {
       PlaybackState(
         controls: [
           MediaControl.skipToPrevious,
-          player.playing ? MediaControl.pause : MediaControl.play,
+          player.playing || client.waitingForPlayback
+              ? MediaControl.pause
+              : MediaControl.play,
           MediaControl.skipToNext,
           MediaControl.stop,
         ],
@@ -102,7 +104,9 @@ class CroonMediaHandler extends BaseAudioHandler {
   @override
   Future<void> play() async {
     final client = _client;
-    if (client != null && !client.player.playing) {
+    if (client != null &&
+        !client.player.playing &&
+        !client.waitingForPlayback) {
       unawaited(client.togglePlayback().catchError((Object _) {}));
     }
   }
@@ -111,8 +115,7 @@ class CroonMediaHandler extends BaseAudioHandler {
   Future<void> pause() async {
     final client = _client;
     if (client == null) return;
-    await client.player.pause();
-    await client.saveProgress();
+    await client.pausePlayback();
   }
 
   @override
@@ -139,9 +142,7 @@ class CroonMediaHandler extends BaseAudioHandler {
   Future<void> stop() async {
     final client = _client;
     if (client != null) {
-      final saved = client.saveProgress();
-      await client.player.stop();
-      await saved;
+      await client.stopPlayback();
     }
     await super.stop();
   }

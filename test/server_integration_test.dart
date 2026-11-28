@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:croon_client/src/api.dart';
 import 'package:croon_client/src/audio_cache.dart';
 import 'package:croon_client/src/cache_storage_io.dart';
+import 'package:croon_client/src/playback_device.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -56,21 +57,11 @@ void main() {
       hasLength(1),
     );
     final initial = Position.fromJson(await api.get('/works/$workId/position'));
-    final saved = Position.fromJson(
-      Map<String, dynamic>.from(
-        await api.request(
-              'PUT',
-              '/works/$workId/position',
-              body: {
-                'track_id': trackId,
-                'offset_ms': 100,
-                'revision': initial.revision,
-                'finished': false,
-              },
-            )
-            as Map,
-      ),
+    final saved = await api.savePosition(
+      workId,
+      Position(trackId: trackId, offsetMs: 100, revision: initial.revision),
     );
+    expect(saved.device.platform, (await PlaybackDevice.current).platform);
     expect(saved.revision, greaterThan(initial.revision));
     await expectLater(
       api.request(
@@ -120,6 +111,7 @@ void main() {
       query: {'content_type': 'music', 'limit': '1'},
     );
     expect(recent.single['song']['id'], trackId);
+    expect(recent.single['position']['platform'], saved.device.platform);
     await restored.revokeSession();
     await expectLater(
       restored.restoreSession(),

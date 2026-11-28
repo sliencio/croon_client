@@ -1,6 +1,8 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "正在重新连接…": "Reconnecting…",
+    "播放连接中断，请重试。": "Playback connection lost. Try again.",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon is independently developed and maintained. The project author owns the copyright to the original work. Third-party components retain their own open source licenses.",
     "内容类型": "Content type",
@@ -243,6 +245,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "正在重新连接…": "Reconectando…",
+    "播放连接中断，请重试。": "Se perdió la conexión de reproducción. Inténtalo de nuevo.",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon es un proyecto independiente. Los derechos de la obra original pertenecen a su autor. Los componentes de terceros conservan sus licencias de código abierto.",
     "内容类型": "Tipo de contenido",
@@ -491,6 +495,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "正在重新连接…": "फिर से कनेक्ट हो रहा है…",
+    "播放连接中断，请重试。": "प्लेबैक का कनेक्शन टूट गया। फिर से कोशिश करें।",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon एक स्वतंत्र परियोजना है। मूल कार्य का कॉपीराइट इसके लेखक के पास है। तृतीय पक्ष के घटकों पर उनके अपने ओपन सोर्स लाइसेंस लागू हैं।",
     "内容类型": "सामग्री प्रकार",
@@ -735,6 +741,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "正在重新连接…": "جارٍ إعادة الاتصال…",
+    "播放连接中断，请重试。": "انقطع اتصال التشغيل. حاول مجددًا.",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon مشروع مستقل. تعود حقوق العمل الأصلي إلى مؤلف المشروع. تخضع مكونات الجهات الأخرى لتراخيصها مفتوحة المصدر.",
     "内容类型": "نوع المحتوى",
@@ -977,6 +985,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "正在重新连接…": "Reconnexion…",
+    "播放连接中断，请重试。": "La connexion de lecture a été interrompue. Réessayez.",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon est un projet indépendant. Les droits de l’œuvre originale appartiennent à son auteur. Les composants tiers conservent leurs licences libres.",
     "内容类型": "Type de contenu",
@@ -1228,6 +1238,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "正在重新连接…": "Reconectando…",
+    "播放连接中断，请重试。": "A conexão de reprodução caiu. Tente novamente.",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon é um projeto independente. Os direitos da obra original pertencem ao autor. Componentes de terceiros mantêm suas licenças de código aberto.",
     "内容类型": "Tipo de conteúdo",
@@ -1474,6 +1486,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "正在重新连接…": "Переподключение…",
+    "播放连接中断，请重试。":
+        "Соединение для воспроизведения прервано. Повторите попытку.",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon — независимый проект. Авторские права на оригинальную работу принадлежат автору проекта. Сторонние компоненты сохраняют свои открытые лицензии.",
     "内容类型": "Тип контента",
@@ -1717,6 +1732,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "正在重新连接…": "再接続中…",
+    "播放连接中断，请重试。": "再生接続が切断されました。もう一度お試しください。",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon は個人で開発・保守しています。オリジナル部分の著作権は作者に帰属します。第三者のコンポーネントには各オープンソースライセンスが適用されます。",
     "内容类型": "コンテンツタイプ",
@@ -1948,6 +1965,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "正在重新连接…": "Verbindung wird wiederhergestellt…",
+    "播放连接中断，请重试。":
+        "Die Wiedergabeverbindung wurde unterbrochen. Versuche es erneut.",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon wird unabhängig entwickelt und gepflegt. Das Urheberrecht am Originalwerk liegt beim Projektautor. Für Komponenten Dritter gelten ihre jeweiligen Open-Source-Lizenzen.",
     "内容类型": "Inhaltstyp",
@@ -2199,6 +2219,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "正在重新连接…": "正在重新連線…",
+    "播放连接中断，请重试。": "播放連線中斷，請重試。",
     "Croon 由个人开发和维护。Croon 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon 由個人開發及維護。Croon 原創部分的著作權歸專案作者所有。第三方元件遵循各自的開放原始碼授權條款。",
     "内容类型": "內容類型",

@@ -6,13 +6,23 @@ import 'api.dart';
 import 'audio_cache.dart';
 import 'localization.dart';
 import 'media_controls.dart';
+import 'server_connection.dart';
 
 class ClientState extends ChangeNotifier {
-  ClientState(this.api, {this.offline = false}) : cache = AudioCache(api) {
+  ClientState(this.api, {bool offline = false})
+    : cache = AudioCache(api),
+      _openedOffline = offline {
+    _connection = ServerConnection(
+      probe: _probeServer,
+      initialStatus: offline ? ServerStatus.offline : ServerStatus.online,
+      onStatusChanged: _connectionChanged,
+      onReachable: () => unawaited(_resumeInterruptedTrack()),
+    );
     cache.addListener(notifyListeners);
     mediaHandler?.attach(this);
     _subscriptions.add(
       player.playerStateStream.listen((state) {
+        _watchBuffering(state);
         if (state.processingState == ProcessingState.completed &&
             !_changingTrack) {
           _changingTrack = true;
@@ -28,38 +38,74 @@ class ClientState extends ChangeNotifier {
         notifyListeners();
       }),
     );
+    _subscriptions.add(
+      player.playbackEventStream.listen(
+        (_) {},
+        onError: (Object e, StackTrace _) {
+          if (_openingTrack == null) _interrupted(error: e);
+        },
+      ),
+    );
+    _subscriptions.add(
+      player.positionStream.listen((position) {
+        if (_trackReady && _remoteTrack && _resume == null) {
+          _lastTrackPosition = position;
+        }
+      }),
+    );
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (player.playing) unawaited(saveProgress());
-      if (offline) unawaited(reconnect());
       if (!offline) unawaited(syncPendingProgress());
     });
   }
   final CroonApi api;
-  bool offline;
-  bool _checkingConnection = false;
+  late final ServerConnection _connection;
+  bool _openedOffline;
   bool _syncingPending = false;
-  bool sessionExpired = false;
 
-  Future<void> reconnect() async {
-    if (!offline || _checkingConnection || sessionExpired || _disposed) return;
-    _checkingConnection = true;
-    try {
-      await api.restoreSession();
-      if (_disposed) return;
-      offline = false;
-      notifyListeners();
-      await refresh();
-      await syncPendingProgress();
-    } on ApiException catch (e) {
-      if (e.status == 401) {
-        sessionExpired = true;
-        notifyListeners();
-      }
-    } catch (_) {
-      // The local library remains playable while the server is unreachable.
-    } finally {
-      _checkingConnection = false;
+  bool get offline => _connection.status != ServerStatus.online;
+  bool get sessionExpired => _connection.status == ServerStatus.expired;
+  bool get showOfflineLibrary => sessionExpired || (_openedOffline && offline);
+  bool get waitingForPlayback =>
+      !sessionExpired &&
+      _wantsPlayback &&
+      (_resume != null || (_openingTrack != null && _recoveryAttempted));
+  Duration? _manualRetryOffset;
+  Duration _lastTrackPosition = Duration.zero;
+  String? playbackIssue;
+
+  Future<void> _probeServer() async {
+    final info = await api.request(
+      'GET',
+      '/me',
+      timeout: const Duration(seconds: 4),
+    );
+    if (info is! Map || info['id'] is! num) {
+      throw const FormatException('Invalid server response');
     }
+    api.member = Map<String, dynamic>.from(info);
+  }
+
+  Future<void> reconnect() async => _connection.checkNow();
+
+  void _connectionChanged(ServerStatus status) {
+    if (status == ServerStatus.online) {
+      _openedOffline = false;
+      unawaited(refresh());
+      unawaited(syncPendingProgress());
+    }
+    if (_resume case final pending? when status == ServerStatus.offline) {
+      _resume = (
+        trackId: pending.trackId,
+        offset: pending.offset,
+        failure: pending.failure,
+        retry: true,
+      );
+    }
+    if (status == ServerStatus.expired && _resume != null) {
+      playbackIssue = croonText("登录已过期，请重新登录。");
+    }
+    notifyListeners();
   }
 
   Future<void> syncPendingProgress() async {
@@ -70,17 +116,12 @@ class ClientState extends ChangeNotifier {
       final pending = cache.pendingPositions;
       for (final entry in pending.entries) {
         if (_disposed) break;
-        final endpoint = '/works/${entry.key}/position';
         final sent = entry.value;
         try {
-          final result = await api.request(
-            'PUT',
-            endpoint,
-            body: sent.toJson(),
+          final remote = await api.savePosition(
+            entry.key,
+            sent,
             timeout: const Duration(seconds: 5),
-          );
-          final remote = Position.fromJson(
-            Map<String, dynamic>.from(result as Map),
           );
           await cache.acknowledgePosition(entry.key, sent, remote);
           if (currentWork?.id == entry.key) position = remote;
@@ -127,7 +168,12 @@ class ClientState extends ChangeNotifier {
   int _lyricsRequest = 0;
   final AudioPlayer player = AudioPlayer(useProxyForRequestHeaders: false);
   final List<StreamSubscription<dynamic>> _subscriptions = [];
-  Timer? _timer, _sleepTimer;
+  Timer? _timer, _sleepTimer, _bufferTimeout;
+  bool _wantsPlayback = false, _remoteTrack = false;
+  bool _recoveryAttempted = false;
+  int _trackRequest = 0;
+  int? _openingTrack;
+  ({int trackId, Duration offset, Object? failure, bool retry})? _resume;
   DateTime? sleepUntil;
   List<Work> favorites = [];
   final recent = <String, RecentItem?>{};
@@ -316,8 +362,7 @@ class ClientState extends ChangeNotifier {
         sectionErrors.remove(section);
       } on ApiException catch (e) {
         if (e.status == 401) {
-          offline = true;
-          sessionExpired = true;
+          _connection.expire();
         }
         sectionErrors[section] = '$e';
       } catch (e) {
@@ -419,8 +464,7 @@ class ClientState extends ChangeNotifier {
     if (!local.any((track) => track.id == entry.track.id)) {
       throw StateError(croonText("本地缓存已移除"));
     }
-    unawaited(saveProgress());
-    await player.stop();
+    await stopPlayback();
     _queueWorks.clear();
     await _openTracks(
       entry.work,
@@ -439,9 +483,8 @@ class ClientState extends ChangeNotifier {
     Duration? requestedOffset,
     List<Track>? knownTracks,
   }) async {
-    await saveProgress();
+    await stopPlayback();
     await syncPendingProgress();
-    await player.stop();
     _queueWorks.clear();
     List<Track> newTracks;
     Position pos;
@@ -499,8 +542,7 @@ class ClientState extends ChangeNotifier {
   }) async {
     final selected = songs[index];
     final work = selected.albumWork;
-    await saveProgress();
-    await player.stop();
+    await stopPlayback();
     _queueWorks
       ..clear()
       ..[selected.id] = work;
@@ -572,11 +614,34 @@ class ClientState extends ChangeNotifier {
     int index, {
     Duration resume = Duration.zero,
     bool saveOld = true,
+  }) => _startTrack(index, resume: resume, saveOld: saveOld);
+
+  Future<void> _startTrack(
+    int index, {
+    required Duration resume,
+    required bool saveOld,
+    bool recovering = false,
   }) async {
-    if (index < 0 || index >= tracks.length) return;
+    if (_disposed || index < 0 || index >= tracks.length) return;
+    final request = ++_trackRequest;
     if (saveOld) unawaited(saveProgress());
+    _openingTrack = request;
+    _wantsPlayback = true;
+    _recoveryAttempted = recovering;
+    _manualRetryOffset = null;
+    playbackIssue = null;
+    _lastTrackPosition = resume;
+    _remoteTrack = false;
+    _resume = null;
+    _bufferTimeout?.cancel();
     _trackReady = false;
-    await player.stop();
+    try {
+      await player.stop();
+    } catch (_) {
+      if (_openingTrack == request) _openingTrack = null;
+      rethrow;
+    }
+    if (_disposed || request != _trackRequest) return;
     trackIndex = index;
     playbackEnded = false;
     final track = tracks[index];
@@ -596,37 +661,168 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
     try {
       final local = await cache.uriFor(track.id);
+      if (_disposed || request != _trackRequest) return;
       if (local != null) {
         await player.setFilePath(local.toFilePath(), initialPosition: resume);
       } else {
         if (_localOnly) throw StateError(croonText("此音轨未缓存"));
+        _remoteTrack = true;
         await api.prepareAudioSession();
+        if (_disposed || request != _trackRequest) return;
         final target = api.audioUri(track.id, includeToken: kIsWeb);
-        await player.setUrl(
-          target.toString(),
-          headers: kIsWeb ? null : api.authorization,
-          initialPosition: resume,
-        );
+        await player
+            .setUrl(
+              target.toString(),
+              headers: kIsWeb ? null : api.authorization,
+              initialPosition: resume,
+            )
+            .timeout(const Duration(seconds: 20));
       }
+      if (_disposed || request != _trackRequest) return;
       final music = work.contentType == 'music';
       final rate = music ? 1.0 : bookSpeed;
       if (player.speed != rate) await player.setSpeed(rate);
+      if (_disposed || request != _trackRequest) return;
       if (music && !_localOnly) {
         unawaited(_loadLyrics(work, track.id, lyricsRequest));
       }
       _trackReady = true;
       cache.updatePlayback(work, tracks, index);
-      unawaited(
-        player.play().catchError((Object e) {
-          error = croonText("播放失败：{0}", [e]);
-          notifyListeners();
-        }),
-      );
+      if (_wantsPlayback) {
+        unawaited(
+          player.play().catchError((Object e) {
+            if (request == _trackRequest) _interrupted(error: e);
+          }),
+        );
+      }
     } catch (e) {
+      if (_disposed || request != _trackRequest) return;
+      if (_remoteTrack && _wantsPlayback) {
+        _interrupted(error: e, offset: resume);
+        return;
+      }
       error = croonText("无法播放：{0}", [e]);
       notifyListeners();
       rethrow;
+    } finally {
+      if (_openingTrack == request) _openingTrack = null;
     }
+  }
+
+  void _watchBuffering(PlayerState state) {
+    if (!_remoteTrack ||
+        !_wantsPlayback ||
+        !state.playing ||
+        state.processingState != ProcessingState.buffering) {
+      _bufferTimeout?.cancel();
+      _bufferTimeout = null;
+      if (state.processingState == ProcessingState.ready && state.playing) {
+        _recoveryAttempted = false;
+        if (_resume?.failure == null) _resume = null;
+      }
+      return;
+    }
+    _bufferTimeout ??= Timer(const Duration(seconds: 8), () {
+      _bufferTimeout = null;
+      if (player.processingState == ProcessingState.buffering) {
+        _interrupted();
+      }
+    });
+  }
+
+  void _interrupted({Object? error, Duration? offset}) {
+    final track = currentTrack;
+    if (_disposed || track == null || !_wantsPlayback) return;
+    if (!_remoteTrack) {
+      if (error != null) {
+        this.error = croonText("播放失败：{0}", [error]);
+        notifyListeners();
+      }
+      return;
+    }
+    if (_resume?.failure != null) return;
+    _resume = (
+      trackId: track.id,
+      offset:
+          offset ??
+          (player.position == Duration.zero
+              ? _lastTrackPosition
+              : player.position),
+      failure: error,
+      retry: !_recoveryAttempted || offline,
+    );
+    notifyListeners();
+    unawaited(_connection.checkNow());
+  }
+
+  Future<void> _resumeInterruptedTrack() async {
+    final resume = _resume;
+    if (_disposed ||
+        offline ||
+        !_wantsPlayback ||
+        resume == null ||
+        currentTrack?.id != resume.trackId) {
+      return;
+    }
+    if (resume.failure == null &&
+        player.processingState != ProcessingState.buffering) {
+      _resume = null;
+      notifyListeners();
+      return;
+    }
+    _resume = null;
+    if (!resume.retry) {
+      _wantsPlayback = false;
+      _manualRetryOffset = resume.offset;
+      playbackIssue = resume.failure == null
+          ? croonText("播放连接中断，请重试。")
+          : croonText("无法播放：{0}", [resume.failure]);
+      notifyListeners();
+      try {
+        await player.pause();
+      } catch (_) {
+        // The native player may already have released the failed source.
+      }
+      return;
+    }
+    try {
+      await _startTrack(
+        trackIndex,
+        resume: resume.offset,
+        saveOld: false,
+        recovering: true,
+      );
+    } catch (e) {
+      _manualRetryOffset = resume.offset;
+      playbackIssue = croonText("无法播放：{0}", [e]);
+      notifyListeners();
+    }
+  }
+
+  Future<void> pausePlayback() async {
+    _wantsPlayback = false;
+    _bufferTimeout?.cancel();
+    _bufferTimeout = null;
+    await player.pause();
+    await saveProgress();
+    notifyListeners();
+  }
+
+  Future<void> stopPlayback() async {
+    final saved = saveProgress();
+    _wantsPlayback = false;
+    ++_trackRequest;
+    _openingTrack = null;
+    _resume = null;
+    _remoteTrack = false;
+    _bufferTimeout?.cancel();
+    _bufferTimeout = null;
+    _trackReady = false;
+    _manualRetryOffset = null;
+    playbackIssue = null;
+    await player.stop();
+    await saved;
+    notifyListeners();
   }
 
   Future<void> setBookSpeed(double value) async {
@@ -655,12 +851,24 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> togglePlayback() async {
-    if (playbackEnded) {
-      await startTrack(trackIndex, saveOld: false);
-    } else if (player.playing) {
-      await player.pause();
-      await saveProgress();
+    final retryOffset = _manualRetryOffset;
+    if (waitingForPlayback || player.playing) {
+      await pausePlayback();
+    } else if (_resume != null) {
+      _wantsPlayback = true;
+      notifyListeners();
+      await reconnect();
+    } else if (retryOffset != null ||
+        playbackEnded ||
+        (!_trackReady && currentTrack != null)) {
+      await startTrack(
+        trackIndex,
+        resume:
+            retryOffset ?? (playbackEnded ? Duration.zero : player.position),
+        saveOld: false,
+      );
     } else {
+      _wantsPlayback = true;
       await player.play();
     }
   }
@@ -698,6 +906,8 @@ class ClientState extends ChangeNotifier {
         await startTrack(trackIndex + 1, saveOld: false);
       } else {
         _trackReady = false;
+        _wantsPlayback = false;
+        _resume = null;
         await player.stop();
         playbackEnded = true;
         notifyListeners();
@@ -715,7 +925,8 @@ class ClientState extends ChangeNotifier {
   Future<void> saveProgress({bool finished = false}) {
     final work = currentWork, track = currentTrack;
     if (work == null || track == null || !_trackReady) return _saveQueue;
-    final offset = player.position.inMilliseconds;
+    final offset = (_resume?.offset ?? _manualRetryOffset ?? player.position)
+        .inMilliseconds;
     cache.rememberPosition(
       work.id,
       Position(
@@ -734,19 +945,13 @@ class ClientState extends ChangeNotifier {
           final previous =
               _musicPositions[work.id] ??
               Position.fromJson(await api.get(endpoint));
-          final result = await api.request(
-            'PUT',
-            endpoint,
-            body: {
-              'track_id': track.id,
-              'offset_ms': offset,
-              'revision': previous.revision,
-              'finished': false,
-            },
-            timeout: const Duration(seconds: 8),
-          );
-          _musicPositions[work.id] = Position.fromJson(
-            Map<String, dynamic>.from(result as Map),
+          _musicPositions[work.id] = await api.savePosition(
+            work.id,
+            Position(
+              trackId: track.id,
+              offsetMs: offset,
+              revision: previous.revision,
+            ),
           );
         } on ApiException catch (e) {
           if (e.status == 409) _musicPositions.remove(work.id);
@@ -778,18 +983,15 @@ class ClientState extends ChangeNotifier {
     _saveQueue = _saveQueue.then((_) async {
       if (syncingConflict || currentWork?.id != work.id) return;
       try {
-        final data = await api.request(
-          'PUT',
-          '/works/${work.id}/position',
-          timeout: const Duration(seconds: 8),
-          body: {
-            'track_id': track.id,
-            'offset_ms': offset,
-            'revision': position.revision,
-            'finished': finished,
-          },
+        position = await api.savePosition(
+          work.id,
+          Position(
+            trackId: track.id,
+            offsetMs: offset,
+            revision: position.revision,
+            finished: finished,
+          ),
         );
-        position = Position.fromJson(Map<String, dynamic>.from(data as Map));
       } on ApiException catch (e) {
         if (e.status == 409) {
           syncingConflict = true;
@@ -821,8 +1023,7 @@ class ClientState extends ChangeNotifier {
     sleepUntil = duration == null ? null : DateTime.now().add(duration);
     if (duration != null) {
       _sleepTimer = Timer(duration, () async {
-        await player.pause();
-        await saveProgress();
+        await pausePlayback();
         sleepUntil = null;
         notifyListeners();
       });
@@ -847,6 +1048,8 @@ class ClientState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     mediaHandler?.detach(this);
+    _connection.dispose();
+    _bufferTimeout?.cancel();
     _timer?.cancel();
     _sleepTimer?.cancel();
     for (final s in _subscriptions) {

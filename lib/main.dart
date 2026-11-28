@@ -174,7 +174,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: s,
-    builder: (context, _) => s.offline
+    builder: (context, _) => s.showOfflineLibrary
         ? CachePage(
             state: s,
             open: openCached,
@@ -189,6 +189,21 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   constraints: const BoxConstraints(maxWidth: 620),
                   child: Column(
                     children: [
+                      if (s.offline)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(context.croonText("正在重新连接…")),
+                              ),
+                              TextButton(
+                                onPressed: s.reconnect,
+                                child: Text(context.croonText("重试")),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (s.error != null)
                         MaterialBanner(
                           content: Text(s.error!),
@@ -999,7 +1014,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 ),
               ),
               IconButton(
-                tooltip: s.player.playing
+                tooltip: s.player.playing || s.waitingForPlayback
                     ? context.croonText("暂停")
                     : context.croonText("播放"),
                 onPressed: () async {
@@ -1011,7 +1026,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   }
                 },
                 icon: Icon(
-                  s.player.playing ? Icons.pause : Icons.play_arrow,
+                  s.player.playing || s.waitingForPlayback
+                      ? Icons.pause
+                      : Icons.play_arrow,
                   color: context.colors.primary,
                 ),
               ),

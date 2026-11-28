@@ -67,6 +67,7 @@ class _HistoryPage extends StatelessWidget {
               itemBuilder: (context, item) {
                 final song = item.song;
                 final title = song?.title ?? item.work.title;
+                final device = item.position.device.label;
                 final subtitle = type == 'music'
                     ? (song?.artist ?? item.work.author).trim()
                     : context.croonText("{0} 集", [item.work.trackCount]);
@@ -82,10 +83,24 @@ class _HistoryPage extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text(
-                    subtitle.isNotEmpty ? subtitle : context.croonText("未知歌手"),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  isThreeLine: device.isNotEmpty,
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        subtitle.isNotEmpty
+                            ? subtitle
+                            : context.croonText("未知歌手"),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (device.isNotEmpty)
+                        Text(
+                          device,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
                   ),
                   onTap: () async {
                     await _openRecent(context, state, item);

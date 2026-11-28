@@ -162,7 +162,8 @@ class _PlayerPageState extends State<PlayerPage> {
       final position = s.player.position.inMilliseconds;
       final headline = music ? track?.title ?? work.title : work.title;
       final details = music ? s.musicCaption : track?.title ?? '';
-      final playing = s.player.playing && !s.playbackEnded;
+      final playing =
+          (s.player.playing || s.waitingForPlayback) && !s.playbackEnded;
 
       void jump(int seconds) {
         if (total <= 0) return;
@@ -319,6 +320,18 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                         ],
                       ),
+                      if (s.waitingForPlayback)
+                        Text(
+                          context.croonText("正在重新连接…"),
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                          ),
+                        ),
+                      if (s.playbackIssue case final issue?)
+                        Text(
+                          issue,
+                          style: TextStyle(color: context.colors.error),
+                        ),
                       Slider(
                         value: total > 0
                             ? (position / total).clamp(0.0, 1.0)

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'localization.dart';
+import 'playback_device.dart';
 
 class ApiException implements Exception {
   ApiException(this.status, this.message, [this.body]);
@@ -197,6 +198,21 @@ class CroonApi {
     );
   }
 
+  Future<Position> savePosition(
+    int workId,
+    Position position, {
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final device = await PlaybackDevice.current;
+    final result = await request(
+      'PUT',
+      '/works/$workId/position',
+      body: {...position.toJson(), ...device.toJson()},
+      timeout: timeout,
+    );
+    return Position.fromJson(Map<String, dynamic>.from(result as Map));
+  }
+
   Future<Map<String, dynamic>> get(
     String path, {
     Map<String, String>? query,
@@ -340,16 +356,22 @@ class Position {
     this.offsetMs = 0,
     this.revision = 0,
     this.finished = false,
+    this.device = const PlaybackDevice(''),
   });
   factory Position.fromJson(Map<String, dynamic> json) => Position(
     trackId: (json['track_id'] as num?)?.toInt(),
     offsetMs: (json['offset_ms'] as num?)?.toInt() ?? 0,
     revision: (json['revision'] as num?)?.toInt() ?? 0,
     finished: json['finished'] == true,
+    device: PlaybackDevice(
+      json['platform'] as String? ?? '',
+      json['device_name'] as String? ?? '',
+    ),
   );
   final int? trackId;
   final int offsetMs, revision;
   final bool finished;
+  final PlaybackDevice device;
   Map<String, Object?> toJson() => {
     'track_id': trackId,
     'offset_ms': offsetMs,
