@@ -1,0 +1,43 @@
+{
+  "flutter_secure_storage_ohos": {
+    "url": "https://gitcode.com/CPF-Flutter/fluttertpc_flutter_secure_storage.git",
+    "ref": "79fefc87cdd24da6a2e109857c6910782d192b9b",
+    "path": "flutter_secure_storage_ohos",
+    "add": true
+  },
+  "just_audio": {
+    "url": "https://gitcode.com/CPF-Flutter/fluttertpc_just_audio.git",
+    "ref": "1f00242c584001cee64beaac4b5395c66f799fb4",
+    "path": "just_audio",
+    "add": false
+  },
+  "audio_service": {
+    "url": "https://gitcode.com/CPF-Flutter/fluttertpc_audio_service.git",
+    "ref": "c37addafcebc615c3cf6feb9e3e40440bd15b0c9",
+    "path": "audio_service",
+    "add": false
+  },
+  "audio_session": {
+    "url": "https://gitcode.com/CPF-Flutter/flutter_audio_session.git",
+    "ref": "62af3718564bca39e8eba77c9cf8a75aeebfd43e",
+    "add": false
+  },
+  "connectivity_plus": {
+    "url": "https://gitcode.com/CPF-Flutter/flutter_plus_plugins.git",
+    "ref": "4ca461ac6e42c2b6e856897a8612041bef2a5a8e",
+    "path": "packages/connectivity_plus/connectivity_plus",
+    "add": false
+  },
+  "path_provider": {
+    "url": "https://gitcode.com/openharmony-tpc/flutter_packages.git",
+    "ref": "d4e49daa0acbd0bc419d58b1da27d64d44fab54b",
+    "path": "packages/path_provider/path_provider",
+    "add": false
+  },
+  "shared_preferences": {
+    "url": "https://gitcode.com/CPF-Flutter/flutter_packages.git",
+    "ref": "143d83e7669a359a1ab1ee6558c4a2e4f7f4c53f",
+    "path": "packages/shared_preferences/shared_preferences",
+    "add": false
+  }
+}

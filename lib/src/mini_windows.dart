@@ -14,6 +14,10 @@ class _DesktopWindowHost extends StatelessWidget {
   Widget build(BuildContext context) {
     final window = DesktopWindow.instance;
     if (!window.supported) return child;
+    final surface = Theme.of(context).colorScheme.surface;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => window.updateSurface(surface),
+    );
     return ListenableBuilder(
       listenable: Listenable.merge([window, _activeClient]),
       builder: (context, _) {
@@ -47,7 +51,7 @@ class _DesktopWindowHost extends StatelessWidget {
             if (compact)
               Positioned.fill(
                 child: Material(
-                  color: Theme.of(context).colorScheme.surface,
+                  color: surface,
                   child: window.isMicro
                       ? MicroPlayerWindow(state: _activeClient.value)
                       : SmallPlayerWindow(state: _activeClient.value),

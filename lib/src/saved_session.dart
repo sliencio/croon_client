@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'harmonyos.dart';
 
 class SavedSession {
   SavedSession({
@@ -150,6 +152,30 @@ class SessionVault {
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
 
+  // The OpenHarmony implementation uses the same secure-storage method channel.
+  // Upstream FlutterSecureStorage rejects the extra platform before calling it.
+  static const _harmonyStorage = MethodChannel(
+    'plugins.it_nomads.com/flutter_secure_storage',
+  );
+
+  Future<T?> _harmonyCredential<T>(
+    String operation,
+    String key, [
+    String? value,
+  ]) => _harmonyStorage.invokeMethod<T>(operation, {
+    'key': key,
+    'value': ?value,
+    'options': <String, String>{},
+  });
+
+  Future<void> _deleteCredential(String key) async {
+    if (isHarmonyOS) {
+      await _harmonyCredential<void>('delete', key);
+    } else {
+      await _storage.delete(key: key);
+    }
+  }
+
   Future<SharedPreferences?> _prefs() async {
     try {
       return await SharedPreferences.getInstance();
@@ -162,8 +188,12 @@ class SessionVault {
   /// can accept a write they cannot later read, so a silent failure counts.
   Future<bool> _secureWrite(String key, String value) async {
     try {
-      await _storage.write(key: key, value: value);
-      return await _storage.read(key: key) == value;
+      if (isHarmonyOS) {
+        await _harmonyCredential<void>('write', key, value);
+      } else {
+        await _storage.write(key: key, value: value);
+      }
+      return await _secureRead(key) == value;
     } catch (_) {
       return false;
     }
@@ -171,7 +201,9 @@ class SessionVault {
 
   Future<String?> _secureRead(String key) async {
     try {
-      return await _storage.read(key: key);
+      return isHarmonyOS
+          ? await _harmonyCredential<String>('read', key)
+          : await _storage.read(key: key);
     } catch (_) {
       return null;
     }
@@ -187,14 +219,15 @@ class SessionVault {
     final prefs = await _prefs();
     if (await _secureWrite(_passwordKey(id), password)) {
       await prefs?.remove(_passwordKey(id));
-    } else if (!(await prefs?.setString(_passwordKey(id), password) ?? false)) {
+    } else if (isHarmonyOS ||
+        !(await prefs?.setString(_passwordKey(id), password) ?? false)) {
       throw StateError('Could not save the password');
     }
   }
 
   Future<void> deletePassword(String id) async {
     try {
-      await _storage.delete(key: _passwordKey(id));
+      await _deleteCredential(_passwordKey(id));
     } catch (_) {}
     await (await _prefs())?.remove(_passwordKey(id));
   }
@@ -235,7 +268,7 @@ class SessionVault {
     active = profile.id;
     await save();
     try {
-      await _storage.delete(key: _legacyKey);
+      await _deleteCredential(_legacyKey);
     } catch (_) {}
   }
 
@@ -254,7 +287,8 @@ class SessionVault {
     );
     if (await _secureWrite(_key, full)) {
       await prefs?.remove(_localKey);
-    } else if (!(await prefs?.setString(_localKey, full) ?? false)) {
+    } else if (isHarmonyOS ||
+        !(await prefs?.setString(_localKey, full) ?? false)) {
       throw StateError('Could not save accounts');
     }
   }

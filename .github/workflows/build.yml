@@ -13,7 +13,7 @@ on:
         type: string
         required: false
       platform:
-        description: 选择构建平台（全部不包含尚未适配的鸿蒙）
+        description: 选择构建平台（全部包含 Android、iOS、macOS、Windows、Linux、Web 和鸿蒙）
         type: choice
         required: true
         default: all
@@ -24,6 +24,7 @@ on:
           - ios
           - macos
           - windows
+          - linux
           - web
           - harmonyos
 
@@ -141,19 +142,76 @@ jobs:
           path: build/web/
           if-no-files-found: error
 
-  harmonyos:
-    if: inputs.platform == 'harmonyos'
-    runs-on: ubuntu-latest
+  linux:
+    if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'linux'
+    runs-on: ubuntu-24.04
     steps:
-      - name: 检查鸿蒙适配状态
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - name: Install Linux dependencies
         run: |
-          echo "鸿蒙平台工程、Flutter 适配版及音频插件尚未接入，当前无法生成 HAP。" >&2
-          exit 1
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libmpv2 xvfb dbus-x11
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build linux --release
+      - name: Verify Linux bundle starts
+        run: |
+          set +e
+          timeout 10s dbus-run-session -- xvfb-run -a build/linux/x64/release/bundle/croon_client > linux-smoke.log 2>&1
+          status=$?
+          set -e
+          cat linux-smoke.log
+          test "$status" -eq 124
+          if grep -E 'Unhandled Exception|Failed to load libmpv' linux-smoke.log; then
+            exit 1
+          fi
+      - run: scripts/package_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-amd64
+          path: build/linux-packages/*
+          if-no-files-found: error
+
+  harmonyos:
+    if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'harmonyos'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      # Pin the SDK installer and the Flutter OHOS port used for the HAP.
+      - uses: ErBWs/setup-ohos@5c8e74d05fc9888a387b6154ba06d0cd9ede3da1
+        with:
+          version: '26.0.0.821'
+          cache: true
+      - name: Install Flutter for HarmonyOS
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/flutter-ohos"
+          revision=1c467fe317ebd5b3af33aa97c3d64ad26a83bcbf
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://gitcode.com/CPF-Flutter/flutter_flutter.git
+          git -C "$sdk" fetch --depth 1 origin "$revision"
+          git -C "$sdk" checkout --detach FETCH_HEAD
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - run: scripts/build_harmonyos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmonyos-arm64
+          path: build/harmonyos/croon-harmonyos-unsigned.hap
+          if-no-files-found: error
 
   release:
-    needs: [android, ios, macos, windows, web, harmonyos]
+    needs: [android, ios, macos, windows, linux, web, harmonyos]
     if: >-
-      always() && inputs.platform != 'harmonyos' &&
+      always() &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
@@ -164,6 +222,8 @@ jobs:
         with:
           path: artifacts
       - name: 整理发布文件
+        env:
+          PLATFORM: ${{ inputs.platform }}
         run: |
           mkdir release
           if [ -d artifacts/android-apk-debug-signed ]; then
@@ -181,7 +241,22 @@ jobs:
           if [ -d artifacts/web ]; then
             (cd artifacts/web && zip -qr ../../release/web.zip .)
           fi
+          if [ -d artifacts/linux-amd64 ]; then
+            cp artifacts/linux-amd64/* release/
+          fi
+          if [ -d artifacts/harmonyos-arm64 ]; then
+            cp artifacts/harmonyos-arm64/croon-harmonyos-unsigned.hap release/
+          fi
           test -n "$(ls -A release)"
+          if [ "$PLATFORM" = all ] || [ "$PLATFORM" = without-android ]; then
+            for asset in ios-unsigned.ipa macos.zip windows-x64.zip web.zip croon-linux-amd64.tar.gz croon-harmonyos-unsigned.hap; do
+              test -s "release/$asset"
+            done
+            test -s release/croon-client_*_amd64.deb
+            if [ "$PLATFORM" = all ]; then
+              test -s release/android-debug-signed.apk
+            fi
+          fi
       - name: 发布版本
         env:
           GH_TOKEN: ${{ github.token }}
@@ -217,6 +292,9 @@ jobs:
             fi
             if [ -f release/macos.zip ]; then
               printf '%s\n' 'macOS 应用未签名公证，首次打开请右键选择“打开”，或在终端执行 xattr -cr 去除隔离属性。' >> "$notes"
+            fi
+            if [ -f release/croon-harmonyos-unsigned.hap ]; then
+              printf '%s\n' 'HarmonyOS ARM64 HAP 未签名，使用 DevEco Studio 的设备签名后安装。' >> "$notes"
             fi
             gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes-file "$notes"
           fi

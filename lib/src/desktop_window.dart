@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// The three shapes of the desktop window: the full app, a small player
@@ -14,9 +14,7 @@ class DesktopWindow extends ChangeNotifier {
 
   static const normalMinimum = Size(760, 520);
   static const miniSize = Size(560, 150);
-  static const miniMinimum = Size(420, 150);
   static const microSize = Size(300, 88);
-  static const microMinimum = Size(240, 88);
 
   bool get supported =>
       !kIsWeb &&
@@ -35,6 +33,21 @@ class DesktopWindow extends ChangeNotifier {
   Size normalSize = const Size(1100, 720);
   Rect? _normalBounds;
   bool _busy = false;
+  Color? _surface;
+  static const _macWindow = MethodChannel('croon/desktop_window');
+
+  void updateSurface(Color surface) {
+    if (surface == _surface) return;
+    _surface = surface;
+    if (_mode != DesktopWindowMode.normal) unawaited(_setCompactSurface());
+  }
+
+  Future<void> _setCompactSurface() async {
+    final surface = _surface;
+    if (surface != null && defaultTargetPlatform == TargetPlatform.macOS) {
+      await _macWindow.invokeMethod<void>('compactSurface', surface.toARGB32());
+    }
+  }
 
   Future<void> initialize() async {
     if (!supported) return;
@@ -78,10 +91,17 @@ class DesktopWindow extends ChangeNotifier {
         await windowManager.setResizable(true);
         await windowManager.setMaximumSize(const Size(10000, 10000));
         await windowManager.setMinimumSize(size);
-        await windowManager.setTitleBarStyle(
-          TitleBarStyle.hidden,
-          windowButtonVisibility: false,
-        );
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          // hidden reserves an eight-pixel resize frame, even though these
+          // windows cannot be resized. Frameless gives Flutter the full area.
+          await windowManager.setAsFrameless();
+        } else {
+          await windowManager.setTitleBarStyle(
+            TitleBarStyle.hidden,
+            windowButtonVisibility: false,
+          );
+          await _setCompactSurface();
+        }
         await windowManager.setSize(size);
         await windowManager.setMaximumSize(size);
         await windowManager.setResizable(false);

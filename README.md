@@ -54,3 +54,8 @@ flutter test
 在仓库的 Actions → “构建客户端” → Run workflow 中选择平台；`all` 并行构建 Android、iOS、macOS、Windows 和 Web；`without-android` 则跳过 Android，构建成功后按填写的版本标签创建 GitHub Release，产物也可从对应运行记录的 Artifacts 下载。同一版本允许补充同一提交的其他平台；更换提交后请使用新版本标签。鸿蒙目前缺少平台工程和音频插件适配，不包含在 `all` 中；单独选择 `harmonyos` 会明确提示缺失条件并失败。
 
 Android APK 当前使用 Flutter 默认的调试密钥签名，仅适合测试，不应作为正式发布包。iOS 产物为未签名的 `.app` 压缩包，需要在 macOS 上配置 Apple 开发者证书、描述文件并重新签名后才能安装；不是可直接安装的 IPA。Web 独立域名使用时仍需服务端支持 CORS。
+
+### Linux 与 HarmonyOS NEXT
+
+- Linux x86_64 发布提供 `.deb` 和便携压缩包。Debian/Ubuntu 可用 `sudo apt install ./croon-client_*_amd64.deb` 安装。便携包依赖 GTK 3、libmpv 2 和 libsecret，解压后运行 `./croon_client`。保存的账号使用桌面密钥环时，需要运行 Secret Service（例如 GNOME Keyring）。
+- HarmonyOS NEXT 使用 Flutter OHOS 3.47.9 和 HarmonyOS SDK。CI 的 Flutter 与插件使用固定提交。开发机配置好同一套工具后，用 `scripts/build_harmonyos.sh` 生成 ARM64 HAP。发布的 HAP 为未签名包，需要在 DevEco Studio 配置自己的设备签名后安装。

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:math' show min;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'src/api.dart';
 import 'src/audio_cache.dart';
@@ -25,6 +27,10 @@ part 'src/mini_windows.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+    JustAudioMediaKit.title = 'Croon';
+    JustAudioMediaKit.ensureInitialized(windows: false);
+  }
   await initializeMediaControls();
   await DesktopWindow.instance.initialize();
   runApp(const CroonApp());

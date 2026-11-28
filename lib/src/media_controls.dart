@@ -6,26 +6,32 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as audio;
 
 import 'client_state.dart';
+import 'harmonyos.dart';
 import 'localization.dart';
 
 CroonMediaHandler? mediaHandler;
 
 Future<void> initializeMediaControls() async {
   if (kIsWeb ||
-      (defaultTargetPlatform != TargetPlatform.android &&
+      (!isHarmonyOS &&
+          defaultTargetPlatform != TargetPlatform.android &&
           defaultTargetPlatform != TargetPlatform.iOS)) {
     return;
   }
-  mediaHandler = await AudioService.init(
-    builder: CroonMediaHandler.new,
-    config: AudioServiceConfig(
-      androidNotificationChannelId: 'com.croon.croon_client.playback',
-      androidNotificationChannelName: 'Croon · ${croonText("播放")}',
-      androidStopForegroundOnPause: false,
-    ),
-  );
-  final session = await AudioSession.instance;
-  await session.configure(const AudioSessionConfiguration.music());
+  try {
+    mediaHandler = await AudioService.init(
+      builder: CroonMediaHandler.new,
+      config: AudioServiceConfig(
+        androidNotificationChannelId: 'com.croon.croon_client.playback',
+        androidNotificationChannelName: 'Croon · ${croonText("播放")}',
+        androidStopForegroundOnPause: false,
+      ),
+    );
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+  } catch (_) {
+    if (!isHarmonyOS) rethrow;
+  }
 }
 
 class CroonMediaHandler extends BaseAudioHandler {

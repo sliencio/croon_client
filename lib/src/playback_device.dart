@@ -1,6 +1,8 @@
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 
+import 'harmonyos.dart';
+
 class PlaybackDevice {
   const PlaybackDevice(this.platform, [this.name = '']);
 
@@ -31,7 +33,7 @@ class PlaybackDevice {
             TargetPlatform.macOS => 'Mac',
             TargetPlatform.windows => 'Windows',
             TargetPlatform.linux => 'Linux',
-            TargetPlatform.fuchsia => '',
+            _ => isHarmonyOS ? 'HarmonyOS' : '',
           };
     try {
       return await _readDevice().timeout(
@@ -79,6 +81,12 @@ class PlaybackDevice {
         _ => 'Web',
       });
     }
+    if (isHarmonyOS) {
+      return PlaybackDevice(
+        'HarmonyOS',
+        await harmonyRuntime.invokeMethod<String>('deviceModel') ?? '',
+      );
+    }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         final device = await info.androidInfo;
@@ -115,7 +123,7 @@ class PlaybackDevice {
         return PlaybackDevice('Windows', (await info.windowsInfo).computerName);
       case TargetPlatform.linux:
         return const PlaybackDevice('Linux');
-      case TargetPlatform.fuchsia:
+      default:
         return const PlaybackDevice('');
     }
   }
