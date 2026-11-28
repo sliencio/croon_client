@@ -19,6 +19,7 @@ on:
         default: all
         options:
           - all
+          - without-android
           - android
           - ios
           - windows
@@ -56,7 +57,7 @@ jobs:
           if-no-files-found: error
 
   ios:
-    if: inputs.platform == 'all' || inputs.platform == 'ios'
+    if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'ios'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +82,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'windows'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,7 +102,7 @@ jobs:
           if-no-files-found: error
 
   web:
-    if: inputs.platform == 'all' || inputs.platform == 'web'
+    if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'web'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -183,6 +184,11 @@ jobs:
             if [ -n "$RELEASE_NOTES" ]; then
               printf '%s\n\n' "$RELEASE_NOTES" > "$notes"
             fi
-            printf '%s\n' 'Android APK 使用测试签名。iOS IPA 未签名，需自行签名后安装（可用 Sideloadly、AltStore 等工具注入签名）。' >> "$notes"
+            if [ -f release/android-debug-signed.apk ]; then
+              printf '%s\n' 'Android APK 使用测试签名。' >> "$notes"
+            fi
+            if [ -f release/ios-unsigned.ipa ]; then
+              printf '%s\n' 'iOS IPA 未签名，需自行签名后安装（可用 Sideloadly、AltStore 等工具注入签名）。' >> "$notes"
+            fi
             gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes-file "$notes"
           fi
