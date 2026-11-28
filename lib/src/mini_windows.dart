@@ -72,6 +72,7 @@ List<Widget> _transportButtons(
   BuildContext context,
   ClientState? s, {
   double size = 24,
+  double gap = 8,
 }) {
   final ready = s != null && s.currentTrack != null;
   final playing = s != null && (s.player.playing || s.waitingForPlayback);
@@ -84,12 +85,14 @@ List<Widget> _transportButtons(
           ? () => s.startTrack(s.trackIndex - 1)
           : null,
     ),
+    SizedBox(width: gap),
     IconButton.filled(
       style: _compactButton(),
       iconSize: size + 2,
       icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
       onPressed: ready ? s.togglePlayback : null,
     ),
+    SizedBox(width: gap),
     IconButton(
       style: _compactButton(),
       iconSize: size,
@@ -232,6 +235,7 @@ class SmallPlayerWindow extends StatelessWidget {
                                   context,
                                   s,
                                   size: 26,
+                                  gap: 20,
                                 ),
                               ),
                             ],
@@ -364,7 +368,12 @@ class MicroPlayerWindowState extends State<MicroPlayerWindow> {
                         Expanded(
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
-                            children: _transportButtons(context, s, size: 24),
+                            children: _transportButtons(
+                              context,
+                              s,
+                              size: 24,
+                              gap: 16,
+                            ),
                           ),
                         ),
                         Column(

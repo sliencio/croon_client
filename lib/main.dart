@@ -301,22 +301,64 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         ),
       );
     }
+    // iPad-settings style: a sidebar of full-width rows on the left, the
+    // selected page on the right. Both stretch with the window.
+    final sidebar = (MediaQuery.sizeOf(context).width * .26).clamp(
+      240.0,
+      380.0,
+    );
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
-            selectedIndex: index,
-            onDestinationSelected: onSelect,
-            labelType: NavigationRailLabelType.all,
-            minWidth: 88,
-            groupAlignment: -0.85,
-            backgroundColor: context.colors.surfaceContainerLow,
-            indicatorColor: context.colors.secondaryContainer,
-            destinations: [
-              for (final (icon, label) in items)
-                NavigationRailDestination(icon: Icon(icon), label: Text(label)),
-            ],
+          SizedBox(
+            width: sidebar,
+            child: Material(
+              color: context.colors.surfaceContainerLow,
+              child: SafeArea(
+                right: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+                      child: Row(
+                        children: [
+                          Icon(Icons.graphic_eq, color: context.colors.primary),
+                          const SizedBox(width: 10),
+                          const Text(
+                            'Croon',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    for (final (i, (icon, label)) in items.indexed)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+                        child: ListTile(
+                          selected: i == index,
+                          selectedColor: context.colors.onSecondaryContainer,
+                          selectedTileColor: context.colors.secondaryContainer,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          leading: Icon(icon),
+                          title: Text(
+                            label,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          onTap: () => onSelect(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ),
+          const VerticalDivider(width: 1),
           Expanded(child: content),
         ],
       ),
@@ -489,41 +531,15 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     ];
     return RefreshIndicator(
       onRefresh: s.refresh,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          // Wide windows split home into two columns instead of one long strip.
-          if (box.maxWidth < 900) {
-            return ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                ...main,
-                const SizedBox(height: 22),
-                ...stats,
-                const SizedBox(height: 22),
-                ...recents,
-              ],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 3,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(32, 28, 16, 24),
-                  children: [...main, const SizedBox(height: 22), ...stats],
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 28, 32, 24),
-                  children: recents,
-                ),
-              ),
-            ],
-          );
-        },
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          ...main,
+          const SizedBox(height: 22),
+          ...stats,
+          const SizedBox(height: 22),
+          ...recents,
+        ],
       ),
     );
   }
@@ -663,7 +679,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
+                    constraints: const BoxConstraints(),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1185,7 +1201,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             child: Align(
               alignment: Alignment.centerLeft,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
+                constraints: const BoxConstraints(),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1352,38 +1368,23 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         widget.onSwitchAccount,
       ),
     ];
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = box.maxWidth >= 900;
-        return ListView(
-          padding: EdgeInsets.all(wide ? 32 : 24),
-          children: [
-            Text(
-              context.croonText("设置"),
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
-              style: TextStyle(color: context.colors.onSurfaceVariant),
-            ),
-            const SizedBox(height: 22),
-            const _AppearanceSelector(),
-            const SizedBox(height: 16),
-            if (wide)
-              // Two columns of entries rather than one very wide strip.
-              Wrap(
-                spacing: 12,
-                children: [
-                  for (final item in entries)
-                    SizedBox(width: (box.maxWidth - 64 - 12) / 2, child: item),
-                ],
-              )
-            else
-              ...entries,
-          ],
-        );
-      },
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text(
+          context.croonText("设置"),
+          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
+          style: TextStyle(color: context.colors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 22),
+        const _AppearanceSelector(),
+        const SizedBox(height: 16),
+        ...entries,
+      ],
     );
   }
 
@@ -1857,25 +1858,7 @@ class _WorkPageState extends State<WorkPage> {
                 ),
               ),
             ];
-            // Wide windows: details on the left, the chapter list on the right.
-            if (box.maxWidth >= 900) {
-              return Row(
-                children: [
-                  SizedBox(
-                    width: 420,
-                    child: CustomScrollView(slivers: header),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: CustomScrollView(slivers: list)),
-                ],
-              );
-            }
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 860),
-                child: CustomScrollView(slivers: [...header, ...list]),
-              ),
-            );
+            return CustomScrollView(slivers: [...header, ...list]);
           },
         ),
       );

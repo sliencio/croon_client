@@ -513,7 +513,9 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), 'pwd');
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
-    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.text('Croon'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '媒体库'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(tester.takeException(), isNull);
 

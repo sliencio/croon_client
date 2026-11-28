@@ -13,8 +13,8 @@ class DesktopWindow extends ChangeNotifier {
   static final instance = DesktopWindow._();
 
   static const normalMinimum = Size(760, 520);
-  static const miniSize = Size(560, 176);
-  static const miniMinimum = Size(420, 176);
+  static const miniSize = Size(560, 150);
+  static const miniMinimum = Size(420, 150);
   static const microSize = Size(300, 88);
   static const microMinimum = Size(240, 88);
 
