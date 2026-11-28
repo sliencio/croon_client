@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:croon_client/main.dart';
 import 'package:croon_client/src/api.dart';
@@ -118,6 +119,62 @@ void main() {
     await tester.pump();
     expect(find.textContaining('请输入有效的服务器地址'), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(4));
+  });
+
+  testWidgets('首次打开可以从登录页直接进入离线缓存', (tester) async {
+    await tester.pumpWidget(
+      CroonApp(
+        apiFactory: (_) {
+          fail('Guest offline sign-in must not create a server connection');
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final offline = find.widgetWithText(OutlinedButton, '离线登录');
+    await tester.ensureVisible(offline);
+    await tester.tap(offline);
+    await tester.pump();
+    expect(find.text('离线缓存'), findsOneWidget);
+  });
+
+  testWidgets('自动登录未完成时可以立即切到已保存账号的离线模式', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'croon.session': jsonEncode({
+        'address': 'https://example.com',
+        'token': 'old-token',
+        'remember_token': 'known-device',
+        'member': {'id': 3, 'handle': 'reader'},
+      }),
+    });
+    final response = Completer<http.Response>();
+    await tester.pumpWidget(
+      CroonApp(
+        apiFactory: (uri) => CroonApi(
+          uri,
+          client: MockClient((request) {
+            expect(request.url.path, '/session/restore');
+            return response.future;
+          }),
+        ),
+      ),
+    );
+    await tester.pump();
+    final offline = find.widgetWithText(OutlinedButton, '离线登录');
+    await tester.tap(offline);
+    await tester.pump();
+    expect(find.text('离线缓存'), findsOneWidget);
+
+    response.complete(
+      http.Response(
+        jsonEncode({
+          'token': 'new-token',
+          'member': {'id': 3, 'handle': 'reader'},
+        }),
+        200,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('离线缓存'), findsOneWidget);
   });
 
   testWidgets('登录页匹配系统首选语言并设置文字方向', (tester) async {

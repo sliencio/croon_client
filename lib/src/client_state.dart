@@ -36,6 +36,7 @@ class ClientState extends ChangeNotifier {
       onReachable: () => unawaited(_resumeInterruptedTrack()),
     );
     _outbox = ActivityOutbox(api, () => !this.offline);
+    unawaited(_loadSeekSteps());
     if (!offline) unawaited(_outbox.sync());
     cache.addListener(notifyListeners);
     mediaHandler?.attach(this);
@@ -240,6 +241,31 @@ class ClientState extends ChangeNotifier {
   int? sleepChapters;
   int? _nextAfterSleep;
   ChapterSkips chapterSkips = const ChapterSkips();
+
+  int rewindSeconds = 30, forwardSeconds = 30;
+  static const _seekStepsKey = 'croon.seek_steps';
+
+  Future<void> _loadSeekSteps() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final values = prefs.getStringList(_seekStepsKey);
+      if (values != null && values.length == 2) {
+        rewindSeconds = (int.tryParse(values[0]) ?? 30).clamp(1, 9999);
+        forwardSeconds = (int.tryParse(values[1]) ?? 30).clamp(1, 9999);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setSeekSteps(int rewind, int forward) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setStringList(_seekStepsKey, ['$rewind', '$forward'])) {
+      throw StateError(croonText("无法保存播放设置"));
+    }
+    rewindSeconds = rewind;
+    forwardSeconds = forward;
+    notifyListeners();
+  }
 
   String _skipsKey(int workId) =>
       'croon.chapter_skips.${sha256.convert(utf8.encode(api.cacheIdentity))}.$workId';
@@ -498,15 +524,42 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Map<String, dynamic>> loadListeningStatistics(String type) async {
+  Future<({Map<String, dynamic> summary, List<RecentItem> books})>
+  loadListeningStatistics(String type) async {
     await flushListeningActivity();
-    return api.get(
-      '/history/statistics',
-      query: {
-        'content_type': type,
-        'utc_offset': '${DateTime.now().timeZoneOffset.inMinutes}',
-      },
-    );
+    final (summary, recent) = await (
+      api.get(
+        '/history/statistics',
+        query: {
+          'content_type': type,
+          'utc_offset': '${DateTime.now().timeZoneOffset.inMinutes}',
+          'days': '30',
+        },
+      ),
+      type == 'audiobook'
+          ? _recentBooksForStatistics()
+          : Future.value(<RecentItem>[]),
+    ).wait;
+    return (summary: summary, books: recent);
+  }
+
+  Future<List<RecentItem>> _recentBooksForStatistics() async {
+    try {
+      final page = await loadRecent(
+        'audiobook',
+        limit: 5,
+        activity: true,
+        groupBooks: true,
+      );
+      if (page.items.isEmpty ||
+          page.items.first.canLoadBookHistory ||
+          api.serverId == null) {
+        return page.items;
+      }
+      return (await loadRecent('audiobook', limit: 5)).items;
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<({List<RecentItem> items, int total})> loadRecent(
@@ -514,15 +567,26 @@ class ClientState extends ChangeNotifier {
     int offset = 0,
     int limit = 30,
     bool activity = false,
+    bool groupBooks = false,
+    int? workId,
   }) async {
     if (activity) await flushListeningActivity();
     final data = await api.get(
       activity && api.serverId != null ? '/history/activity' : '/recent',
-      query: {'content_type': type, 'limit': '$limit', 'offset': '$offset'},
+      query: {
+        'content_type': type,
+        'limit': '$limit',
+        'offset': '$offset',
+        if (groupBooks) 'group_by': 'work',
+        if (workId != null) 'work_id': '$workId',
+      },
     );
     final items = (data['items'] as List? ?? [])
         .map(
-          (row) => RecentItem.fromJson(Map<String, dynamic>.from(row as Map)),
+          (row) => RecentItem.fromJson(
+            Map<String, dynamic>.from(row as Map),
+            canLoadBookHistory: data['grouped'] == true,
+          ),
         )
         .toList();
     return (

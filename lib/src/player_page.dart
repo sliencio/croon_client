@@ -8,7 +8,7 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-enum _PlayerAction { skips, history }
+enum _PlayerAction { settings }
 
 class _PlayerPageState extends State<PlayerPage> {
   bool _showLyrics = false;
@@ -117,24 +117,36 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  Future<void> _more(_PlayerAction action) async {
-    switch (action) {
-      case _PlayerAction.skips:
-        final work = s.currentWork;
-        if (work == null || work.contentType != 'audiobook') return;
-        final skips = await showDialog<ChapterSkips>(
-          context: context,
-          builder: (_) => _ChapterSkipDialog(initial: s.chapterSkips),
-        );
-        if (mounted && skips != null) {
-          await _run(() => s.setChapterSkips(work.id, skips));
-        }
-      case _PlayerAction.history:
-        await Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => _HistoryPage(state: s)),
-        );
+  Future<void> _playbackSettings() async {
+    final work = s.currentWork;
+    if (work == null || work.contentType != 'audiobook') return;
+    final settings = await showDialog<_BookPlaybackSettings>(
+      context: context,
+      builder: (_) => _PlaybackSettingsDialog(
+        initial: s.chapterSkips,
+        rewind: s.rewindSeconds,
+        forward: s.forwardSeconds,
+      ),
+    );
+    if (mounted && settings != null) {
+      await _run(() async {
+        await s.setChapterSkips(work.id, settings.skips);
+        await s.setSeekSteps(settings.rewind, settings.forward);
+      });
     }
+  }
+
+  void _history() {
+    if (s.offline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.croonText("离线时无法获取收听历史。"))),
+      );
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => _HistoryPage(state: s)),
+    );
   }
 
   Widget _speed() => PopupMenuButton<double>(
@@ -204,11 +216,13 @@ class _PlayerPageState extends State<PlayerPage> {
           context.croonText(music ? "播放队列" : "章节目录"),
           () => _queue(music),
         ),
+        if (!music)
+          _playerTool(Icons.history, context.croonText("收听历史"), _history),
       ],
     );
   }
 
-  Widget _timeline(Track? track, Duration duration) {
+  Widget _timeline(Track? track, Duration duration, bool music) {
     final total = duration.inMilliseconds;
     final id = track?.id;
     final current = _position.value;
@@ -220,25 +234,34 @@ class _PlayerPageState extends State<PlayerPage> {
         : 0.0;
     return Column(
       children: [
-        Slider(
-          key: ValueKey(id),
-          value: value,
-          onChanged: id == null || total <= 0
-              ? null
-              : (value) =>
-                    setState(() => _scrub = (trackId: id, fraction: value)),
-          onChangeEnd: (value) {
-            setState(() => _scrub = null);
-            if (id != s.currentTrack?.id || total <= 0) return;
-            unawaited(
-              _run(() async {
-                await s.player.seek(
-                  Duration(milliseconds: (total * value).round()),
-                );
-                await s.saveProgress();
-              }),
-            );
-          },
+        Row(
+          children: [
+            if (!music) _seekButton(s.rewindSeconds, false, total),
+            Expanded(
+              child: Slider(
+                key: ValueKey(id),
+                value: value,
+                onChanged: id == null || total <= 0
+                    ? null
+                    : (value) => setState(
+                        () => _scrub = (trackId: id, fraction: value),
+                      ),
+                onChangeEnd: (value) {
+                  setState(() => _scrub = null);
+                  if (id != s.currentTrack?.id || total <= 0) return;
+                  unawaited(
+                    _run(() async {
+                      await s.player.seek(
+                        Duration(milliseconds: (total * value).round()),
+                      );
+                      await s.saveProgress();
+                    }),
+                  );
+                },
+              ),
+            ),
+            if (!music) _seekButton(s.forwardSeconds, true, total),
+          ],
         ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -257,34 +280,48 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _transport(bool music, Track? track, Duration duration) {
-    const jumpSeconds = 30;
-    final total = duration.inMilliseconds;
+  Widget _seekButton(int seconds, bool forward, int total) {
+    final icon = switch ((forward, seconds)) {
+      (false, 5) => Icons.replay_5,
+      (false, 10) => Icons.replay_10,
+      (false, 30) => Icons.replay_30,
+      (true, 5) => Icons.forward_5,
+      (true, 10) => Icons.forward_10,
+      (true, 30) => Icons.forward_30,
+      _ => Icons.replay,
+    };
+    return IconButton(
+      tooltip: context.croonText(forward ? "前进 {0} 秒" : "后退 {0} 秒", [seconds]),
+      onPressed: total <= 0
+          ? null
+          : () => _run(() async {
+              final delta = (forward ? seconds : -seconds) * 1000;
+              final offset = (s.player.position.inMilliseconds + delta).clamp(
+                0,
+                total,
+              );
+              await s.player.seek(Duration(milliseconds: offset));
+              await s.saveProgress();
+            }),
+      icon: seconds == 5 || seconds == 10 || seconds == 30
+          ? Icon(icon)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Transform.flip(flipX: forward, child: Icon(icon, size: 18)),
+                Text('$seconds', style: const TextStyle(fontSize: 10)),
+              ],
+            ),
+    );
+  }
+
+  Widget _transport(bool music, Track? track) {
     final playing =
         (s.player.playing || s.waitingForPlayback) && !s.playbackEnded;
-
-    void jump(int seconds) {
-      final offset = (s.player.position.inMilliseconds + seconds * 1000).clamp(
-        0,
-        total,
-      );
-      unawaited(
-        _run(() async {
-          await s.player.seek(Duration(milliseconds: offset));
-          await s.saveProgress();
-        }),
-      );
-    }
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        if (!music)
-          IconButton(
-            tooltip: context.croonText("后退 30 秒"),
-            onPressed: total > 0 ? () => jump(-jumpSeconds) : null,
-            icon: const Icon(Icons.replay_30),
-          ),
         IconButton(
           tooltip: context.croonText(music ? "上一首" : "上一章"),
           onPressed: s.trackIndex > 0
@@ -312,12 +349,6 @@ class _PlayerPageState extends State<PlayerPage> {
           icon: const Icon(Icons.skip_next_rounded),
           iconSize: 29,
         ),
-        if (!music)
-          IconButton(
-            tooltip: context.croonText("前进 30 秒"),
-            onPressed: total > 0 ? () => jump(jumpSeconds) : null,
-            icon: const Icon(Icons.forward_30),
-          ),
       ],
     );
   }
@@ -364,11 +395,9 @@ class _PlayerPageState extends State<PlayerPage> {
             style: TextStyle(color: context.colors.error),
           ),
         const SizedBox(height: 8),
-        _timeline(track, duration),
-        const SizedBox(height: 12),
-        _transport(music, track, duration),
-        const SizedBox(height: 12),
         _tools(music),
+        const SizedBox(height: 8),
+        _timeline(track, duration, music),
       ],
     );
   }
@@ -393,6 +422,7 @@ class _PlayerPageState extends State<PlayerPage> {
             api: s.api,
             work: work,
             size: width,
+            offline: s.offline,
             trackCoverId: music ? s.musicCoverId : null,
           ),
   );
@@ -419,21 +449,28 @@ class _PlayerPageState extends State<PlayerPage> {
               PopupMenuButton<_PlayerAction>(
                 tooltip: context.croonText("更多"),
                 icon: const Icon(Icons.more_vert),
-                onSelected: _more,
+                onSelected: (_) => _playbackSettings(),
                 itemBuilder: (_) => [
                   PopupMenuItem(
-                    value: _PlayerAction.skips,
-                    child: Text(context.croonText("跳过片头片尾")),
-                  ),
-                  PopupMenuItem(
-                    value: _PlayerAction.history,
-                    child: Text(context.croonText("收听历史")),
+                    value: _PlayerAction.settings,
+                    child: Text(context.croonText("播放设置")),
                   ),
                 ],
               ),
           ],
         ),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: _transport(music, track),
+            ),
+          ),
+        ),
         body: SafeArea(
+          bottom: false,
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: music ? 840 : 520),
@@ -492,17 +529,27 @@ class _PlayerPageState extends State<PlayerPage> {
   );
 }
 
-class _ChapterSkipDialog extends StatefulWidget {
-  const _ChapterSkipDialog({required this.initial});
+typedef _BookPlaybackSettings = ({ChapterSkips skips, int rewind, int forward});
+
+class _PlaybackSettingsDialog extends StatefulWidget {
+  const _PlaybackSettingsDialog({
+    required this.initial,
+    required this.rewind,
+    required this.forward,
+  });
   final ChapterSkips initial;
+  final int rewind, forward;
 
   @override
-  State<_ChapterSkipDialog> createState() => _ChapterSkipDialogState();
+  State<_PlaybackSettingsDialog> createState() =>
+      _PlaybackSettingsDialogState();
 }
 
-class _ChapterSkipDialogState extends State<_ChapterSkipDialog> {
+class _PlaybackSettingsDialogState extends State<_PlaybackSettingsDialog> {
   late int intro = widget.initial.intro;
   late int outro = widget.initial.outro;
+  late int rewind = widget.rewind;
+  late int forward = widget.forward;
 
   @override
   Widget build(BuildContext context) {
@@ -520,13 +567,25 @@ class _ChapterSkipDialogState extends State<_ChapterSkipDialog> {
 
     return AlertDialog(
       scrollable: true,
-      title: Text(context.croonText("跳过片头片尾")),
+      title: Text(context.croonText("播放设置")),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           field("跳过片头（秒）", intro, (value) => intro = int.tryParse(value) ?? 0),
           const SizedBox(height: 12),
           field("跳过片尾（秒）", outro, (value) => outro = int.tryParse(value) ?? 0),
+          const SizedBox(height: 12),
+          field(
+            "默认后退（秒）",
+            rewind,
+            (value) => setState(() => rewind = int.tryParse(value) ?? 0),
+          ),
+          const SizedBox(height: 12),
+          field(
+            "默认前进（秒）",
+            forward,
+            (value) => setState(() => forward = int.tryParse(value) ?? 0),
+          ),
         ],
       ),
       actions: [
@@ -535,8 +594,13 @@ class _ChapterSkipDialogState extends State<_ChapterSkipDialog> {
           child: Text(context.croonText("取消")),
         ),
         FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, ChapterSkips(intro: intro, outro: outro)),
+          onPressed: rewind < 1 || forward < 1
+              ? null
+              : () => Navigator.pop(context, (
+                  skips: ChapterSkips(intro: intro, outro: outro),
+                  rewind: rewind,
+                  forward: forward,
+                )),
           child: Text(context.croonText("保存")),
         ),
       ],

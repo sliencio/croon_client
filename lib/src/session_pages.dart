@@ -19,6 +19,8 @@ class _LoginPageState extends State<LoginPage> {
   String _wanScheme = 'https', _lanScheme = 'http';
   bool _busy = false, _restoring = true, _switching = false;
   String? _error;
+  bool _vaultLoaded = false;
+  int _activation = 0;
   SavedSession? _editing;
   ClientState? _session;
 
@@ -50,6 +52,7 @@ class _LoginPageState extends State<LoginPage> {
       // Sign-in is still available when device storage cannot be read.
     }
     if (!mounted) return;
+    _vaultLoaded = true;
     final profile = _vault.selected;
     if (profile != null) {
       _fill(profile);
@@ -111,6 +114,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _activate(SavedSession profile, {bool offline = false}) async {
+    final activation = ++_activation;
     setState(() {
       _busy = true;
       _error = null;
@@ -121,10 +125,10 @@ class _LoginPageState extends State<LoginPage> {
     try {
       if (!offline) api = await profile.connect(widget.apiFactory);
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || activation != _activation) return;
       if (error.status == 401 || error.status == 403) {
         await _leaveSession();
-        if (mounted) {
+        if (mounted && activation == _activation) {
           setState(() {
             _restoring = false;
             _busy = false;
@@ -138,24 +142,67 @@ class _LoginPageState extends State<LoginPage> {
       unavailable = true;
     }
     api ??= profile.api(profile.addresses.first, widget.apiFactory);
-    if (!mounted) {
+    if (!mounted || activation != _activation) {
       api.close();
       return;
     }
     await _leaveSession();
-    if (!mounted) {
+    if (!mounted || activation != _activation) {
       api.close();
       return;
     }
     final updated = _profile(api, profile.wan, profile.lan, previous: profile);
     _vault.select(updated);
     await _persist();
-    if (!mounted) {
+    if (!mounted || activation != _activation) {
       api.close();
       return;
     }
     _enter(api, updated, offline: unavailable, stayOffline: offline);
   }
+
+  Future<void> _offlineLogin() async {
+    if (!_vaultLoaded || (_busy && !_restoring)) return;
+    final accounts = _vault.accounts;
+    final profile = _editing ?? _vault.selected ?? accounts.singleOrNull;
+    if (profile != null) {
+      await _activate(profile, offline: true);
+      return;
+    }
+    if (accounts.isNotEmpty) {
+      final selected = await showDialog<SavedSession>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text(context.croonText("离线登录")),
+          children: [
+            for (final account in accounts)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, account),
+                child: Text(account.handle),
+              ),
+          ],
+        ),
+      );
+      if (mounted && selected != null) await _activate(selected, offline: true);
+      return;
+    }
+    // A fresh installation can enter the local library without server credentials.
+    ++_activation;
+    final api = CroonApi(Uri.parse('https://offline.invalid'))
+      ..member = {'id': 0, 'handle': ''};
+    setState(() {
+      _session = ClientState(api, offline: true, stayOffline: true);
+      _restoring = false;
+      _busy = false;
+      _error = null;
+    });
+  }
+
+  Widget _offlineButton() => OutlinedButton.icon(
+    onPressed: _vaultLoaded && (!_busy || _restoring) ? _offlineLogin : null,
+    icon: const Icon(Icons.cloud_off_outlined),
+    label: Text(context.croonText("离线登录")),
+  );
 
   Future<void> _leaveSession() async {
     final session = _session;
@@ -409,7 +456,18 @@ class _LoginPageState extends State<LoginPage> {
       );
     }
     if (_restoring) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 20),
+              _offlineButton(),
+            ],
+          ),
+        ),
+      );
     }
     return Scaffold(
       body: SafeArea(
@@ -488,14 +546,8 @@ class _LoginPageState extends State<LoginPage> {
                       onPressed: _busy ? null : _chooseAccount,
                       child: Text(context.croonText("切换账号")),
                     ),
-                  if (_editing != null)
-                    OutlinedButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => _activate(_editing!, offline: true),
-                      icon: const Icon(Icons.offline_pin_outlined),
-                      label: Text(context.croonText("离线登录")),
-                    ),
+                  const SizedBox(height: 8),
+                  _offlineButton(),
                 ],
               ),
             ),

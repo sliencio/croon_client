@@ -1064,11 +1064,13 @@ class WorkCover extends StatelessWidget {
     required this.work,
     this.size,
     this.trackCoverId,
+    this.offline = false,
   });
   final CroonApi api;
   final Work work;
   final double? size;
   final int? trackCoverId;
+  final bool offline;
   @override
   Widget build(BuildContext context) => Container(
     width: size,
@@ -1078,7 +1080,9 @@ class WorkCover extends StatelessWidget {
       color: context.colors.primaryContainer,
       borderRadius: BorderRadius.circular(10),
     ),
-    child: trackCoverId == null
+    child: offline
+        ? _placeholder()
+        : trackCoverId == null
         ? _workArtwork(context)
         : _image(
             context,

@@ -333,18 +333,25 @@ class Work {
 }
 
 class RecentItem {
-  RecentItem.fromJson(Map<String, dynamic> json)
-    : work = Work.fromJson(Map<String, dynamic>.from(json['work'] as Map)),
-      position = Position.fromJson(
-        Map<String, dynamic>.from(json['position'] as Map? ?? const {}),
-      ),
-      song = json['song'] is Map
-          ? Song.fromJson(Map<String, dynamic>.from(json['song'] as Map))
-          : null;
+  RecentItem.fromJson(
+    Map<String, dynamic> json, {
+    this.canLoadBookHistory = false,
+  }) : chapter = (json['chapter'] as String?) ?? '',
+       chapterOrdinal = (json['chapter_ordinal'] as num?)?.toInt(),
+       work = Work.fromJson(Map<String, dynamic>.from(json['work'] as Map)),
+       position = Position.fromJson(
+         Map<String, dynamic>.from(json['position'] as Map? ?? const {}),
+       ),
+       song = json['song'] is Map
+           ? Song.fromJson(Map<String, dynamic>.from(json['song'] as Map))
+           : null;
 
   final Work work;
   final Position position;
   final Song? song;
+  final String chapter;
+  final int? chapterOrdinal;
+  final bool canLoadBookHistory;
 }
 
 class Song {

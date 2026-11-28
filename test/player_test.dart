@@ -157,6 +157,7 @@ ClientState _state(
   _Audio audio, {
   CacheStorage? storage,
   List<Position>? saved,
+  Map<String, dynamic> Function(Uri)? payload,
 }) {
   var revision = 0;
   final api =
@@ -169,10 +170,15 @@ ClientState _state(
               saved?.add(Position.fromJson(data));
               return http.Response(jsonEncode(data), 200);
             }
-            return http.Response('{}', 200);
+            return http.Response(
+              jsonEncode(payload?.call(request.url) ?? {}),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
           }),
         )
         ..token = 'token'
+        ..serverId = payload == null ? null : 'instance'
         ..member = {'id': 1, 'handle': 'reader'};
   return ClientState(
     api,
@@ -200,8 +206,9 @@ Future<void> _until(bool Function() condition) async {
 }
 
 class _PlayerFixture extends StatefulWidget {
-  const _PlayerFixture(this.state);
+  const _PlayerFixture(this.state, {this.showStats = false});
   final ClientState state;
+  final bool showStats;
 
   @override
   State<_PlayerFixture> createState() => _PlayerFixtureState();
@@ -219,7 +226,9 @@ class _PlayerFixtureState extends State<_PlayerFixture> {
     locale: const Locale('zh'),
     supportedLocales: croonLocales,
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    home: PlayerPage(state: widget.state),
+    home: widget.showStats
+        ? StatsPage(state: widget.state)
+        : PlayerPage(state: widget.state),
   );
 }
 
@@ -294,7 +303,7 @@ void main() {
   );
 
   testWidgets(
-    'music controls fit on a narrow phone and beside the cover on a wide window',
+    'music transport stays at the bottom of both narrow and wide windows',
     (tester) async {
       final state = _state(_Audio())
         ..currentWork = _work('music')
@@ -318,8 +327,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(950, 460));
       await tester.pumpAndSettle();
       expect(
-        tester.getCenter(playButton).dx,
-        greaterThan(tester.getCenter(find.byType(WorkCover)).dx),
+        tester.getRect(playButton).top,
+        greaterThan(tester.getRect(find.byType(WorkCover)).bottom),
       );
       await tester.tap(find.text('歌词'));
       await tester.pumpAndSettle();
@@ -333,15 +342,22 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 568));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final state = _state(_Audio(), storage: _Storage())
+      final audio = _Audio();
+      final state = _state(audio, storage: _Storage())
         ..currentWork = _work('audiobook')
         ..tracks = _tracks
         ..trackIndex = 0;
       await tester.pumpWidget(_PlayerFixture(state));
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithIcon(IconButton, Icons.replay_30), findsOneWidget);
-      expect(find.widgetWithIcon(IconButton, Icons.forward_30), findsOneWidget);
+      final rewind = find.widgetWithIcon(IconButton, Icons.replay_30);
+      final forward = find.widgetWithIcon(IconButton, Icons.forward_30);
+      final slider = tester.getCenter(find.byType(Slider));
+      expect(tester.getCenter(rewind).dy, slider.dy);
+      expect(tester.getCenter(forward).dy, slider.dy);
+      expect(tester.getCenter(rewind).dx, lessThan(slider.dx));
+      expect(tester.getCenter(forward).dx, greaterThan(slider.dx));
+      expect(find.text('收听历史'), findsOneWidget);
       expect(find.byTooltip('缓存音轨'), findsNothing);
       await tester.tap(find.text('章节目录'));
       await tester.pumpAndSettle();
@@ -359,14 +375,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('收听历史'), findsOneWidget);
       expect(find.text('书签'), findsNothing);
-      await tester.tap(find.text('跳过片头片尾'));
+      await tester.tap(find.text('播放设置'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).first, '15');
-      await tester.enterText(find.byType(TextFormField).last, '25');
+      final inputs = find.byType(TextFormField);
+      await tester.enterText(inputs.at(0), '15');
+      await tester.enterText(inputs.at(1), '25');
+      await tester.enterText(inputs.at(2), '12');
+      await tester.ensureVisible(inputs.at(3));
+      await tester.enterText(inputs.at(3), '45');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(state.chapterSkips.intro, 15);
       expect(state.chapterSkips.outro, 25);
+      expect(state.rewindSeconds, 12);
+      expect(state.forwardSeconds, 45);
+      await tester.tap(find.byTooltip('前进 45 秒'));
+      await tester.pumpAndSettle();
+      expect(audio.position, const Duration(seconds: 45));
+      await tester.tap(find.byTooltip('后退 12 秒'));
+      await tester.pumpAndSettle();
+      expect(audio.position, const Duration(seconds: 33));
 
       await tester.tap(find.text('定时关闭'));
       await tester.pumpAndSettle();
@@ -376,6 +404,103 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.sleepChapters, 2);
       expect(find.text('还剩 2 章'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'audiobook history expands the actual chapters and device details',
+    (tester) async {
+      final queries = <Map<String, String>>[];
+      final work = _work('audiobook').toJson()..['narrator'] = '林间';
+      Map<String, Object?> row(int ordinal) => {
+        'work': work,
+        'chapter': '回目 $ordinal',
+        'chapter_ordinal': ordinal,
+        'position': {
+          'track_id': ordinal,
+          'platform': 'iPhone',
+          'device_name': 'iPhone 16',
+        },
+      };
+      final state =
+          _state(
+              _Audio(),
+              payload: (uri) {
+                if (uri.path != '/history/activity') return {};
+                queries.add(uri.queryParameters);
+                if (uri.queryParameters['work_id'] == '1') {
+                  return {
+                    'items': [row(3), row(2)],
+                    'total': 2,
+                  };
+                }
+                return {
+                  'items': [row(3)],
+                  'total': 1,
+                  'grouped': true,
+                };
+              },
+            )
+            ..currentWork = _work('audiobook')
+            ..tracks = _tracks
+            ..trackIndex = 0;
+      await tester.pumpWidget(_PlayerFixture(state));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收听历史'));
+      await tester.pumpAndSettle();
+      final group = find.byType(ExpansionTile);
+      expect(group, findsOneWidget);
+      expect(find.text('林间'), findsOneWidget);
+      expect(find.text('第 3 集'), findsOneWidget);
+      expect(find.text('第 2 集'), findsNothing);
+      expect(queries.single['group_by'], 'work');
+
+      await tester.tap(find.text(_work('audiobook').title));
+      await tester.pumpAndSettle();
+      expect(queries.last['work_id'], '1');
+      expect(find.text('第 2 集'), findsOneWidget);
+      expect(find.textContaining('iPhone 16'), findsNWidgets(2));
+      await tester.tap(find.text(_work('audiobook').title));
+      await tester.pumpAndSettle();
+      expect(find.text('第 2 集'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'statistics show a trend and recent books without daily progress bars',
+    (tester) async {
+      final work = _work('audiobook');
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final state = _state(
+        _Audio(),
+        payload: (uri) {
+          if (uri.path == '/history/statistics') {
+            expect(uri.queryParameters['days'], '30');
+            return {
+              'period_days': 30,
+              'days': [
+                {'date': today, 'listened_ms': 126000},
+              ],
+              'listened_ms': 126000,
+            };
+          }
+          return {
+            'items': [
+              {'work': work.toJson()},
+            ],
+            'total': 1,
+            'grouped': true,
+          };
+        },
+      );
+      await tester.pumpWidget(_PlayerFixture(state, showStats: true));
+      await tester.pumpAndSettle();
+      expect(find.text('收听趋势'), findsOneWidget);
+      expect(find.text('近七天收听'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -280));
+      await tester.pumpAndSettle();
+      expect(find.text('最近收听书籍'), findsOneWidget);
+      expect(find.text(work.title), findsOneWidget);
     },
   );
 }

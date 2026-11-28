@@ -67,78 +67,235 @@ class _HistoryPage extends StatelessWidget {
       ),
       body: TabBarView(
         children: [
-          for (final type in ['audiobook', 'music'])
-            _PagedLibraryList<RecentItem>(
-              key: PageStorageKey(type),
-              load: (offset) =>
-                  state.loadRecent(type, offset: offset, activity: true),
-              section: (context, item) {
-                final date = item.position.touchedAt?.toLocal();
-                if (date == null) return null;
-                return MaterialLocalizations.of(context).formatFullDate(date);
-              },
-              itemBuilder: (context, item) {
-                final song = item.song;
-                final device = item.position.device.label;
-                final time = item.position.touchedAt?.toLocal();
-                final details = [
-                  if (time != null)
-                    MaterialLocalizations.of(context).formatTimeOfDay(
-                      TimeOfDay.fromDateTime(time),
-                      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
-                        context,
-                      ),
+          _PagedLibraryList<RecentItem>(
+            key: const PageStorageKey('audiobook'),
+            load: (offset) => state.loadRecent(
+              'audiobook',
+              offset: offset,
+              activity: true,
+              groupBooks: true,
+            ),
+            groupBy: (item) => item.work.id,
+            groupBuilder: (context, items) => _BookHistoryTile(
+              key: ValueKey(items.first.work.id),
+              state: state,
+              items: items,
+            ),
+          ),
+          _PagedLibraryList<RecentItem>(
+            key: const PageStorageKey('music'),
+            load: (offset) =>
+                state.loadRecent('music', offset: offset, activity: true),
+            section: (context, item) {
+              final date = item.position.touchedAt?.toLocal();
+              if (date == null) return null;
+              return MaterialLocalizations.of(context).formatFullDate(date);
+            },
+            itemBuilder: (context, item) {
+              final song = item.song;
+              final device = item.position.device.label;
+              final time = item.position.touchedAt?.toLocal();
+              final details = [
+                if (time != null)
+                  MaterialLocalizations.of(context).formatTimeOfDay(
+                    TimeOfDay.fromDateTime(time),
+                    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                      context,
                     ),
-                  if (device.isNotEmpty) device,
-                ].join(' · ');
-                final subtitle = type == 'music'
-                    ? (song?.artist ?? item.work.author).trim()
-                    : context.croonText("{0} 集", [item.work.trackCount]);
-                return ListTile(
-                  leading: WorkCover(
-                    api: state.api,
-                    work: item.work,
-                    size: 48,
-                    trackCoverId: song?.trackCover == true ? song!.id : null,
                   ),
-                  title: Text(
-                    song?.title ?? item.work.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  isThreeLine: details.isNotEmpty,
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                if (device.isNotEmpty) device,
+              ].join(' · ');
+              final subtitle = (song?.artist ?? item.work.author).trim();
+              return ListTile(
+                leading: WorkCover(
+                  api: state.api,
+                  work: item.work,
+                  size: 48,
+                  trackCoverId: song?.trackCover == true ? song!.id : null,
+                ),
+                title: Text(
+                  song?.title ?? item.work.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                isThreeLine: details.isNotEmpty,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      subtitle.isNotEmpty
+                          ? subtitle
+                          : context.croonText("未知歌手"),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (details.isNotEmpty)
                       Text(
-                        subtitle.isNotEmpty
-                            ? subtitle
-                            : context.croonText("未知歌手"),
+                        details,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                      if (details.isNotEmpty)
-                        Text(
-                          details,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                    ],
-                  ),
-                  onTap: () async {
-                    await _openRecent(context, state, item, fromHistory: true);
-                    if (context.mounted) {
-                      await _PagedLibraryList.reload<RecentItem>(context);
-                    }
-                  },
-                );
-              },
-            ),
+                  ],
+                ),
+                onTap: () async {
+                  await _openRecent(context, state, item, fromHistory: true);
+                  if (context.mounted) {
+                    await _PagedLibraryList.reload<RecentItem>(context);
+                  }
+                },
+              );
+            },
+          ),
         ],
       ),
     ),
   );
+}
+
+String _historyChapter(BuildContext context, RecentItem item) =>
+    switch (item.chapterOrdinal) {
+      final int ordinal when ordinal > 0 => context.croonText("第 {0} 集", [
+        ordinal,
+      ]),
+      _ => item.chapter,
+    };
+
+class _BookHistoryTile extends StatefulWidget {
+  const _BookHistoryTile({super.key, required this.state, required this.items});
+  final ClientState state;
+  final List<RecentItem> items;
+
+  @override
+  State<_BookHistoryTile> createState() => _BookHistoryTileState();
+}
+
+class _BookHistoryTileState extends State<_BookHistoryTile> {
+  final _entries = <RecentItem>[];
+  bool _loading = false;
+  int? _total;
+  Object? _error;
+
+  Future<void> _load({bool reset = false}) async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final page = await widget.state.loadRecent(
+        'audiobook',
+        offset: reset ? 0 : _entries.length,
+        limit: 10,
+        activity: true,
+        workId: widget.items.first.work.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (reset) _entries.clear();
+        _entries.addAll(page.items);
+        _total = page.total;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.items.first;
+    final work = item.work;
+    final chapter = _historyChapter(context, item);
+    final serverGroups = item.canLoadBookHistory;
+    final items = serverGroups
+        ? (_total == null ? [item] : _entries)
+        : widget.items;
+    return ExpansionTile(
+      leading: WorkCover(api: widget.state.api, work: work, size: 48),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              work.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (chapter.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                chapter,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ],
+      ),
+      subtitle: work.narrator.isEmpty
+          ? null
+          : Text(work.narrator, maxLines: 1, overflow: TextOverflow.ellipsis),
+      onExpansionChanged: (expanded) {
+        if (expanded && serverGroups && _total == null) unawaited(_load());
+      },
+      children: [
+        for (final record in items) _record(context, record),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: CircularProgressIndicator(),
+          )
+        else if (_error != null)
+          TextButton(onPressed: _load, child: Text(context.croonText("重试")))
+        else if (_entries.length < (_total ?? 0))
+          TextButton(onPressed: _load, child: Text(context.croonText("加载更多"))),
+      ],
+    );
+  }
+
+  Widget _record(BuildContext context, RecentItem item) {
+    final chapter = _historyChapter(context, item);
+    final title = item.chapter;
+    final local = item.position.touchedAt?.toLocal();
+    final translations = MaterialLocalizations.of(context);
+    final meta = [
+      if (local != null) translations.formatCompactDate(local),
+      if (local != null)
+        translations.formatTimeOfDay(
+          TimeOfDay.fromDateTime(local),
+          alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+        ),
+      if (item.position.device.label.isNotEmpty) item.position.device.label,
+    ].join(' · ');
+    return ListTile(
+      contentPadding: const EdgeInsetsDirectional.only(start: 32, end: 16),
+      title: Text(
+        chapter.isEmpty ? item.work.title : chapter,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        [
+          if (title.isNotEmpty && title != chapter) title,
+          if (meta.isNotEmpty) meta,
+        ].join(' · '),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: () async {
+        await _openRecent(context, widget.state, item, fromHistory: true);
+        if (!context.mounted) return;
+        if (widget.items.first.canLoadBookHistory) await _load(reset: true);
+        if (context.mounted) {
+          await _PagedLibraryList.reload<RecentItem>(context);
+        }
+      },
+    );
+  }
 }
 
 class _SeriesPage extends StatelessWidget {
@@ -195,12 +352,16 @@ class _PagedLibraryList<T> extends StatefulWidget {
   const _PagedLibraryList({
     super.key,
     required this.load,
-    required this.itemBuilder,
+    this.itemBuilder,
     this.section,
-  });
+    this.groupBy,
+    this.groupBuilder,
+  }) : assert(itemBuilder != null || (groupBy != null && groupBuilder != null));
   final Future<({List<T> items, int total})> Function(int offset) load;
-  final Widget Function(BuildContext, T item) itemBuilder;
+  final Widget Function(BuildContext, T item)? itemBuilder;
   final String? Function(BuildContext, T item)? section;
+  final Object Function(T item)? groupBy;
+  final Widget Function(BuildContext, List<T> group)? groupBuilder;
 
   static Future<void> reload<T>(BuildContext context) async {
     await context.findAncestorStateOfType<_PagedLibraryListState<T>>()?._load(
@@ -261,15 +422,28 @@ class _PagedLibraryListState<T> extends State<_PagedLibraryList<T>>
     if (_loading && _items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
+    final grouped = <Object, List<T>>{};
+    if (widget.groupBy case final groupBy?) {
+      for (final item in _items) {
+        (grouped[groupBy(item)] ??= []).add(item);
+      }
+    }
+    final groups = grouped.values.toList();
+    final visibleCount = widget.groupBuilder == null
+        ? _items.length
+        : groups.length;
     return RefreshIndicator(
       onRefresh: () => _load(reset: true),
       child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: _items.length + 1,
+        itemCount: visibleCount + 1,
         itemBuilder: (context, i) {
-          if (i < _items.length) {
+          if (i < visibleCount) {
+            if (widget.groupBuilder case final groupBuilder?) {
+              return groupBuilder(context, groups[i]);
+            }
             final item = _items[i];
-            final row = widget.itemBuilder(context, item);
+            final row = widget.itemBuilder!(context, item);
             final section = widget.section?.call(context, item);
             if (section == null ||
                 (i > 0 &&
@@ -369,7 +543,7 @@ class _ListeningStatsTab extends StatefulWidget {
 
 class _ListeningStatsTabState extends State<_ListeningStatsTab>
     with AutomaticKeepAliveClientMixin {
-  late Future<Map<String, dynamic>> _future;
+  late Future<({Map<String, dynamic> summary, List<RecentItem> books})> _future;
 
   @override
   bool get wantKeepAlive => true;
@@ -380,7 +554,7 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
     _future = _load();
   }
 
-  Future<Map<String, dynamic>> _load() =>
+  Future<({Map<String, dynamic> summary, List<RecentItem> books})> _load() =>
       widget.state.loadListeningStatistics(widget.type);
 
   Future<void> _reload() async {
@@ -427,7 +601,7 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
                 padding: const EdgeInsets.all(20),
                 children: [
                   if (snapshot.data case final data?)
-                    ..._content(context, data)
+                    ..._content(context, data.summary, data.books)
                   else if (snapshot.error case final error?) ...[
                     Text(
                       error is ApiException && error.status == 404
@@ -449,20 +623,28 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
     );
   }
 
-  List<Widget> _content(BuildContext context, Map<String, dynamic> data) {
+  List<Widget> _content(
+    BuildContext context,
+    Map<String, dynamic> data,
+    List<RecentItem> books,
+  ) {
     final music = widget.type == 'music';
     final ranking = (data['ranking'] as List? ?? [])
         .cast<Map<String, dynamic>>();
-    final days = {
+    final days = <String, int>{
       for (final row
           in (data['days'] as List? ?? []).cast<Map<String, dynamic>>())
-        row['date'] as String: row['listened_ms'] as int,
+        if ((row['listened_ms'] as num) > 0)
+          (row['date'] as String): (row['listened_ms'] as num).toInt(),
     };
-    final maximum = days.values.fold<int>(1, (a, b) => a > b ? a : b);
     final now = DateTime.now();
     final today = DateTime.utc(now.year, now.month, now.day);
+    final period = ((data['period_days'] as num?)?.toInt() ?? 7).clamp(1, 90);
     final dates = [
-      for (var i = 6; i >= 0; i--) today.subtract(Duration(days: i)),
+      for (var i = period - 1; i >= 0; i--) today.subtract(Duration(days: i)),
+    ];
+    final durations = [
+      for (final date in dates) days[date.toIso8601String().substring(0, 10)],
     ];
     final titleStyle = Theme.of(context).textTheme.titleMedium;
 
@@ -493,15 +675,47 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
         ],
       ),
       const SizedBox(height: 20),
-      Text(context.croonText("近七天收听"), style: titleStyle),
+      Text(context.croonText("收听趋势"), style: titleStyle),
       const SizedBox(height: 8),
-      for (final date in dates)
-        _day(
-          context,
-          date,
-          days[date.toIso8601String().substring(0, 10)] ?? 0,
-          maximum,
-        ),
+      if (durations.any((value) => value != null))
+        _ListeningTrend(
+          dates: dates,
+          durations: durations,
+          durationLabel: _duration,
+        )
+      else
+        Text(context.croonText("暂无收听统计")),
+      if (!music) ...[
+        const SizedBox(height: 20),
+        Text(context.croonText("最近收听书籍"), style: titleStyle),
+        const SizedBox(height: 8),
+        if (books.isEmpty) Text(context.croonText("暂无收听记录，去媒体库选择一部作品吧。")),
+        for (final book in books)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: WorkCover(
+              api: widget.state.api,
+              work: book.work,
+              size: 42,
+            ),
+            title: Text(
+              book.work.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: book.work.narrator.isEmpty
+                ? null
+                : Text(
+                    book.work.narrator,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+            onTap: () async {
+              await _openRecent(context, widget.state, book, fromHistory: true);
+              if (mounted) await _reload();
+            },
+          ),
+      ],
       const SizedBox(height: 20),
       Text(context.croonText("收听排行"), style: titleStyle),
       const SizedBox(height: 8),
@@ -527,36 +741,198 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
         ),
     ];
   }
+}
 
-  Widget _day(
-    BuildContext context,
-    DateTime date,
-    int milliseconds,
-    int maximum,
-  ) {
-    final label = MaterialLocalizations.of(context).formatShortDate(date);
-    final duration = _duration(milliseconds);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
+class _ListeningTrend extends StatefulWidget {
+  const _ListeningTrend({
+    required this.dates,
+    required this.durations,
+    required this.durationLabel,
+  });
+
+  final List<DateTime> dates;
+  final List<int?> durations;
+  final String Function(Object?) durationLabel;
+
+  @override
+  State<_ListeningTrend> createState() => _ListeningTrendState();
+}
+
+class _ListeningTrendState extends State<_ListeningTrend> {
+  int? _selected;
+
+  @override
+  Widget build(BuildContext context) {
+    const height = 144.0;
+    final dates = widget.dates, durations = widget.durations;
+    final durationLabel = widget.durationLabel;
+    final maximum = durations.whereType<int>().fold(0, (a, b) => a > b ? a : b);
+    final unit = maximum >= 60000 ? 60000 : 1000;
+    final step = ((maximum + unit * 3 - 1) ~/ (unit * 3)) * unit;
+    final labels = MaterialLocalizations.of(context);
+    final shortDate = labels.formatShortMonthDay;
+    final style = Theme.of(context).textTheme.labelSmall;
+    final axisLabels = [
+      for (final tick in [3, 2, 1, 0]) durationLabel(tick * step),
+    ];
+    final axisWidth = axisLabels
+        .map((label) {
+          final measure = TextPainter(
+            text: TextSpan(text: label, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final width = measure.width;
+          measure.dispose();
+          return width;
+        })
+        .reduce((a, b) => a > b ? a : b)
+        .ceilToDouble();
+    final daysWithListening = [
+      for (final (index, duration) in durations.indexed)
+        if (duration != null)
+          '${shortDate(dates[index])} ${durationLabel(duration)}',
+    ];
+    final selected = _selected;
+    final selection = selected != null && selected < durations.length
+        ? durations[selected]
+        : null;
+    return Semantics(
+      label: '${context.croonText("收听趋势")}\n${daysWithListening.join('\n')}',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(label),
-          const SizedBox(width: 12),
-          Expanded(
-            child: LinearProgressIndicator(
-              value: milliseconds / maximum,
-              minHeight: 6,
-              borderRadius: BorderRadius.circular(6),
-              semanticsLabel: label,
-              semanticsValue: duration,
+          Text(context.croonText("收听时长"), style: style),
+          const SizedBox(height: 4),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Row(
+              children: [
+                SizedBox(
+                  height: height + 12,
+                  width: axisWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final label in axisLabels) Text(label, style: style),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: height,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: (event) {
+                          final index =
+                              (event.localPosition.dx /
+                                      constraints.maxWidth *
+                                      (durations.length - 1))
+                                  .round()
+                                  .clamp(0, durations.length - 1);
+                          setState(
+                            () => _selected = durations[index] == null
+                                ? null
+                                : index,
+                          );
+                        },
+                        child: CustomPaint(
+                          painter: _ListeningTrendPainter(
+                            durations: durations,
+                            maximum: step * 3,
+                            line: context.colors.primary,
+                            grid: context.colors.outlineVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 12),
-          Text(duration),
+          const SizedBox(height: 6),
+          Padding(
+            padding: EdgeInsets.only(left: axisWidth + 8),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(shortDate(dates.first), style: style),
+                  if (dates.length > 2)
+                    Text(
+                      shortDate(dates[(dates.length - 1) ~/ 2]),
+                      style: style,
+                    ),
+                  if (dates.length > 1)
+                    Text(shortDate(dates.last), style: style),
+                ],
+              ),
+            ),
+          ),
+          Text(context.croonText("日期"), textAlign: TextAlign.end, style: style),
+          if (selection != null)
+            Text(
+              '${shortDate(dates[selected!])} · ${durationLabel(selection)}',
+            ),
         ],
       ),
     );
   }
+}
+
+class _ListeningTrendPainter extends CustomPainter {
+  const _ListeningTrendPainter({
+    required this.durations,
+    required this.maximum,
+    required this.line,
+    required this.grid,
+  });
+
+  final List<int?> durations;
+  final int maximum;
+  final Color line, grid;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final guides = Paint()..color = grid;
+    final stroke = Paint()
+      ..color = line
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i <= 3; i++) {
+      final y = size.height * i / 3;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), guides);
+    }
+    Offset? previous;
+    for (final (index, duration) in durations.indexed) {
+      if (duration == null) {
+        previous = null;
+        continue;
+      }
+      final point = Offset(
+        durations.length == 1
+            ? size.width / 2
+            : size.width * index / (durations.length - 1),
+        size.height * (1 - duration / maximum),
+      );
+      if (previous != null) canvas.drawLine(previous, point, stroke);
+      canvas.drawCircle(point, 3, stroke);
+      previous = point;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ListeningTrendPainter oldDelegate) =>
+      oldDelegate.durations != durations ||
+      oldDelegate.maximum != maximum ||
+      oldDelegate.line != line ||
+      oldDelegate.grid != grid;
 }
 
 class _AboutPage extends StatefulWidget {
