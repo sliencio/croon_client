@@ -117,7 +117,7 @@ void main() {
     await tester.tap(find.text('登录'));
     await tester.pump();
     expect(find.textContaining('请输入有效的服务器地址'), findsOneWidget);
-    expect(find.byType(TextField), findsNWidgets(3));
+    expect(find.byType(TextField), findsNWidgets(4));
   });
 
   testWidgets('登录页匹配系统首选语言并设置文字方向', (tester) async {
@@ -178,8 +178,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(selector, findsNothing);
     await tester.enterText(find.byType(TextField).at(0), 'example.com');
-    await tester.enterText(find.byType(TextField).at(1), 'reader');
-    await tester.enterText(find.byType(TextField).at(2), 'pwd');
+    await tester.enterText(find.byType(TextField).at(2), 'reader');
+    await tester.enterText(find.byType(TextField).at(3), 'pwd');
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
     await openSettings();
@@ -216,14 +216,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(brightness(), Brightness.dark);
 
-    final signOut = find.text('退出登录');
+    final account = find.text('切换账号');
+    await tester.ensureVisible(account);
+    await tester.tap(account);
+    await tester.pumpAndSettle();
+    final signOut = find.text('退出当前账号');
     await tester.ensureVisible(signOut);
     await tester.tap(signOut);
     await tester.pumpAndSettle();
     expect(find.text('确认退出'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('添加服务器'), findsOneWidget);
     await tester.ensureVisible(signOut);
     await tester.tap(signOut);
     await tester.pumpAndSettle();
@@ -239,7 +243,7 @@ void main() {
       'example.com',
     );
     expect(
-      tester.widget<TextField>(find.byType(TextField).at(2)).controller!.text,
+      tester.widget<TextField>(find.byType(TextField).at(3)).controller!.text,
       isEmpty,
     );
   });
@@ -355,11 +359,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), 'https://example.com');
-    await tester.enterText(find.byType(TextField).at(1), 'reader');
-    await tester.enterText(find.byType(TextField).at(2), 'password');
+    await tester.enterText(find.byType(TextField).at(2), 'reader');
+    await tester.enterText(find.byType(TextField).at(3), 'password');
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
     expect(find.textContaining('reader'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, '搜索作品、作者、演播者'));
+    await tester.pumpAndSettle();
+    final search = tester.widget<TextField>(find.byType(TextField));
+    expect(search.focusNode!.hasFocus, isTrue);
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
     expect(find.byType(SegmentedButton<ThemeMode>), findsOneWidget);
@@ -419,6 +427,73 @@ void main() {
     expect(find.text('真实歌曲'), findsOneWidget);
     expect(find.text('真实作品'), findsNothing);
     expect(requests, contains('GET /music/songs'));
+  });
+  testWidgets('保存多个服务器并可切换到指定账号的离线缓存', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final restoredHosts = <String>[];
+    final app = CroonApp(
+      apiFactory: (uri) => CroonApi(
+        uri,
+        client: MockClient((request) async {
+          if (request.url.path == '/session/restore') {
+            restoredHosts.add(uri.host);
+          }
+          final payload = switch (request.url.path) {
+            '/session' || '/session/restore' => {
+              'token': 'access',
+              'remember_token': 'device',
+              'member': {'id': 1, 'handle': uri.host},
+            },
+            _ => <String, Object>{},
+          };
+          return http.Response(jsonEncode(payload), 200);
+        }),
+      ),
+    );
+
+    Future<void> signIn(String host) async {
+      await tester.enterText(find.byType(TextField).at(0), host);
+      await tester.enterText(find.byType(TextField).at(2), host);
+      await tester.enterText(find.byType(TextField).at(3), 'password');
+      await tester.tap(find.text('登录'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openAccountPage() async {
+      await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+      final button = find.text('切换账号');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await signIn('first.example');
+    await openAccountPage();
+    await tester.tap(find.text('添加服务器'));
+    await tester.pumpAndSettle();
+    await signIn('second.example');
+    await openAccountPage();
+    final first = find.widgetWithText(ListTile, 'first.example');
+    expect(first, findsOneWidget);
+    expect(find.text('second.example'), findsOneWidget);
+    await tester.tap(
+      find.descendant(of: first, matching: find.byTooltip('离线登录')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('离线缓存'), findsOneWidget);
+    expect(restoredHosts, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, '切换账号'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.tap(find.text('first.example'));
+    await tester.pumpAndSettle();
+    expect(find.text('你好，first.example'), findsOneWidget);
+    expect(restoredHosts, ['first.example']);
   });
   test('收藏列表按服务端分页读取', () async {
     final offsets = <String>[];

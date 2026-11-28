@@ -43,6 +43,21 @@ class PlaybackDevice {
     }
   }
 
+  static String _nameAndModel(String name, String model, String platform) {
+    final label = name.trim();
+    final hardware = model.trim();
+    final normalized = label.toLowerCase();
+    if (label.isEmpty ||
+        normalized == 'unknown' ||
+        normalized == platform.toLowerCase()) {
+      return hardware;
+    }
+    if (hardware.isEmpty || normalized.contains(hardware.toLowerCase())) {
+      return label;
+    }
+    return '$label ($hardware)';
+  }
+
   static Future<PlaybackDevice> _readDevice() async {
     final info = DeviceInfoPlugin();
     if (kIsWeb) {
@@ -76,26 +91,26 @@ class PlaybackDevice {
         final name = device.name.trim();
         return PlaybackDevice(
           'Android',
-          name.isEmpty ||
-                  name.toLowerCase() == 'android' ||
-                  name.toLowerCase() == 'unknown'
-              ? modelLabel
-              : name,
+          _nameAndModel(name, modelLabel, 'Android'),
         );
       case TargetPlatform.iOS:
         final device = await info.iosInfo;
-        final platform = device.model.startsWith('iPad')
+        final platform = device.model.toLowerCase().contains('ipad')
             ? 'iPad'
-            : device.model.startsWith('iPhone')
+            : device.model.toLowerCase().contains('iphone')
             ? 'iPhone'
             : 'iOS';
         final name = device.name.trim();
         return PlaybackDevice(
           platform,
-          name.isEmpty || name == platform ? device.modelName : name,
+          _nameAndModel(name, device.modelName, platform),
         );
       case TargetPlatform.macOS:
-        return PlaybackDevice('Mac', (await info.macOsInfo).computerName);
+        final device = await info.macOsInfo;
+        return PlaybackDevice(
+          'Mac',
+          _nameAndModel(device.computerName, device.modelName, 'Mac'),
+        );
       case TargetPlatform.windows:
         return PlaybackDevice('Windows', (await info.windowsInfo).computerName);
       case TargetPlatform.linux:

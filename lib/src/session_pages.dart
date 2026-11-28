@@ -3,111 +3,106 @@ part of '../main.dart';
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, this.apiFactory});
   final CroonApi Function(Uri)? apiFactory;
+
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
+enum _AccountMode { online, offline, edit, remove }
+
+typedef _AccountAction = ({SavedSession? profile, _AccountMode mode});
+
 class _LoginPageState extends State<LoginPage> {
-  final address = TextEditingController(),
-      handle = TextEditingController(),
-      secret = TextEditingController();
-  String scheme = kIsWeb && Uri.base.scheme == 'https' ? 'https' : 'http';
-  bool busy = false;
-  bool _restoring = true;
-  bool _settingAddress = false;
-  String? error;
+  final _vault = SessionVault();
+  final _wan = TextEditingController(), _lan = TextEditingController();
+  final _handle = TextEditingController(), _secret = TextEditingController();
+  String _wanScheme = 'https', _lanScheme = 'http';
+  bool _busy = false, _restoring = true, _switching = false;
+  String? _error;
+  SavedSession? _editing;
   ClientState? _session;
 
   @override
   void initState() {
     super.initState();
-    address.addListener(_extractScheme);
     unawaited(_restore());
   }
 
-  void _extractScheme() {
-    if (_settingAddress) return;
-    final match = RegExp(
-      r'^https?://',
-      caseSensitive: false,
-    ).firstMatch(address.text.trimLeft());
-    if (match == null) return;
-    final pasted = match[0]!.toLowerCase();
-    final host = address.text.trimLeft().substring(pasted.length);
-    _settingAddress = true;
-    address.value = TextEditingValue(
-      text: host,
-      selection: TextSelection.collapsed(offset: host.length),
-    );
-    _settingAddress = false;
-    setState(() => scheme = pasted.substring(0, pasted.length - 3));
+  void _fill(SavedSession? profile) {
+    _editing = profile;
+    final wan = profile?.wan;
+    final lan = profile?.lan;
+    _wan.text = _host(wan);
+    _lan.text = _host(lan);
+    _wanScheme = wan?.scheme ?? 'https';
+    _lanScheme = lan?.scheme ?? 'http';
+    _handle.text = profile?.handle ?? '';
+    _secret.clear();
   }
 
-  void _setAddress(Uri uri) {
-    scheme = uri.scheme;
-    address.text = uri.toString().substring(uri.scheme.length + 3);
-  }
+  String _host(Uri? uri) =>
+      uri == null ? '' : uri.toString().substring(uri.scheme.length + 3);
 
   Future<void> _restore() async {
-    final api = await SavedSession.restore(apiFactory: widget.apiFactory);
-    if (!mounted) {
-      api?.close();
-      return;
-    }
-    if (api == null) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        if (!mounted) return;
-        final last = prefs.getString('croon.lastAddress');
-        if (last != null) _setAddress(CroonApi.parseAddress(last));
-        handle.text = prefs.getString('croon.lastHandle') ?? '';
-      } catch (_) {}
-      if (mounted) setState(() => _restoring = false);
-      return;
-    }
-    _setAddress(api.baseUri);
-    handle.text = '${api.member?['handle'] ?? ''}';
     try {
-      await api.restoreSession();
-      if (!mounted) {
-        api.close();
-        return;
-      }
-      _enter(api);
-    } on ApiException catch (e) {
-      if (!mounted) {
-        api.close();
-        return;
-      }
-      if (e.status == 401 || e.status == 403) {
-        api.close();
-        try {
-          await SavedSession.forget();
-        } catch (_) {}
-        if (mounted) {
-          setState(() {
-            _restoring = false;
-            error = context.croonText("登录已过期，请重新登录。");
-          });
-        }
-      } else {
-        _enter(api, offline: true);
-      }
+      await _vault.load();
     } catch (_) {
-      if (mounted) {
-        _enter(api, offline: true);
-      } else {
-        api.close();
-      }
+      // Sign-in is still available when device storage cannot be read.
     }
+    if (!mounted) return;
+    final profile = _vault.selected;
+    if (profile != null) {
+      _fill(profile);
+      await _activate(profile);
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      final last = prefs.getString('croon.lastAddress');
+      if (last != null) {
+        final uri = CroonApi.parseAddress(last);
+        _wan.text = _host(uri);
+        _wanScheme = uri.scheme;
+      }
+      _handle.text = prefs.getString('croon.lastHandle') ?? '';
+    } catch (_) {}
+    if (mounted) setState(() => _restoring = false);
   }
 
-  void _enter(CroonApi api, {bool offline = false}) {
-    final state = ClientState(api, offline: offline);
+  void _enter(
+    CroonApi api,
+    SavedSession profile, {
+    bool offline = false,
+    bool stayOffline = false,
+  }) {
+    var routeVerified = !offline;
+    final state = ClientState(
+      api,
+      offline: offline,
+      stayOffline: stayOffline,
+      routeVerified: routeVerified,
+      alternateConnection: !offline && profile.addresses.length < 2
+          ? null
+          : () async {
+              final alternate = await profile.connect(
+                widget.apiFactory,
+                exclude: routeVerified ? api.baseUri : null,
+              );
+              if (!mounted || _session?.api != api) {
+                alternate.close();
+                throw StateError('Session changed');
+              }
+              api.useConnection(alternate);
+              routeVerified = true;
+              alternate.close();
+            },
+    );
     setState(() {
       _session = state;
       _restoring = false;
-      busy = false;
+      _busy = false;
+      _error = null;
     });
     if (!offline) {
       unawaited(state.refresh());
@@ -115,78 +110,293 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  @override
-  void dispose() {
-    address.dispose();
-    handle.dispose();
-    secret.dispose();
-    super.dispose();
+  Future<void> _activate(SavedSession profile, {bool offline = false}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+      _fill(profile);
+    });
+    CroonApi? api;
+    var unavailable = offline;
+    try {
+      if (!offline) api = await profile.connect(widget.apiFactory);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.status == 401 || error.status == 403) {
+        await _leaveSession();
+        if (mounted) {
+          setState(() {
+            _restoring = false;
+            _busy = false;
+            _error = context.croonText("登录已过期，请重新登录。");
+          });
+        }
+        return;
+      }
+      unavailable = true;
+    } catch (_) {
+      unavailable = true;
+    }
+    api ??= profile.api(profile.addresses.first, widget.apiFactory);
+    if (!mounted) {
+      api.close();
+      return;
+    }
+    await _leaveSession();
+    if (!mounted) {
+      api.close();
+      return;
+    }
+    final updated = _profile(api, profile.wan, profile.lan, previous: profile);
+    _vault.select(updated);
+    await _persist();
+    if (!mounted) {
+      api.close();
+      return;
+    }
+    _enter(api, updated, offline: unavailable, stayOffline: offline);
   }
 
-  Future<void> login() async {
-    if (busy) return;
+  Future<void> _leaveSession() async {
+    final session = _session;
+    if (session == null) return;
+    await session.stopPlayback();
+    if (mounted) setState(() => _session = null);
+  }
+
+  Future<void> _persist() async {
+    try {
+      await _vault.save();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("无法保存此设备上的账号。"))),
+        );
+      }
+    }
+  }
+
+  SavedSession _profile(
+    CroonApi api,
+    Uri? wan,
+    Uri? lan, {
+    SavedSession? previous,
+  }) {
+    final id = api.member!['id'];
+    final previousProfile =
+        previous ??
+        _vault.accounts.where((item) {
+          return item.member['id'] == id &&
+              (api.serverId != null && api.serverId == item.serverId ||
+                  (item.serverId == null || item.serverId == api.serverId) &&
+                      item.handle == api.member!['handle'] &&
+                      item.addresses.contains(api.baseUri));
+        }).firstOrNull;
+    final cacheAddress = previousProfile?.cacheAddress ?? api.baseUri;
+    final cacheServerId = previousProfile == null
+        ? api.serverId
+        : previousProfile.cacheServerId;
+    api.cacheAddress = cacheAddress;
+    api.cacheServerId = cacheServerId;
+    return SavedSession(
+      cacheAddress: cacheAddress,
+      wan: wan,
+      lan: lan,
+      token: api.token!,
+      rememberToken: api.rememberToken,
+      member: api.member!,
+      serverId: api.serverId,
+      cacheServerId: cacheServerId,
+    );
+  }
+
+  Uri? _parse(TextEditingController controller, String scheme) =>
+      controller.text.trim().isEmpty
+      ? null
+      : CroonApi.parseAddress(
+          controller.text,
+          defaultScheme: scheme,
+          translate: context.croonText,
+        );
+
+  Future<void> _login() async {
+    if (_busy) return;
     CroonApi? api;
     try {
-      final uri = CroonApi.parseAddress(
-        address.text,
-        defaultScheme: scheme,
-        translate: context.croonText,
-      );
-      final username = handle.text.trim();
-      if (username.isEmpty || secret.text.isEmpty) {
+      final wan = _parse(_wan, _wanScheme);
+      final lan = _parse(_lan, _lanScheme);
+      final addresses = <Uri>{?lan, ?wan};
+      if (addresses.isEmpty) {
+        CroonApi.parseAddress('', translate: context.croonText);
+      }
+      final username = _handle.text.trim(), password = _secret.text;
+      if (username.isEmpty || password.isEmpty) {
         throw FormatException(context.croonText("请输入账号和密码"));
       }
       setState(() {
-        busy = true;
-        error = null;
+        _busy = true;
+        _error = null;
       });
-      api = widget.apiFactory?.call(uri) ?? CroonApi(uri);
-      await api.login(username, secret.text, remember: true);
+      CroonApi create(Uri uri) => widget.apiFactory?.call(uri) ?? CroonApi(uri);
+      // Probe both routes without credentials. Submit the password only to the
+      // first responding Croon server, or directly when only one was entered.
+      final pinned = _editing?.serverId;
+      api = addresses.length == 1
+          ? create(addresses.first)
+          : await raceConnections(addresses, create, (api) async {
+              api.serverId = await api.identifyServer();
+              if (pinned != null && api.serverId != pinned) {
+                throw FormatException(croonText("地址与已保存的服务器不匹配。"));
+              }
+            });
+      final expectedServer = _editing?.serverId ?? api.serverId;
+      if (_editing?.serverId != null &&
+          api.serverId == null &&
+          await api.identifyServer() != expectedServer) {
+        throw FormatException(croonText("地址与已保存的服务器不匹配。"));
+      }
+      if (api.serverId != null && api.serverId != expectedServer) {
+        throw FormatException(croonText("地址与已保存的服务器不匹配。"));
+      }
+      await api.login(username, password, remember: true);
       if (!mounted) {
         api.close();
         return;
       }
+      if (expectedServer != null && expectedServer != api.serverId) {
+        throw FormatException(context.croonText("地址与已保存的服务器不匹配。"));
+      }
       TextInput.finishAutofillContext();
-      secret.clear();
+      _secret.clear();
+      final profile = _profile(api, wan, lan);
+      _vault.select(profile);
+      await _persist();
       try {
-        await SavedSession.save(api);
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('croon.lastAddress', uri.toString());
+        await prefs.setString('croon.lastAddress', (wan ?? lan).toString());
         await prefs.setString('croon.lastHandle', username);
       } catch (_) {}
       if (!mounted) {
         api.close();
         return;
       }
-      _enter(api);
-    } catch (e) {
+      _enter(api, profile);
+    } catch (error) {
       api?.close();
       if (mounted) {
         setState(() {
-          busy = false;
-          error = context.croonText("连接失败：{0}", [e]);
+          _busy = false;
+          _error = context.croonText("连接失败：{0}", [error]);
         });
       }
     }
   }
 
-  Widget _addressScheme() => Padding(
-    padding: const EdgeInsetsDirectional.only(start: 10, end: 8),
-    child: DropdownButtonHideUnderline(
-      child: DropdownButton<String>(
-        value: scheme,
-        items: const [
-          DropdownMenuItem(value: 'http', child: Text('http://')),
-          DropdownMenuItem(value: 'https', child: Text('https://')),
-        ],
-        onChanged: busy
-            ? null
-            : (value) {
-                if (value != null) setState(() => scheme = value);
-              },
+  Future<void> _chooseAccount() async {
+    if (_busy || _switching) return;
+    _switching = true;
+    try {
+      final result = await Navigator.of(context).push<_AccountAction>(
+        MaterialPageRoute(
+          builder: (_) =>
+              _AccountPage(vault: _vault, inSession: _session != null),
+        ),
+      );
+      if (!mounted || result == null) return;
+      final profile = result.profile;
+      if (profile == null || result.mode == _AccountMode.edit) {
+        await _leaveSession();
+        if (mounted) {
+          setState(() {
+            _error = null;
+            _fill(profile);
+          });
+        }
+      } else if (result.mode == _AccountMode.remove) {
+        final session = _session!;
+        await session.stopPlayback();
+        try {
+          if (!session.offline) await session.api.revokeSession();
+        } catch (_) {}
+        _vault.accounts.removeWhere((item) => item.id == profile.id);
+        _vault.active = null;
+        await _persist();
+        await _leaveSession();
+        if (mounted) {
+          setState(() {
+            _fill(profile);
+            _editing = null;
+          });
+        }
+      } else {
+        final offline = result.mode != _AccountMode.online;
+        final current = _session;
+        if (profile.id == _vault.active &&
+            current != null &&
+            !current.sessionExpired &&
+            current.offline == offline &&
+            current.stayOffline == offline) {
+          return;
+        }
+        await _activate(profile, offline: offline);
+      }
+    } finally {
+      _switching = false;
+    }
+  }
+
+  Widget _addressField(
+    TextEditingController controller,
+    String scheme,
+    String label,
+    String hint,
+    ValueChanged<String> onScheme,
+  ) => TextField(
+    controller: controller,
+    enabled: !_busy,
+    keyboardType: TextInputType.url,
+    autocorrect: false,
+    onChanged: (value) {
+      final match = RegExp(
+        r'^https?://',
+        caseSensitive: false,
+      ).firstMatch(value.trimLeft());
+      if (match == null) return;
+      final host = value.trimLeft().substring(match.end);
+      controller.value = TextEditingValue(
+        text: host,
+        selection: TextSelection.collapsed(offset: host.length),
+      );
+      onScheme(match[0]!.toLowerCase().split(':').first);
+    },
+    decoration: InputDecoration(
+      labelText: context.croonText(label),
+      hintText: hint,
+      prefixIcon: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 10, end: 8),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: scheme,
+            items: const [
+              DropdownMenuItem(value: 'http', child: Text('http://')),
+              DropdownMenuItem(value: 'https', child: Text('https://')),
+            ],
+            onChanged: _busy ? null : (value) => onScheme(value!),
+          ),
+        ),
       ),
+      border: const OutlineInputBorder(),
     ),
   );
+
+  @override
+  void dispose() {
+    _wan.dispose();
+    _lan.dispose();
+    _handle.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -195,7 +405,7 @@ class _LoginPageState extends State<LoginPage> {
       return ClientShell(
         key: ObjectKey(session),
         state: session,
-        onSignedOut: () => setState(() => _session = null),
+        onSwitchAccount: _chooseAccount,
       );
     }
     if (_restoring) {
@@ -213,78 +423,79 @@ class _LoginPageState extends State<LoginPage> {
                 padding: const EdgeInsets.all(28),
                 children: [
                   Text(
-                    context.croonText("听"),
-                    style: TextStyle(
-                      color: context.colors.primary,
-                      fontSize: 42,
+                    context.croonText("连接你的声音"),
+                    style: const TextStyle(
+                      fontSize: 27,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    context.croonText("连接你的声音"),
-                    style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
-                  ),
                   const SizedBox(height: 8),
-                  Text(
-                    context.croonText("输入 Croon 服务端地址与账号"),
-                    style: TextStyle(color: context.colors.onSurfaceVariant),
+                  Text(context.croonText("填写内网或外网地址，也可以同时填写。")),
+                  const SizedBox(height: 24),
+                  _addressField(
+                    _wan,
+                    _wanScheme,
+                    "外网地址",
+                    "example.com:4966",
+                    (value) => setState(() => _wanScheme = value),
                   ),
-                  const SizedBox(height: 28),
-                  TextField(
-                    controller: address,
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: context.croonText("服务器地址"),
-                      hintText: 'example.com:4966',
-                      prefixIcon: _addressScheme(),
-                      border: OutlineInputBorder(),
-                    ),
+                  const SizedBox(height: 14),
+                  _addressField(
+                    _lan,
+                    _lanScheme,
+                    "内网地址",
+                    "192.168.1.10:4966",
+                    (value) => setState(() => _lanScheme = value),
                   ),
                   const SizedBox(height: 14),
                   TextField(
-                    controller: handle,
+                    controller: _handle,
+                    enabled: !_busy,
                     autofillHints: const [AutofillHints.username],
                     autocorrect: false,
                     decoration: InputDecoration(
                       labelText: context.croonText("账号"),
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 14),
                   TextField(
-                    controller: secret,
+                    controller: _secret,
+                    enabled: !_busy,
                     autofillHints: const [AutofillHints.password],
                     obscureText: true,
-                    onSubmitted: (_) {
-                      if (!busy) login();
-                    },
+                    onSubmitted: (_) => _login(),
                     decoration: InputDecoration(
                       labelText: context.croonText("密码"),
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
-                  if (error != null)
+                  if (_error case final error?)
                     Padding(
                       padding: const EdgeInsets.only(top: 14),
                       child: Text(
-                        error!,
+                        error,
                         style: TextStyle(color: context.colors.error),
                       ),
                     ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 20),
                   FilledButton(
-                    onPressed: busy ? null : login,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        busy
-                            ? context.croonText("正在连接…")
-                            : context.croonText("登录"),
-                      ),
-                    ),
+                    onPressed: _busy ? null : _login,
+                    child: Text(context.croonText(_busy ? "正在连接…" : "登录")),
                   ),
+                  if (_vault.accounts.isNotEmpty)
+                    TextButton(
+                      onPressed: _busy ? null : _chooseAccount,
+                      child: Text(context.croonText("切换账号")),
+                    ),
+                  if (_editing != null)
+                    OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => _activate(_editing!, offline: true),
+                      icon: const Icon(Icons.offline_pin_outlined),
+                      label: Text(context.croonText("离线登录")),
+                    ),
                 ],
               ),
             ),
@@ -293,6 +504,79 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
   }
+}
+
+class _AccountPage extends StatelessWidget {
+  const _AccountPage({required this.vault, required this.inSession});
+  final SessionVault vault;
+  final bool inSession;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(context.croonText("切换账号"))),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final profile in vault.accounts)
+          ListTile(
+            leading: Icon(
+              inSession && profile.id == vault.active
+                  ? Icons.check_circle_outline
+                  : Icons.account_circle_outlined,
+            ),
+            title: Text('${profile.member['display_name'] ?? profile.handle}'),
+            subtitle: Text(profile.addresses.join('\n')),
+            onTap: () => Navigator.pop(context, (
+              profile: profile,
+              mode: _AccountMode.online,
+            )),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.offline_pin_outlined),
+                  tooltip: context.croonText("离线登录"),
+                  onPressed: () => Navigator.pop(context, (
+                    profile: profile,
+                    mode: _AccountMode.offline,
+                  )),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined),
+                  tooltip: context.croonText("编辑"),
+                  onPressed: () => Navigator.pop(context, (
+                    profile: profile,
+                    mode: _AccountMode.edit,
+                  )),
+                ),
+              ],
+            ),
+          ),
+        ListTile(
+          leading: const Icon(Icons.add),
+          title: Text(context.croonText("添加服务器")),
+          onTap: () =>
+              Navigator.pop(context, (profile: null, mode: _AccountMode.edit)),
+        ),
+        if (inSession && vault.selected != null)
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: Text(context.croonText("退出当前账号")),
+            onTap: () async {
+              final confirmed = await Navigator.of(context).push<bool>(
+                MaterialPageRoute(builder: (_) => const _SignOutPage()),
+              );
+              if (confirmed == true && context.mounted) {
+                Navigator.pop(context, (
+                  profile: vault.selected,
+                  mode: _AccountMode.remove,
+                ));
+              }
+            },
+          ),
+      ],
+    ),
+  );
 }
 
 class _SignOutPage extends StatelessWidget {
@@ -322,11 +606,11 @@ class _SignOutPage extends StatelessWidget {
                   backgroundColor: context.colors.error,
                   foregroundColor: context.colors.onError,
                 ),
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () => Navigator.pop<bool>(context, true),
                 child: Text(context.croonText("确认退出")),
               ),
               TextButton(
-                onPressed: () => Navigator.pop(context, false),
+                onPressed: () => Navigator.pop<bool>(context, false),
                 child: Text(context.croonText("取消")),
               ),
             ],

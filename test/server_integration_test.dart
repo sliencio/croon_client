@@ -5,8 +5,10 @@ import 'package:croon_client/src/api.dart';
 import 'package:croon_client/src/audio_cache.dart';
 import 'package:croon_client/src/cache_storage_io.dart';
 import 'package:croon_client/src/playback_device.dart';
+import 'package:croon_client/src/listening_activity.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const server = String.fromEnvironment('CROON_TEST_SERVER');
 
@@ -112,6 +114,54 @@ void main() {
     );
     expect(recent.single['song']['id'], trackId);
     expect(recent.single['position']['platform'], saved.device.platform);
+    expect(await api.identifyServer(), isNotEmpty);
+    expect(restored.serverId, api.serverId);
+    SharedPreferences.setMockInitialValues({});
+    final started = DateTime.now().toUtc().subtract(const Duration(seconds: 3));
+    final snapshot = {
+      'work_id': workId,
+      'track_id': trackId,
+      'started_at': started.toIso8601String(),
+      'touched_at': started.add(const Duration(seconds: 2)).toIso8601String(),
+      'listened_ms': 2000,
+      'offset_ms': 2500,
+      'platform': 'Android',
+      'device_name': 'Pixel',
+    };
+    const eventId = '0123456789abcdef0123456789abcdef';
+    final offline = ActivityOutbox(api, () => false);
+    await offline.enqueue(eventId, snapshot);
+    await offline.enqueue(eventId, {...snapshot, 'listened_ms': 1000});
+    offline.close();
+
+    final online = ActivityOutbox(restored, () => true);
+    addTearDown(online.close);
+    await online.sync();
+    final history = await api.get(
+      '/history/activity',
+      query: {'content_type': 'music'},
+    );
+    final entry = (history['items'] as List).single as Map;
+    expect(entry['position']['platform'], 'Android');
+    expect(entry['position']['device_name'], 'Pixel');
+    expect(entry['song']['id'], trackId);
+    await api.request('PUT', '/history/activity/$eventId', body: snapshot);
+    final statistics = await api.get(
+      '/history/statistics',
+      query: {'content_type': 'music'},
+    );
+    expect(statistics['listened_ms'], 2000);
+    expect(statistics['item_count'], 1);
+    expect(statistics['session_count'], 1);
+    expect((statistics['ranking'] as List).single['listened_ms'], 2000);
+    expect((statistics['days'] as List).single['listened_ms'], 2000);
+    expect(
+      (await api.get(
+        '/history/statistics',
+        query: {'content_type': 'audiobook'},
+      ))['listened_ms'],
+      0,
+    );
     await restored.revokeSession();
     await expectLater(
       restored.restoreSession(),

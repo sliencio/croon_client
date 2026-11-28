@@ -5,23 +5,44 @@ import 'package:just_audio/just_audio.dart';
 import 'api.dart';
 import 'audio_cache.dart';
 import 'localization.dart';
+import 'listening_activity.dart';
 import 'media_controls.dart';
 import 'server_connection.dart';
 
 class ClientState extends ChangeNotifier {
-  ClientState(this.api, {bool offline = false})
-    : cache = AudioCache(api),
-      _openedOffline = offline {
+  ClientState(
+    this.api, {
+    bool offline = false,
+    this.stayOffline = false,
+    this.alternateConnection,
+    bool routeVerified = true,
+  }) : cache = AudioCache(api),
+       _routeVerified = routeVerified,
+       _openedOffline = offline {
     _connection = ServerConnection(
       probe: _probeServer,
+      enabled: !stayOffline,
       initialStatus: offline ? ServerStatus.offline : ServerStatus.online,
       onStatusChanged: _connectionChanged,
       onReachable: () => unawaited(_resumeInterruptedTrack()),
     );
+    _outbox = ActivityOutbox(api, () => !this.offline);
+    if (!offline) unawaited(_outbox.sync());
     cache.addListener(notifyListeners);
     mediaHandler?.attach(this);
     _subscriptions.add(
       player.playerStateStream.listen((state) {
+        final activity = _activity;
+        final playing =
+            _trackReady &&
+            state.playing &&
+            state.processingState == ProcessingState.ready;
+        activity?.setPlaying(playing);
+        if (!playing && activity != null) {
+          unawaited(
+            activity.checkpoint(_outbox, player.position.inMilliseconds),
+          );
+        }
         _watchBuffering(state);
         if (state.processingState == ProcessingState.completed &&
             !_changingTrack) {
@@ -55,12 +76,25 @@ class ClientState extends ChangeNotifier {
     );
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (player.playing) unawaited(saveProgress());
-      if (!offline) unawaited(syncPendingProgress());
+      if (!this.offline) {
+        unawaited(syncPendingProgress());
+        unawaited(_outbox.sync());
+      }
     });
   }
   final CroonApi api;
+  late final ActivityOutbox _outbox;
+  ListeningActivity? _activity;
+
+  Future<void> flushListeningActivity() async {
+    await _activity?.checkpoint(_outbox, player.position.inMilliseconds);
+    await _outbox.sync().timeout(const Duration(seconds: 3), onTimeout: () {});
+  }
+
+  final bool stayOffline;
+  final Future<void> Function()? alternateConnection;
   late final ServerConnection _connection;
-  bool _openedOffline;
+  bool _openedOffline, _routeVerified;
   bool _syncingPending = false;
 
   bool get offline => _connection.status != ServerStatus.online;
@@ -75,15 +109,30 @@ class ClientState extends ChangeNotifier {
   String? playbackIssue;
 
   Future<void> _probeServer() async {
-    final info = await api.request(
-      'GET',
-      '/me',
-      timeout: const Duration(seconds: 4),
-    );
-    if (info is! Map || info['id'] is! num) {
-      throw const FormatException('Invalid server response');
+    if (!_routeVerified && alternateConnection != null) {
+      await alternateConnection!();
+      _routeVerified = true;
+      return;
     }
-    api.member = Map<String, dynamic>.from(info);
+    try {
+      final info = await api.request(
+        'GET',
+        '/me',
+        timeout: const Duration(seconds: 4),
+      );
+      if (info is! Map || info['id'] is! num) {
+        throw const FormatException('Invalid server response');
+      }
+      api.member = Map<String, dynamic>.from(info);
+    } catch (error, stack) {
+      final alternate = alternateConnection;
+      if (alternate == null) rethrow;
+      try {
+        await alternate();
+      } catch (_) {
+        Error.throwWithStackTrace(error, stack);
+      }
+    }
   }
 
   Future<void> reconnect() async => _connection.checkNow();
@@ -93,6 +142,7 @@ class ClientState extends ChangeNotifier {
       _openedOffline = false;
       unawaited(refresh());
       unawaited(syncPendingProgress());
+      unawaited(_outbox.sync());
     }
     if (_resume case final pending? when status == ServerStatus.offline) {
       _resume = (
@@ -179,7 +229,6 @@ class ClientState extends ChangeNotifier {
   final recent = <String, RecentItem?>{};
   Map<int, Map<String, dynamic>> collections = {};
   List<Map<String, dynamic>> sources = [], playlists = [];
-  Map<String, dynamic>? stats;
   final sectionErrors = <String, String>{};
   final _albums = <int, Future<Work>>{};
   List<Map<String, dynamic>> libraryRows = [];
@@ -395,7 +444,6 @@ class ClientState extends ChangeNotifier {
         croonText("歌单与书单"),
         () async => playlists = await api.list('/playlists', 'playlists'),
       ),
-      load(croonText("统计"), () async => stats = await api.get('/stats')),
     ]);
     if (sectionErrors.isNotEmpty) {
       error = croonText("以下内容加载失败：{0}", [
@@ -406,13 +454,26 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<Map<String, dynamic>> loadListeningStatistics(String type) async {
+    await flushListeningActivity();
+    return api.get(
+      '/history/statistics',
+      query: {
+        'content_type': type,
+        'utc_offset': '${DateTime.now().timeZoneOffset.inMinutes}',
+      },
+    );
+  }
+
   Future<({List<RecentItem> items, int total})> loadRecent(
     String type, {
     int offset = 0,
     int limit = 30,
+    bool activity = false,
   }) async {
+    if (activity) await flushListeningActivity();
     final data = await api.get(
-      '/recent',
+      activity && api.serverId != null ? '/history/activity' : '/recent',
       query: {'content_type': type, 'limit': '$limit', 'offset': '$offset'},
     );
     final items = (data['items'] as List? ?? [])
@@ -624,6 +685,7 @@ class ClientState extends ChangeNotifier {
   }) async {
     if (_disposed || index < 0 || index >= tracks.length) return;
     final request = ++_trackRequest;
+    _activity?.setPlaying(false);
     if (saveOld) unawaited(saveProgress());
     _openingTrack = request;
     _wantsPlayback = true;
@@ -686,6 +748,9 @@ class ClientState extends ChangeNotifier {
       if (music && !_localOnly) {
         unawaited(_loadLyrics(work, track.id, lyricsRequest));
       }
+      if (!recovering || _activity?.trackId != track.id) {
+        _activity = ListeningActivity(work.id, track.id);
+      }
       _trackReady = true;
       cache.updatePlayback(work, tracks, index);
       if (_wantsPlayback) {
@@ -733,6 +798,16 @@ class ClientState extends ChangeNotifier {
   void _interrupted({Object? error, Duration? offset}) {
     final track = currentTrack;
     if (_disposed || track == null || !_wantsPlayback) return;
+    final activity = _activity;
+    if (activity != null) {
+      activity.setPlaying(false);
+      unawaited(
+        activity.checkpoint(
+          _outbox,
+          (offset ?? player.position).inMilliseconds,
+        ),
+      );
+    }
     if (!_remoteTrack) {
       if (error != null) {
         this.error = croonText("播放失败：{0}", [error]);
@@ -822,6 +897,7 @@ class ClientState extends ChangeNotifier {
     playbackIssue = null;
     await player.stop();
     await saved;
+    _activity = null;
     notifyListeners();
   }
 
@@ -922,7 +998,17 @@ class ClientState extends ChangeNotifier {
     }
   }
 
-  Future<void> saveProgress({bool finished = false}) {
+  Future<void> saveProgress({bool finished = false}) async {
+    final activity = _activity;
+    final offset = (_resume?.offset ?? _manualRetryOffset ?? player.position)
+        .inMilliseconds;
+    await Future.wait([
+      if (activity != null) activity.checkpoint(_outbox, offset),
+      _savePosition(finished: finished),
+    ]);
+  }
+
+  Future<void> _savePosition({required bool finished}) {
     final work = currentWork, track = currentTrack;
     if (work == null || track == null || !_trackReady) return _saveQueue;
     final offset = (_resume?.offset ?? _manualRetryOffset ?? player.position)
@@ -1049,6 +1135,7 @@ class ClientState extends ChangeNotifier {
     _disposed = true;
     mediaHandler?.detach(this);
     _connection.dispose();
+    _outbox.close();
     _bufferTimeout?.cancel();
     _timer?.cancel();
     _sleepTimer?.cancel();

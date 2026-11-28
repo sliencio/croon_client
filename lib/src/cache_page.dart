@@ -60,11 +60,10 @@ class CachePage extends StatelessWidget {
     required this.state,
     required this.open,
     this.offlineAction,
-    this.logout,
   });
   final ClientState state;
   final Future<void> Function(CachedTrack track) open;
-  final VoidCallback? offlineAction, logout;
+  final VoidCallback? offlineAction;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -76,17 +75,7 @@ class CachePage extends StatelessWidget {
         if (offlineAction != null)
           TextButton(
             onPressed: offlineAction,
-            child: Text(
-              state.sessionExpired
-                  ? context.croonText("重新登录")
-                  : context.croonText("连接其他服务器"),
-            ),
-          ),
-        if (logout != null)
-          IconButton(
-            onPressed: logout,
-            tooltip: context.croonText("退出登录"),
-            icon: const Icon(Icons.logout),
+            child: Text(context.croonText("切换账号")),
           ),
       ],
     ),

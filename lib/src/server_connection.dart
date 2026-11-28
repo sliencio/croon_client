@@ -12,6 +12,7 @@ class ServerConnection {
     required this.onStatusChanged,
     required this.onReachable,
     required ServerStatus initialStatus,
+    this.enabled = true,
   }) : _status = initialStatus {
     _schedule(_status == ServerStatus.online ? heartbeat : retryStart);
   }
@@ -19,6 +20,7 @@ class ServerConnection {
   static const heartbeat = Duration(seconds: 30);
   static const retryStart = Duration(seconds: 3);
 
+  final bool enabled;
   final Future<void> Function() probe;
   final void Function(ServerStatus) onStatusChanged;
   final void Function() onReachable;
@@ -30,7 +32,7 @@ class ServerConnection {
   bool _disposed = false;
 
   Future<bool> checkNow() {
-    if (_disposed || _status == ServerStatus.expired) {
+    if (!enabled || _disposed || _status == ServerStatus.expired) {
       return Future.value(false);
     }
     _timer?.cancel();
@@ -80,7 +82,7 @@ class ServerConnection {
 
   void _schedule(Duration delay) {
     _timer?.cancel();
-    if (!_disposed && _status != ServerStatus.expired) {
+    if (enabled && !_disposed && _status != ServerStatus.expired) {
       _timer = Timer(delay, () => unawaited(checkNow()));
     }
   }

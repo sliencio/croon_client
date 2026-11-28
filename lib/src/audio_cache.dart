@@ -178,9 +178,7 @@ class AudioCache extends ChangeNotifier {
       final id = api.member?['id'];
       if (!supported || id == null) return;
       final namespace = sha256
-          .convert(
-            utf8.encode('${api.baseUri}|$id|${api.member?['handle'] ?? ''}'),
-          )
+          .convert(utf8.encode(api.cacheIdentity))
           .toString();
       final storage = await _openStorage(namespace);
       if (storage == null || _closed) return;

@@ -3,8 +3,9 @@ part of '../main.dart';
 Future<void> _openRecent(
   BuildContext context,
   ClientState state,
-  RecentItem item,
-) async {
+  RecentItem item, {
+  bool fromHistory = false,
+}) async {
   if (item.work.contentType == 'music' && item.song == null) {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -16,7 +17,13 @@ Future<void> _openRecent(
   try {
     final song = item.song;
     if (song == null) {
-      await state.openWork(item.work);
+      await state.openWork(
+        item.work,
+        requestedTrack: fromHistory ? item.position.trackId : null,
+        requestedOffset: fromHistory && item.position.trackId != null
+            ? Duration(milliseconds: item.position.offsetMs)
+            : null,
+      );
     } else {
       await state.openSongs(
         [song],
@@ -63,11 +70,27 @@ class _HistoryPage extends StatelessWidget {
           for (final type in ['audiobook', 'music'])
             _PagedLibraryList<RecentItem>(
               key: PageStorageKey(type),
-              load: (offset) => state.loadRecent(type, offset: offset),
+              load: (offset) =>
+                  state.loadRecent(type, offset: offset, activity: true),
+              section: (context, item) {
+                final date = item.position.touchedAt?.toLocal();
+                if (date == null) return null;
+                return MaterialLocalizations.of(context).formatFullDate(date);
+              },
               itemBuilder: (context, item) {
                 final song = item.song;
-                final title = song?.title ?? item.work.title;
                 final device = item.position.device.label;
+                final time = item.position.touchedAt?.toLocal();
+                final details = [
+                  if (time != null)
+                    MaterialLocalizations.of(context).formatTimeOfDay(
+                      TimeOfDay.fromDateTime(time),
+                      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                        context,
+                      ),
+                    ),
+                  if (device.isNotEmpty) device,
+                ].join(' · ');
                 final subtitle = type == 'music'
                     ? (song?.artist ?? item.work.author).trim()
                     : context.croonText("{0} 集", [item.work.trackCount]);
@@ -79,11 +102,11 @@ class _HistoryPage extends StatelessWidget {
                     trackCoverId: song?.trackCover == true ? song!.id : null,
                   ),
                   title: Text(
-                    title,
+                    song?.title ?? item.work.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  isThreeLine: device.isNotEmpty,
+                  isThreeLine: details.isNotEmpty,
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -94,16 +117,17 @@ class _HistoryPage extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (device.isNotEmpty)
+                      if (details.isNotEmpty)
                         Text(
-                          device,
+                          details,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                     ],
                   ),
                   onTap: () async {
-                    await _openRecent(context, state, item);
+                    await _openRecent(context, state, item, fromHistory: true);
                     if (context.mounted) {
                       await _PagedLibraryList.reload<RecentItem>(context);
                     }
@@ -172,9 +196,11 @@ class _PagedLibraryList<T> extends StatefulWidget {
     super.key,
     required this.load,
     required this.itemBuilder,
+    this.section,
   });
   final Future<({List<T> items, int total})> Function(int offset) load;
   final Widget Function(BuildContext, T item) itemBuilder;
+  final String? Function(BuildContext, T item)? section;
 
   static Future<void> reload<T>(BuildContext context) async {
     await context.findAncestorStateOfType<_PagedLibraryListState<T>>()?._load(
@@ -241,7 +267,29 @@ class _PagedLibraryListState<T> extends State<_PagedLibraryList<T>>
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: _items.length + 1,
         itemBuilder: (context, i) {
-          if (i < _items.length) return widget.itemBuilder(context, _items[i]);
+          if (i < _items.length) {
+            final item = _items[i];
+            final row = widget.itemBuilder(context, item);
+            final section = widget.section?.call(context, item);
+            if (section == null ||
+                (i > 0 &&
+                    section == widget.section?.call(context, _items[i - 1]))) {
+              return row;
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                  child: Text(
+                    section,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                row,
+              ],
+            );
+          }
           return Center(
             child: switch ((_loading, _error, _hasMore)) {
               (true, _, _) => const Padding(
@@ -252,7 +300,7 @@ class _PagedLibraryListState<T> extends State<_PagedLibraryList<T>>
                 children: [
                   Text(context.croonText("加载失败：{0}", [error])),
                   TextButton(
-                    onPressed: _load,
+                    onPressed: () => _load(reset: _items.isEmpty),
                     child: Text(context.croonText("重试")),
                   ),
                 ],
@@ -277,85 +325,238 @@ class _PagedLibraryListState<T> extends State<_PagedLibraryList<T>>
 }
 
 class StatsPage extends StatelessWidget {
-  const StatsPage({super.key, required this.state});
+  const StatsPage({
+    super.key,
+    required this.state,
+    this.initialType = 'audiobook',
+  });
   final ClientState state;
-
-  Widget _column(
-    BuildContext context,
-    String title,
-    List<(String, String)> fields,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        context.croonText(title),
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
-      const SizedBox(height: 12),
-      for (final (key, label) in fields)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: metric(
-            context,
-            context.croonText(label),
-            '${state.stats?[key] ?? _sourceCount(key) ?? '—'}',
-          ),
-        ),
-    ],
-  );
-
-  int? _sourceCount(String key) => switch (key) {
-    'audiobook_sources' =>
-      state.sources
-          .where((row) => (row['content_type'] ?? 'audiobook') == 'audiobook')
-          .length,
-    'music_sources' =>
-      state.sources.where((row) => row['content_type'] == 'music').length,
-    _ => null,
-  };
+  final String initialType;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: state,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(title: Text(context.croonText("媒体库统计"))),
-      body: RefreshIndicator(
-        onRefresh: state.refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(24),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 620),
-                child: Row(
-                  textDirection: TextDirection.ltr,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _column(context, "有声书", [
-                        ('audiobook_works', "作品"),
-                        ('audiobook_sources', "媒体源"),
-                      ]),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _column(context, "音乐", [
-                        ('music_tracks', "歌曲"),
-                        ('music_albums', "专辑"),
-                        ('music_artists', "歌手"),
-                        ('music_sources', "媒体源"),
-                      ]),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 2,
+    initialIndex: initialType == 'music' ? 1 : 0,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(context.croonText("收听统计")),
+        bottom: TabBar(
+          tabs: [
+            Tab(text: context.croonText("有声书")),
+            Tab(text: context.croonText("音乐")),
           ],
         ),
       ),
+      body: TabBarView(
+        children: [
+          for (final type in ['audiobook', 'music'])
+            _ListeningStatsTab(state: state, type: type),
+        ],
+      ),
     ),
   );
+}
+
+class _ListeningStatsTab extends StatefulWidget {
+  const _ListeningStatsTab({required this.state, required this.type});
+
+  final ClientState state;
+  final String type;
+
+  @override
+  State<_ListeningStatsTab> createState() => _ListeningStatsTabState();
+}
+
+class _ListeningStatsTabState extends State<_ListeningStatsTab>
+    with AutomaticKeepAliveClientMixin {
+  late Future<Map<String, dynamic>> _future;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<Map<String, dynamic>> _load() =>
+      widget.state.loadListeningStatistics(widget.type);
+
+  Future<void> _reload() async {
+    final request = _load();
+    setState(() => _future = request);
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder shows the error and retry action.
+    }
+  }
+
+  String _duration(Object? value) {
+    final duration = Duration(milliseconds: (value as num?)?.toInt() ?? 0);
+    if (duration.inHours > 0) {
+      return context.croonText("{0} 小时 {1} 分钟", [
+        duration.inHours,
+        duration.inMinutes.remainder(60),
+      ]);
+    }
+    if (duration.inMinutes > 0) {
+      return context.croonText("{0} 分钟", [duration.inMinutes]);
+    }
+    return context.croonText("{0} 秒", [duration.inSeconds]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return FutureBuilder(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done &&
+            !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return RefreshIndicator(
+          onRefresh: _reload,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20),
+                children: [
+                  if (snapshot.data case final data?)
+                    ..._content(context, data)
+                  else if (snapshot.error case final error?) ...[
+                    Text(
+                      error is ApiException && error.status == 404
+                          ? context.croonText("请更新服务器以查看收听统计。")
+                          : context.croonText("加载失败：{0}", [error]),
+                      textAlign: TextAlign.center,
+                    ),
+                    TextButton(
+                      onPressed: _reload,
+                      child: Text(context.croonText("重试")),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  List<Widget> _content(BuildContext context, Map<String, dynamic> data) {
+    final music = widget.type == 'music';
+    final ranking = (data['ranking'] as List? ?? [])
+        .cast<Map<String, dynamic>>();
+    final days = {
+      for (final row
+          in (data['days'] as List? ?? []).cast<Map<String, dynamic>>())
+        row['date'] as String: row['listened_ms'] as int,
+    };
+    final maximum = days.values.fold<int>(1, (a, b) => a > b ? a : b);
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final dates = [
+      for (var i = 6; i >= 0; i--) today.subtract(Duration(days: i)),
+    ];
+    final titleStyle = Theme.of(context).textTheme.titleMedium;
+
+    return [
+      metric(
+        context,
+        context.croonText("累计收听时长"),
+        _duration(data['listened_ms']),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: metric(
+              context,
+              context.croonText(music ? "听过的歌曲" : "听过的有声书"),
+              '${data['item_count'] ?? 0}',
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: metric(
+              context,
+              context.croonText("播放次数"),
+              '${data['session_count'] ?? 0}',
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 20),
+      Text(context.croonText("近七天收听"), style: titleStyle),
+      const SizedBox(height: 8),
+      for (final date in dates)
+        _day(
+          context,
+          date,
+          days[date.toIso8601String().substring(0, 10)] ?? 0,
+          maximum,
+        ),
+      const SizedBox(height: 20),
+      Text(context.croonText("收听排行"), style: titleStyle),
+      const SizedBox(height: 8),
+      if (ranking.isEmpty) Text(context.croonText("暂无收听统计")),
+      for (final (index, row) in ranking.indexed)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Text('${index + 1}'),
+          title: Text(
+            '${row['title']}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: switch (row['artist']) {
+            final String artist when artist.isNotEmpty => Text(
+              artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            _ => null,
+          },
+          trailing: Text(_duration(row['listened_ms'])),
+        ),
+    ];
+  }
+
+  Widget _day(
+    BuildContext context,
+    DateTime date,
+    int milliseconds,
+    int maximum,
+  ) {
+    final label = MaterialLocalizations.of(context).formatShortDate(date);
+    final duration = _duration(milliseconds);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Text(label),
+          const SizedBox(width: 12),
+          Expanded(
+            child: LinearProgressIndicator(
+              value: milliseconds / maximum,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(6),
+              semanticsLabel: label,
+              semanticsValue: duration,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(duration),
+        ],
+      ),
+    );
+  }
 }
 
 class _AboutPage extends StatefulWidget {

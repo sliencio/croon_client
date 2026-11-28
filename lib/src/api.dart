@@ -13,9 +13,15 @@ class ApiException implements Exception {
 }
 
 class CroonApi {
-  CroonApi(this.baseUri, {http.Client? client})
-    : _client = client ?? http.Client();
-  final Uri baseUri;
+  CroonApi(Uri baseUri, {http.Client? client})
+    : _baseUri = baseUri,
+      cacheAddress = baseUri,
+      _client = client ?? http.Client();
+  Uri _baseUri;
+  Uri get baseUri => _baseUri;
+  Uri cacheAddress;
+  String? cacheServerId;
+  String? serverId;
   final http.Client _client;
   String? token;
   String? rememberToken;
@@ -57,8 +63,10 @@ class CroonApi {
     bool authenticated = true,
     Duration timeout = const Duration(seconds: 20),
     bool retrySession = true,
+    bool followRedirects = true,
   }) async {
-    final request = http.Request(method, uri(path, query));
+    final request = http.Request(method, uri(path, query))
+      ..followRedirects = followRedirects;
     request.headers['Accept'] = 'application/json';
     request.headers['Accept-Language'] = croonLocale.toLanguageTag();
     final requestToken = token;
@@ -84,6 +92,7 @@ class CroonApi {
         query: query,
         timeout: timeout,
         retrySession: false,
+        followRedirects: followRedirects,
       );
     }
     dynamic data;
@@ -111,12 +120,15 @@ class CroonApi {
     String handle,
     String secret, {
     bool remember = false,
+    Duration timeout = const Duration(seconds: 20),
   }) async {
     final data =
         await request(
               'POST',
               '/session',
               authenticated: false,
+              followRedirects: false,
+              timeout: timeout,
               body: {
                 'handle': handle,
                 'secret': secret,
@@ -129,7 +141,12 @@ class CroonApi {
   }
 
   void _applySession(Map<String, dynamic> data) {
+    final identity = data['server_id'] as String?;
+    if (serverId != null && serverId != identity) {
+      throw const FormatException('Server identity mismatch');
+    }
     token = data['token'] as String;
+    serverId = identity;
     member = Map<String, dynamic>.from(data['member'] as Map);
   }
 
@@ -140,7 +157,8 @@ class CroonApi {
       await renewSession(timeout: timeout);
     } else {
       member = Map<String, dynamic>.from(
-        await request('GET', '/me', timeout: timeout) as Map,
+        await request('GET', '/me', timeout: timeout, followRedirects: false)
+            as Map,
       );
     }
   }
@@ -156,9 +174,31 @@ class CroonApi {
       '/session/restore',
       authenticated: false,
       timeout: timeout,
+      followRedirects: false,
       body: {'remember_token': rememberToken},
     );
     _applySession(Map<String, dynamic>.from(data as Map));
+  }
+
+  Future<String?> identifyServer() async {
+    final response = await request(
+      'GET',
+      '/about',
+      authenticated: false,
+      followRedirects: false,
+      timeout: const Duration(seconds: 4),
+    );
+    if (response is! Map || response['name'] != 'croon-server') {
+      throw const FormatException('Invalid server response');
+    }
+    return response['server_id'] as String?;
+  }
+
+  void useConnection(CroonApi connection) {
+    _baseUri = connection.baseUri;
+    token = connection.token;
+    member = connection.member;
+    serverId = connection.serverId;
   }
 
   Future<void> prepareAudioSession() async {
@@ -253,6 +293,9 @@ class CroonApi {
 
   Uri audioUri(int trackId, {bool includeToken = false}) =>
       uri('/tracks/$trackId/audio', includeToken ? {'token': token!} : null);
+  String get cacheIdentity => cacheServerId == null
+      ? "$cacheAddress|${member?['id']}|${member?['handle'] ?? ''}"
+      : "server:$cacheServerId|${member?['id']}";
   Map<String, String> get authorization => {'Authorization': 'Bearer $token'};
   void close() => _client.close();
 }
@@ -356,6 +399,7 @@ class Position {
     this.offsetMs = 0,
     this.revision = 0,
     this.finished = false,
+    this.touchedAt,
     this.device = const PlaybackDevice(''),
   });
   factory Position.fromJson(Map<String, dynamic> json) => Position(
@@ -363,6 +407,7 @@ class Position {
     offsetMs: (json['offset_ms'] as num?)?.toInt() ?? 0,
     revision: (json['revision'] as num?)?.toInt() ?? 0,
     finished: json['finished'] == true,
+    touchedAt: DateTime.tryParse(json['touched_at'] as String? ?? ''),
     device: PlaybackDevice(
       json['platform'] as String? ?? '',
       json['device_name'] as String? ?? '',
@@ -371,6 +416,7 @@ class Position {
   final int? trackId;
   final int offsetMs, revision;
   final bool finished;
+  final DateTime? touchedAt;
   final PlaybackDevice device;
   Map<String, Object?> toJson() => {
     'track_id': trackId,

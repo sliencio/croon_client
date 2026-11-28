@@ -99,10 +99,10 @@ class ClientShell extends StatefulWidget {
   const ClientShell({
     super.key,
     required this.state,
-    required this.onSignedOut,
+    required this.onSwitchAccount,
   });
   final ClientState state;
-  final VoidCallback onSignedOut;
+  final VoidCallback onSwitchAccount;
   @override
   State<ClientShell> createState() => _ClientShellState();
 }
@@ -114,6 +114,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   String musicView = 'songs';
   int? source;
   Timer? _searchDebounce;
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   ClientState get s => widget.state;
   @override
   void initState() {
@@ -124,7 +126,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
       unawaited(s.saveProgress());
     } else if (state == AppLifecycleState.resumed) {
       unawaited(s.cache.refreshNetwork());
@@ -136,6 +139,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _search.dispose();
+    _searchFocus.dispose();
     WidgetsBinding.instance.removeObserver(this);
     s.dispose();
     super.dispose();
@@ -178,8 +183,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         ? CachePage(
             state: s,
             open: openCached,
-            offlineAction: logout,
-            logout: logout,
+            offlineAction: widget.onSwitchAccount,
           )
         : Scaffold(
             body: SafeArea(
@@ -235,6 +239,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             bottomNavigationBar: NavigationBar(
               selectedIndex: tab,
               onDestinationSelected: (v) {
+                if (v != 1) _searchFocus.unfocus();
                 setState(() => tab = v);
                 if (v == 1 &&
                     !s.libraryMatches(contentType, musicView, query, source)) {
@@ -277,6 +282,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           contentType = value.first;
           source = null;
           query = '';
+          _search.clear();
           musicView = 'songs';
         });
         if (tab == 1) loadLibrary(reset: true);
@@ -304,6 +310,25 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           Text(
             context.croonText("让喜欢的声音，陪伴今天。"),
             style: TextStyle(color: context.colors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              alignment: AlignmentDirectional.centerStart,
+              minimumSize: const Size.fromHeight(48),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+            ),
+            icon: const Icon(Icons.search),
+            label: Text(_searchHint),
+            onPressed: () {
+              setState(() => tab = 1);
+              if (!s.libraryMatches(contentType, musicView, query, source)) {
+                unawaited(loadLibrary());
+              }
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && tab == 1) _searchFocus.requestFocus();
+              });
+            },
           ),
           typeSwitch(),
           Text(
@@ -377,52 +402,17 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  music ? context.croonText("音乐概览") : context.croonText("聆听概览"),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+          const SizedBox(height: 18),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.bar_chart_outlined),
+            title: Text(context.croonText("收听统计")),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => StatsPage(state: s, initialType: contentType),
               ),
-              TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => StatsPage(state: s)),
-                ),
-                child: Text(context.croonText("查看详情 ›")),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: metric(
-                  context,
-                  music ? context.croonText("歌曲") : context.croonText("作品"),
-                  '${s.stats?[music ? 'music_tracks' : 'audiobook_works'] ?? '—'}',
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: metric(
-                  context,
-                  music ? context.croonText("专辑") : context.croonText("章节"),
-                  '${s.stats?[music ? 'music_albums' : 'audiobook_tracks'] ?? '—'}',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            context.croonText("这里显示媒体库统计。"),
-            style: TextStyle(
-              color: context.colors.onSurfaceVariant,
-              fontSize: 11,
             ),
           ),
           const SizedBox(height: 26),
@@ -450,6 +440,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ),
     );
   }
+
+  String get _searchHint => contentType == 'music'
+      ? context.croonText("搜索歌曲、歌手、专辑")
+      : context.croonText("搜索作品、作者、演播者");
 
   Future<void> loadLibrary({bool reset = false}) {
     _searchDebounce?.cancel();
@@ -526,9 +520,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     ),
                     typeSwitch(),
                     TextField(
-                      key: ValueKey(contentType),
+                      controller: _search,
+                      focusNode: _searchFocus,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => loadLibrary(reset: true),
                       onChanged: (v) {
-                        query = v.trim();
+                        setState(() => query = v.trim());
                         _searchDebounce?.cancel();
                         _searchDebounce = Timer(
                           const Duration(milliseconds: 300),
@@ -537,14 +534,22 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       },
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
-                        hintText: music
-                            ? context.croonText("搜索歌曲、歌手、专辑")
-                            : context.croonText("搜索作品、作者、演播者"),
+                        hintText: _searchHint,
+                        suffixIcon: _search.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: context.croonText("清除搜索"),
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _search.clear();
+                                  setState(() => query = '');
+                                  loadLibrary(reset: true);
+                                },
+                              ),
                         filled: true,
-                        fillColor: context.colors.secondaryContainer,
+                        fillColor: context.colors.surfaceContainerLow,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
                         ),
                       ),
                     ),
@@ -823,31 +828,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     }
   }
 
-  bool _signingOut = false;
-
-  Future<void> logout() async {
-    if (_signingOut) return;
-    _signingOut = true;
-    try {
-      final confirmed = await Navigator.of(
-        context,
-      ).push<bool>(MaterialPageRoute(builder: (_) => const _SignOutPage()));
-      if (!mounted || confirmed != true) return;
-      await s.saveProgress();
-      await SavedSession.forget();
-      try {
-        await s.api.revokeSession();
-      } catch (_) {
-        // Signing out on this device also works while the server is unavailable.
-      }
-      if (mounted) widget.onSignedOut();
-    } catch (e) {
-      if (mounted) tell(context.croonText("退出登录失败：{0}", [e]));
-    } finally {
-      _signingOut = false;
-    }
-  }
-
   Widget settings() => ListView(
     padding: const EdgeInsets.all(24),
     children: [
@@ -897,10 +877,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ),
       entry(
         Icons.bar_chart,
-        context.croonText("媒体库统计"),
+        context.croonText("收听统计"),
         () => Navigator.push(
           context,
-          MaterialPageRoute<void>(builder: (_) => StatsPage(state: s)),
+          MaterialPageRoute<void>(
+            builder: (_) => StatsPage(state: s, initialType: contentType),
+          ),
         ),
       ),
       entry(
@@ -950,7 +932,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
         ),
       ),
-      entry(Icons.logout, context.croonText("退出登录"), logout),
+      entry(
+        Icons.switch_account_outlined,
+        context.croonText("切换账号"),
+        widget.onSwitchAccount,
+      ),
     ],
   );
   Widget entry(IconData icon, String name, VoidCallback action) => Padding(
