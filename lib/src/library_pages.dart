@@ -384,7 +384,7 @@ class _AboutPageState extends State<_AboutPage> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(context.croonText("客户端版本")),
-              subtitle: const Text('0.2.2'),
+              subtitle: const Text('0.2.4'),
             ),
             FutureBuilder<Map<String, dynamic>>(
               future: _serverInfo,
