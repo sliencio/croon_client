@@ -40,7 +40,7 @@ class _Download {
   _Download(this.work, this.track, {required this.automatic});
   final Work work;
   final Track track;
-  String get label => work.contentType == 'music'
+  String get label => work.contentType != 'audiobook'
       ? track.title
       : track.ordinal > 0
       ? formatChapterLabel(track.ordinal)
@@ -55,6 +55,7 @@ class _Download {
 class AudioCache extends ChangeNotifier {
   AudioCache(
     this.api, {
+    this.podcasts = false,
     http.Client? client,
     Connectivity? connectivity,
     Future<CacheStorage?> Function(String)? openStorage,
@@ -65,6 +66,7 @@ class AudioCache extends ChangeNotifier {
   }
 
   final CroonApi api;
+  final bool podcasts;
   final http.Client _client;
   final Connectivity _connectivity;
   final Future<CacheStorage?> Function(String) _openStorage;
@@ -184,7 +186,11 @@ class AudioCache extends ChangeNotifier {
       final id = api.member?['id'];
       if (!supported || id == null) return;
       final namespace = sha256
-          .convert(utf8.encode(api.cacheIdentity))
+          .convert(
+            utf8.encode(
+              podcasts ? 'podcasts/${api.cacheIdentity}' : api.cacheIdentity,
+            ),
+          )
           .toString();
       final storage = await _openStorage(namespace);
       if (storage == null || _closed) return;
@@ -383,7 +389,9 @@ class AudioCache extends ChangeNotifier {
       if (job.abort.isCompleted) return;
       final request = http.AbortableRequest(
         'GET',
-        api.audioUri(job.track.id),
+        podcasts
+            ? api.uri('/podcast-episodes/${job.track.id}/audio')
+            : api.audioUri(job.track.id),
         abortTrigger: job.abort.future,
       );
       request.headers.addAll(api.authorization);
@@ -400,6 +408,7 @@ class AudioCache extends ChangeNotifier {
       if (response.statusCode != 200 ||
           (mime != null &&
               !mime.startsWith('audio/') &&
+              mime != 'application/ogg' &&
               mime != 'application/octet-stream')) {
         _cancel(job);
         throw ApiException(
@@ -414,6 +423,7 @@ class AudioCache extends ChangeNotifier {
         'audio/flac': 'flac',
         'audio/x-flac': 'flac',
         'audio/ogg': 'ogg',
+        'application/ogg': 'ogg',
         'audio/opus': 'opus',
         'audio/x-ape': 'ape',
         'audio/wav': 'wav',

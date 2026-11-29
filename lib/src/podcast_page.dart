@@ -10,9 +10,11 @@ class _PodcastsPage extends StatefulWidget {
 
 class _PodcastsPageState extends State<_PodcastsPage> {
   CroonApi get api => widget.state.api;
-  List<Map<String, dynamic>> _feeds = [], _episodes = [];
+  AudioCache get cache => widget.state.podcastCache;
+  bool get offline => widget.state.offline;
+  List<Map<String, dynamic>> _feeds = [], _episodes = [], _continuing = [];
   int _feed = 0, _offset = 0;
-  static const _limit = 30;
+  static const _queue = -1, _downloads = -2, _limit = 30;
   bool _busy = false;
   Object? _error;
 
@@ -23,20 +25,54 @@ class _PodcastsPageState extends State<_PodcastsPage> {
   }
 
   Future<void> _reload() async {
+    if (offline) {
+      await cache.ready;
+      return;
+    }
+    final endpoint = switch (_feed) {
+      _queue => '/podcast-queue',
+      0 || _downloads => '/podcasts/episodes',
+      _ => '/podcasts/$_feed/episodes',
+    };
     final results = await Future.wait([
       api.list('/podcasts', 'feeds'),
-      api.list(
-        _feed == 0 ? '/podcast-queue' : '/podcasts/$_feed/episodes',
-        'episodes',
-        query: {'limit': '$_limit', 'offset': '$_offset'},
-      ),
+      if (_feed != _downloads)
+        api.list(
+          endpoint,
+          'episodes',
+          query: {'limit': '$_limit', 'offset': '$_offset'},
+        )
+      else
+        Future.value(<Map<String, dynamic>>[]),
+      if (_feed == 0 && _offset == 0)
+        api.list(
+          '/podcasts/episodes',
+          'episodes',
+          query: {'view': 'continue', 'limit': '5'},
+        )
+      else
+        Future.value(<Map<String, dynamic>>[]),
     ]);
     if (!mounted) return;
     setState(() {
       _feeds = results[0];
       _episodes = results[1];
+      _continuing = results[2];
     });
   }
+
+  List<Map<String, dynamic>> get _localEpisodes => [
+    for (final entry in cache.entries)
+      {
+        'id': entry.track.id,
+        'title': entry.track.title,
+        'feed_id': entry.work.id,
+        'feed_title': entry.work.title,
+        'offset_seconds':
+            (cache.localPosition(entry.track.id)?.offsetMs ?? 0) ~/ 1000,
+        'finished': cache.localPosition(entry.track.id)?.finished ?? false,
+      },
+  ];
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -66,12 +102,14 @@ class _PodcastsPageState extends State<_PodcastsPage> {
     );
     if (result == null || !mounted) return;
     await _run(() async {
-      await api.request(
+      final response = await api.request(
         'POST',
         '/podcasts',
         body: {'url': result},
         timeout: const Duration(seconds: 40),
       );
+      _feed = (response as Map?)?['id'] as int? ?? 0;
+      _offset = 0;
       await _reload();
     });
   }
@@ -107,7 +145,16 @@ class _PodcastsPageState extends State<_PodcastsPage> {
     );
     if (confirm != true || !mounted) return;
     await _run(() async {
-      await api.request('DELETE', '/podcasts/$_feed');
+      final feed = _feed;
+      await api.request('DELETE', '/podcasts/$feed');
+      for (final episode in _episodes) {
+        if (episode['feed_id'] == feed) cache.cancel(episode['id'] as int);
+      }
+      for (final entry in cache.entries.where(
+        (entry) => entry.work.id == feed,
+      )) {
+        await cache.remove(entry.track.id);
+      }
       _feed = _offset = 0;
       await _reload();
     });
@@ -117,115 +164,173 @@ class _PodcastsPageState extends State<_PodcastsPage> {
     await widget.state.pausePlayback();
     if (!mounted) return;
     final start = _episodes.indexOf(episode);
-    final queue = _feed == 0
-        ? _episodes
-              .skip(start)
-              .where((item) => item['downloaded'] == true)
-              .toList()
+    final queue = _feed == _queue && start >= 0 && !offline
+        ? _episodes.skip(start).toList()
         : [episode];
+    final closed = Completer<void>();
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => _PodcastPlayer(api: api, queue: queue),
+        builder: (_) => _PodcastPlayer(
+          state: widget.state,
+          queue: queue,
+          onClosed: closed.complete,
+        ),
       ),
     );
+    await closed.future;
+    if (!mounted) return;
     await _reload();
   });
 
   Widget _episode(Map<String, dynamic> episode) {
     final id = episode['id'] as int;
     final path = '/podcast-episodes/$id';
-    final downloaded = episode['downloaded'] == true;
+    final downloaded = cache.supported
+        ? cache.contains(id)
+        : episode['downloaded'] == true;
+    final downloading = cache.downloading(id);
     final queued = (episode['queued_at'] as num? ?? 0) > 0;
-    final offset = (episode['offset_seconds'] as int?) ?? 0;
+    final offset = episode['finished'] == true
+        ? 0
+        : (episode['offset_seconds'] as int? ?? 0);
+    final subtitle = [
+      if (episode['feed_title'] case final String name when name.isNotEmpty)
+        name,
+      if (offset > 0) formatDuration(Duration(seconds: offset)),
+      if (downloaded && cache.supported) context.croonText("已下载"),
+    ].join(' · ');
     return ListTile(
       title: Text(episode['title'] as String? ?? ''),
-      subtitle: offset > 0
-          ? Text(formatDuration(Duration(seconds: offset)))
-          : null,
-      onTap: downloaded && !_busy ? () => _play(episode) : null,
-      leading: Icon(downloaded ? Icons.play_circle_outline : Icons.podcasts),
-      trailing: PopupMenuButton<String>(
-        enabled: !_busy,
-        onSelected: (action) => _run(() async {
-          if (action == 'queue') {
-            await api.request('PATCH', path, body: {'queued': !queued});
-          } else {
-            await api.request(
-              downloaded ? 'DELETE' : 'POST',
-              '$path/download',
-              timeout: const Duration(minutes: 9),
-            );
-          }
-          await _reload();
-        }),
-        itemBuilder: (context) => [
-          PopupMenuItem(
-            value: 'download',
-            child: Text(context.croonText(downloaded ? "删除下载" : "下载")),
-          ),
-          PopupMenuItem(
-            value: 'queue',
-            child: Text(context.croonText(queued ? "移出队列" : "加入队列")),
-          ),
-        ],
-      ),
+      subtitle: subtitle.isEmpty ? null : Text(subtitle),
+      onTap: _busy ? null : () => _play(episode),
+      leading: const Icon(Icons.play_circle_outline),
+      trailing: downloading
+          ? IconButton(
+              tooltip: context.croonText("取消"),
+              onPressed: () => cache.cancel(id),
+              icon: const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          : PopupMenuButton<String>(
+              tooltip: context.croonText("更多"),
+              enabled: !_busy,
+              onSelected: (action) => _run(() async {
+                if (action == 'queue') {
+                  await api.request('PATCH', path, body: {'queued': !queued});
+                } else if (cache.supported) {
+                  if (downloaded) {
+                    await cache.remove(id);
+                  } else {
+                    await cache.enqueue(
+                      Work.fromJson({
+                        'id': episode['feed_id'],
+                        'source_id': episode['feed_id'],
+                        'title': episode['feed_title'],
+                        'content_type': 'podcast',
+                      }),
+                      Track.fromJson(episode),
+                    );
+                  }
+                } else {
+                  await api.request(
+                    downloaded ? 'DELETE' : 'POST',
+                    '$path/download',
+                    timeout: const Duration(minutes: 9),
+                  );
+                }
+                await _reload();
+              }),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'download',
+                  child: Text(context.croonText(downloaded ? "删除下载" : "下载")),
+                ),
+                if (!offline)
+                  PopupMenuItem(
+                    value: 'queue',
+                    child: Text(context.croonText(queued ? "移出队列" : "加入队列")),
+                  ),
+              ],
+            ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([cache, widget.state]),
+    builder: (context, _) => _buildPage(context),
+  );
+
+  Widget _buildPage(BuildContext context) {
     final feed = _feeds.where((item) => item['id'] == _feed).firstOrNull;
+    final localList = offline || _feed == _downloads;
+    final episodes = localList ? _localEpisodes : _episodes;
     return Scaffold(
       appBar: AppBar(
         title: Text(context.croonText("播客")),
         actions: [
-          IconButton(
-            tooltip: context.croonText("订阅"),
-            onPressed: _busy ? null : _subscribe,
-            icon: const Icon(Icons.add),
-          ),
+          if (!offline)
+            IconButton(
+              tooltip: context.croonText("订阅"),
+              onPressed: _busy ? null : _subscribe,
+              icon: const Icon(Icons.add),
+            ),
         ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_busy) const LinearProgressIndicator(),
-          if (_error != null)
+          if (_error != null || cache.error != null)
             ListTile(
-              title: Text('$_error'),
+              title: Text('${_error ?? cache.error}'),
               trailing: TextButton(
-                onPressed: _busy ? null : () => _run(_reload),
+                onPressed: _busy
+                    ? null
+                    : () => _run(cache.canRetry ? cache.retry : _reload),
                 child: Text(context.croonText("重试")),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: DropdownButton<int>(
-              isExpanded: true,
-              value: feed == null ? 0 : _feed,
-              items: [
-                DropdownMenuItem(
-                  value: 0,
-                  child: Text(context.croonText("播放队列")),
-                ),
-                for (final item in _feeds)
+          if (!offline)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: DropdownButton<int>(
+                isExpanded: true,
+                value: _feed <= 0 || feed != null ? _feed : 0,
+                items: [
                   DropdownMenuItem(
-                    value: item['id'] as int,
-                    child: Text(
-                      item['title'] as String,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    value: 0,
+                    child: Text(context.croonText("最新节目")),
                   ),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (value) {
-                      if (value != null) _select(value, 0);
-                    },
+                  DropdownMenuItem(
+                    value: _queue,
+                    child: Text(context.croonText("播放队列")),
+                  ),
+                  if (cache.supported)
+                    DropdownMenuItem(
+                      value: _downloads,
+                      child: Text(context.croonText("已下载")),
+                    ),
+                  for (final item in _feeds)
+                    DropdownMenuItem(
+                      value: item['id'] as int,
+                      child: Text(
+                        item['title'] as String,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (value) {
+                        if (value != null) _select(value, 0);
+                      },
+              ),
             ),
-          ),
-          if (feed != null)
+          if (!offline && feed != null)
             ListTile(
               title: Text(feed['title'] as String),
               subtitle: (feed['last_error'] as String?)?.isNotEmpty == true
@@ -269,16 +374,37 @@ class _PodcastsPageState extends State<_PodcastsPage> {
             ),
           Expanded(
             child: ListView.builder(
-              itemCount: _episodes.length + 1,
+              itemCount:
+                  episodes.length +
+                  1 +
+                  (localList
+                      ? 0
+                      : _continuing.length + (_continuing.isEmpty ? 0 : 2)),
               itemBuilder: (context, index) {
-                if (index < _episodes.length) return _episode(_episodes[index]);
-                if (_episodes.isEmpty && !_busy && _error == null) {
+                if (!localList && _continuing.isNotEmpty) {
+                  if (index == 0 || index == _continuing.length + 1) {
+                    return ListTile(
+                      title: Text(
+                        context.croonText(index == 0 ? "继续收听" : "最新节目"),
+                      ),
+                    );
+                  }
+                  if (index <= _continuing.length) {
+                    return _episode(_continuing[index - 1]);
+                  }
+                  index -= _continuing.length + 2;
+                }
+                if (index < episodes.length) return _episode(episodes[index]);
+                if (episodes.isEmpty && !_busy && _error == null) {
                   return ListTile(
                     title: Text(
-                      context.croonText(_feed == 0 ? "队列为空" : "暂无节目"),
+                      context.croonText(
+                        _feed == _queue && !offline ? "队列为空" : "暂无节目",
+                      ),
                     ),
                   );
                 }
+                if (localList) return const SizedBox.shrink();
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
@@ -400,9 +526,14 @@ class _PodcastSettingsDialogState extends State<_PodcastSettingsDialog> {
 }
 
 class _PodcastPlayer extends StatefulWidget {
-  const _PodcastPlayer({required this.api, required this.queue});
-  final CroonApi api;
+  const _PodcastPlayer({
+    required this.state,
+    required this.queue,
+    required this.onClosed,
+  });
+  final ClientState state;
   final List<Map<String, dynamic>> queue;
+  final VoidCallback onClosed;
 
   @override
   State<_PodcastPlayer> createState() => _PodcastPlayerState();
@@ -414,17 +545,20 @@ class _PodcastPlayerState extends State<_PodcastPlayer> {
   late final Timer _checkpoint;
   Future<void> _writes = Future.value();
   int _index = 0, _last = 0;
+  bool _lastFinished = false;
   bool _ready = false, _opening = false;
   Object? _error;
   int get _id => widget.queue[_index]['id'] as int;
   String get _path => '/podcast-episodes/$_id';
+  CroonApi get api => widget.state.api;
+  AudioCache get cache => widget.state.podcastCache;
 
   @override
   void initState() {
     super.initState();
     _states = _player.processingStateStream.listen((status) {
       if (status == ProcessingState.completed && _ready && !_opening) {
-        _save();
+        _save(finished: true);
         if (_index + 1 < widget.queue.length) {
           unawaited(_open(_index + 1));
         } else {
@@ -436,16 +570,32 @@ class _PodcastPlayerState extends State<_PodcastPlayer> {
     unawaited(_open(0));
   }
 
-  void _save() {
+  void _save({bool finished = false}) {
     if (!_ready) return;
     final seconds = _player.position.inSeconds;
-    if (seconds == _last) return;
+    finished = finished || _player.processingState == ProcessingState.completed;
+    if (seconds == _last && finished == _lastFinished) return;
     _last = seconds;
+    _lastFinished = finished;
+    cache.rememberPosition(
+      _id,
+      Position(
+        trackId: _id,
+        offsetMs: seconds * 1000,
+        finished: finished,
+        touchedAt: DateTime.now().toUtc(),
+      ),
+    );
+    if (widget.state.offline) return;
     final endpoint = _path;
-    final api = widget.api;
     _writes = _writes.then((_) async {
       try {
-        await api.request('PATCH', endpoint, body: {'offset_seconds': seconds});
+        await api.request(
+          'PATCH',
+          endpoint,
+          body: {'offset_seconds': seconds, 'finished': finished},
+          timeout: const Duration(seconds: 5),
+        );
       } catch (_) {
         // Playback remains available if a progress checkpoint fails.
       }
@@ -461,25 +611,45 @@ class _PodcastPlayerState extends State<_PodcastPlayer> {
       _index = index;
     });
     try {
-      if (kIsWeb) await widget.api.prepareAudioSession();
+      final local = await cache.uriFor(_id);
+      if (local == null) await api.prepareAudioSession();
       if (!mounted) return;
-      final target = widget.api.uri(
-        '$_path/audio',
-        kIsWeb ? {'token': widget.api.token ?? ''} : null,
-      );
+      final target =
+          local ??
+          api.uri('$_path/audio', kIsWeb ? {'token': api.token ?? ''} : null);
       final duration = await _player.setAudioSource(
         AudioSource.uri(
           target,
-          headers: kIsWeb ? null : widget.api.authorization,
+          headers: local != null || kIsWeb ? null : api.authorization,
         ),
       );
       if (!mounted) return;
-      final saved = widget.queue[index]['offset_seconds'] as int? ?? 0;
+      final episode = widget.queue[index];
+      final cached = cache.localPosition(_id);
+      final remoteTime = DateTime.tryParse(
+        episode['played_at'] as String? ?? '',
+      );
+      final preferLocal =
+          cached != null &&
+          (widget.state.offline ||
+              (cached.touchedAt?.isAfter(
+                    remoteTime ?? DateTime.fromMillisecondsSinceEpoch(0),
+                  ) ??
+                  false));
+      final finished = preferLocal
+          ? cached.finished
+          : episode['finished'] == true;
+      final saved = finished
+          ? 0
+          : preferLocal
+          ? cached.offsetMs ~/ 1000
+          : episode['offset_seconds'] as int? ?? 0;
       if (saved > 0 && (duration == null || saved < duration.inSeconds)) {
         await _player.seek(Duration(seconds: saved));
       }
       if (!mounted) return;
       _last = _player.position.inSeconds;
+      _lastFinished = finished;
       _ready = true;
       unawaited(_start());
     } catch (error) {
@@ -500,6 +670,7 @@ class _PodcastPlayerState extends State<_PodcastPlayer> {
   @override
   void dispose() {
     _save();
+    unawaited(_writes.whenComplete(widget.onClosed));
     _checkpoint.cancel();
     unawaited(_states.cancel());
     unawaited(_player.dispose());

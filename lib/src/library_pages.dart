@@ -1120,94 +1120,172 @@ class _SourcesPageState extends State<SourcesPage> {
     }
   }
 
+  Widget _sourceCard(Map<String, dynamic> source) {
+    final id = source['id'] as int;
+    final kind = source['kind'] as String? ?? 'local';
+    final enabled = source['enabled'] != false;
+    final busy = scanning.contains(id);
+    final path = source['root_path'] as String? ?? '';
+    final scanDate = DateTime.tryParse(source['scanned_at'] as String? ?? '');
+    final status = scanDate == null
+        ? context.croonText("未扫描")
+        : context.croonText("已扫描：{0}", [
+            MaterialLocalizations.of(
+              context,
+            ).formatCompactDate(scanDate.toLocal()),
+          ]);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      color: context.colors.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: context.colors.secondaryContainer,
+              child: Icon(
+                kind == 'webdav' ? Icons.cloud_outlined : Icons.folder_outlined,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${source['title']}',
+                    style: Theme.of(context).textTheme.titleSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (path.isNotEmpty)
+                    Tooltip(
+                      message: path,
+                      child: Text(
+                        path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  Text(
+                    [
+                      _sourceKind(context, kind),
+                      enabled ? status : context.croonText("已停用"),
+                    ].join(' · '),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            if (admin) ...[
+              IconButton(
+                tooltip: context.croonText("扫描"),
+                onPressed: enabled && !busy ? () => _scan(id) : null,
+                icon: busy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync),
+              ),
+              PopupMenuButton<String>(
+                tooltip: context.croonText("更多"),
+                enabled: !busy,
+                onSelected: (action) {
+                  if (action == 'edit') {
+                    unawaited(_edit(source));
+                  } else {
+                    unawaited(_delete(source));
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Text(context.croonText("编辑")),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(context.croonText("删除")),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: state,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: Text(context.croonText("媒体源")),
-        actions: [
-          IconButton(
-            onPressed: _reload,
-            icon: const Icon(Icons.refresh),
-            tooltip: context.croonText("刷新"),
+    builder: (context, _) {
+      final groups = [
+        for (final (type, label) in [('audiobook', "有声书"), ('music', "音乐")])
+          (
+            label: label,
+            sources: state.sources.where(
+              (item) => (item['content_type'] ?? 'audiobook') == type,
+            ),
           ),
-          if (admin)
+      ];
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(context.croonText("媒体源")),
+          actions: [
             IconButton(
-              onPressed: _edit,
-              icon: const Icon(Icons.add),
-              tooltip: context.croonText("添加媒体源"),
+              onPressed: _reload,
+              icon: const Icon(Icons.refresh),
+              tooltip: context.croonText("刷新"),
             ),
-        ],
-      ),
-      body: state.sources.isEmpty
-          ? Center(child: Text(context.croonText("暂无媒体源")))
-          : ListView.builder(
-              itemCount: state.sources.length,
-              itemBuilder: (context, index) {
-                final source = state.sources[index];
-                final id = source['id'] as int;
-                final kind = source['kind'] as String? ?? 'local';
-                return ListTile(
-                  leading: Icon(Icons.storage, color: context.colors.primary),
-                  title: Text(
-                    '${source['title']}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    [
-                      if (source['content_type'] == 'music')
-                        context.croonText("音乐")
-                      else
-                        context.croonText("有声书"),
-                      _sourceKind(context, kind),
-                      if (source['enabled'] == false) context.croonText("已停用"),
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: admin
-                      ? PopupMenuButton<String>(
-                          enabled: !scanning.contains(id),
-                          icon: scanning.contains(id)
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.more_vert),
-                          onSelected: (action) {
-                            switch (action) {
-                              case 'scan':
-                                unawaited(_scan(id));
-                              case 'edit':
-                                unawaited(_edit(source));
-                              case 'delete':
-                                unawaited(_delete(source));
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'scan',
-                              child: Text(context.croonText("扫描")),
+            if (admin)
+              IconButton(
+                onPressed: _edit,
+                icon: const Icon(Icons.add),
+                tooltip: context.croonText("添加媒体源"),
+              ),
+          ],
+        ),
+        body: state.sources.isEmpty
+            ? Center(
+                child: admin
+                    ? FilledButton.icon(
+                        onPressed: _edit,
+                        icon: const Icon(Icons.add),
+                        label: Text(context.croonText("添加媒体源")),
+                      )
+                    : Text(context.croonText("暂无媒体源")),
+              )
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: RefreshIndicator(
+                    onRefresh: _reload,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                      children: [
+                        for (final group in groups)
+                          if (group.sources.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+                              child: Text(
+                                context.croonText(group.label),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
                             ),
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Text(context.croonText("编辑")),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text(context.croonText("删除")),
-                            ),
+                            ...group.sources.map(_sourceCard),
                           ],
-                        )
-                      : null,
-                );
-              },
-            ),
-    ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+      );
+    },
   );
 }
 

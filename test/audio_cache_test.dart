@@ -70,13 +70,14 @@ void main() {
     addTearDown(network.updates.close);
     final requests = <String>[];
     final namespaces = <String>[];
-    AudioCache cacheFor(int id) {
+    AudioCache cacheFor(int id, {bool podcasts = false}) {
       final api = CroonApi(Uri.parse('https://example.com/croon'))
         ..token = 'temporary'
         ..member = {'id': id, 'handle': 'reader$id'};
       addTearDown(api.close);
       return AudioCache(
         api,
+        podcasts: podcasts,
         connectivity: network,
         openStorage: (namespace) async {
           namespaces.add(namespace);
@@ -150,6 +151,25 @@ void main() {
     expect(other.entries, isEmpty);
     expect(namespaces.first, namespaces[1]);
     expect(namespaces[1], isNot(namespaces.last));
+
+    final podcastCache = cacheFor(1, podcasts: true);
+    addTearDown(podcastCache.dispose);
+    await podcastCache.ready;
+    expect(podcastCache.entries, isEmpty);
+    expect(namespaces.last, isNot(namespaces.first));
+    final feed = _work(1, 'podcast');
+    final episode = _track(11);
+    await podcastCache.enqueue(feed, episode);
+    await _settle(podcastCache);
+    expect(requests.last, '/croon/podcast-episodes/11/audio');
+    expect(await File.fromUri((await podcastCache.uriFor(11))!).readAsBytes(), [
+      1,
+      2,
+      3,
+      4,
+    ]);
+    await podcastCache.trackCompleted(feed, episode);
+    expect(podcastCache.contains(episode.id), isTrue);
   });
 
   test('短响应不会变成可播放缓存', () async {

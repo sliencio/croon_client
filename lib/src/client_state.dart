@@ -222,6 +222,9 @@ class ClientState extends ChangeNotifier {
   }
 
   final AudioCache cache;
+  AudioCache? _podcastCache;
+  AudioCache get podcastCache =>
+      _podcastCache ??= AudioCache(api, podcasts: true);
   bool _localOnly = false;
   bool playbackEnded = false;
   String? lyrics;
@@ -1439,6 +1442,7 @@ class ClientState extends ChangeNotifier {
     }
     cache.removeListener(notifyListeners);
     cache.dispose();
+    _podcastCache?.dispose();
     unawaited(player.dispose());
     api.close();
     super.dispose();

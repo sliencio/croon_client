@@ -385,6 +385,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final requests = <String>[];
+    var subscribed = false;
     const longSource = '这是一个特别长的有声书媒体源名称';
     final sources = <Map<String, dynamic>>[
       {
@@ -458,6 +459,31 @@ void main() {
           data = {};
         case '/playlists':
           data = {'playlists': []};
+        case '/podcasts':
+          if (request.method == 'POST') {
+            subscribed = true;
+            data = {'id': 9};
+          } else {
+            data = {
+              'feeds': [
+                if (subscribed) {'id': 9, 'title': '播客测试频道'},
+              ],
+            };
+          }
+        case '/podcasts/episodes':
+          data = {'episodes': []};
+        case '/podcasts/9/episodes':
+          data = {
+            'episodes': [
+              {
+                'id': 20,
+                'feed_id': 9,
+                'feed_title': '播客测试频道',
+                'title': '播客测试节目',
+                'downloaded': false,
+              },
+            ],
+          };
         case '/music/songs':
           data = {
             'songs': [
@@ -600,6 +626,24 @@ void main() {
     await tester.pumpAndSettle();
     expectFiltersOnOneRow();
     expect(tester.takeException(), isNull);
+    await tester.tap(find.text('播客'));
+    await tester.pumpAndSettle();
+    expect(find.text('最新节目'), findsOneWidget);
+    await tester.tap(find.byTooltip('订阅'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).last,
+      'https://example.com/rss',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '订阅'));
+    await tester.pumpAndSettle();
+    expect(requests, contains('GET /podcasts/9/episodes'));
+    expect(find.text('播客测试节目'), findsOneWidget);
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, '播客测试节目')).onTap,
+      isNotNull,
+    );
   });
   testWidgets('宽窗口使用侧边导航栏，窄窗口使用底部导航栏', (tester) async {
     final app = CroonApp(

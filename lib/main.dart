@@ -423,7 +423,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget typeSwitch() => Padding(
+  Widget typeSwitch({bool showPodcasts = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: SegmentedButton<String>(
       showSelectedIcon: false,
@@ -433,9 +433,19 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           label: Text(context.croonText("有声书")),
         ),
         ButtonSegment(value: 'music', label: Text(context.croonText("音乐"))),
+        if (showPodcasts)
+          ButtonSegment(value: 'podcast', label: Text(context.croonText("播客"))),
       ],
       selected: {contentType},
       onSelectionChanged: (value) {
+        if (value.single == 'podcast') {
+          _searchFocus.unfocus();
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => _PodcastsPage(state: s)),
+          );
+          return;
+        }
         setState(() {
           contentType = value.first;
           source = null;
@@ -872,7 +882,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             color: context.colors.onSurfaceVariant,
                           ),
                         ),
-                        typeSwitch(),
+                        typeSwitch(showPodcasts: true),
                         _libraryFilters(),
                         if (music)
                           Wrap(
@@ -1309,7 +1319,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         ),
                       ],
                     ),
-                    typeSwitch(),
+                    typeSwitch(showPodcasts: true),
                     TextField(
                       controller: _search,
                       focusNode: _searchFocus,
@@ -1468,18 +1478,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               MaterialPageRoute<void>(builder: (_) => BookmarksPage(state: s)),
             ),
           ),
-          if (!s.offline)
-            entry(
-              Icons.podcasts,
-              context.croonText("播客"),
-              () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => _PodcastsPage(state: s),
-                ),
-              ),
-            ),
-
           const SizedBox(height: 12),
           entry(
             Icons.info_outline,

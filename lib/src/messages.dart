@@ -1,6 +1,10 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "最新节目": "Latest episodes",
+    "已下载": "Downloaded",
+    "未扫描": "Not scanned",
+    "已扫描：{0}": "Last scan: {0}",
     "界面语言": "Interface language",
     "通用": "General",
     "媒体与离线": "Media and offline",
@@ -314,6 +318,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "最新节目": "Últimos episodios",
+    "已下载": "Descargado",
+    "未扫描": "Sin escanear",
+    "已扫描：{0}": "Último escaneo: {0}",
     "界面语言": "Idioma de la interfaz",
     "通用": "General",
     "媒体与离线": "Medios y descargas",
@@ -617,6 +625,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "最新节目": "नवीनतम एपिसोड",
+    "已下载": "डाउनलोड हो गया",
+    "未扫描": "स्कैन नहीं किया गया",
+    "已扫描：{0}": "अंतिम स्कैन: {0}",
     "界面语言": "इंटरफ़ेस की भाषा",
     "通用": "सामान्य",
     "媒体与离线": "मीडिया और ऑफ़लाइन",
@@ -915,6 +927,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "最新节目": "أحدث الحلقات",
+    "已下载": "تم التنزيل",
+    "未扫描": "لم يُفحص",
+    "已扫描：{0}": "آخر فحص: {0}",
     "界面语言": "لغة الواجهة",
     "通用": "عام",
     "媒体与离线": "الوسائط والتنزيلات",
@@ -1211,6 +1227,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "最新节目": "Derniers épisodes",
+    "已下载": "Téléchargé",
+    "未扫描": "Non analysé",
+    "已扫描：{0}": "Dernière analyse : {0}",
     "界面语言": "Langue de l’interface",
     "通用": "Général",
     "媒体与离线": "Médias et téléchargements",
@@ -1518,6 +1538,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "最新节目": "Episódios recentes",
+    "已下载": "Baixado",
+    "未扫描": "Não verificado",
+    "已扫描：{0}": "Última verificação: {0}",
     "界面语言": "Idioma da interface",
     "通用": "Geral",
     "媒体与离线": "Mídia e downloads",
@@ -1819,6 +1843,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "最新节目": "Последние выпуски",
+    "已下载": "Загружено",
+    "未扫描": "Не сканировалось",
+    "已扫描：{0}": "Последнее сканирование: {0}",
     "界面语言": "Язык интерфейса",
     "通用": "Общие",
     "媒体与离线": "Медиа и загрузки",
@@ -2118,6 +2146,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "最新节目": "最新のエピソード",
+    "已下载": "ダウンロード済み",
+    "未扫描": "未スキャン",
+    "已扫描：{0}": "最終スキャン: {0}",
     "界面语言": "表示言語",
     "通用": "一般",
     "媒体与离线": "メディアとオフライン",
@@ -2403,6 +2435,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "最新节目": "Neueste Episoden",
+    "已下载": "Heruntergeladen",
+    "未扫描": "Nicht gescannt",
+    "已扫描：{0}": "Letzter Scan: {0}",
     "界面语言": "Oberflächensprache",
     "通用": "Allgemein",
     "媒体与离线": "Medien und Downloads",
@@ -2712,6 +2748,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "最新节目": "最新節目",
+    "已下载": "已下載",
+    "未扫描": "未掃描",
+    "已扫描：{0}": "上次掃描：{0}",
     "界面语言": "介面語言",
     "通用": "一般",
     "媒体与离线": "媒體與離線",
