@@ -384,6 +384,16 @@ class Song {
   final String title, album, artist;
 }
 
+class EmbeddedChapter {
+  EmbeddedChapter.fromJson(Map<String, dynamic> json)
+    : title = json['title'] as String? ?? '',
+      start = Duration(milliseconds: (json['start_ms'] as num).toInt()),
+      end = Duration(milliseconds: (json['end_ms'] as num).toInt());
+
+  final String title;
+  final Duration start, end;
+}
+
 class Track {
   Track.fromJson(Map<String, dynamic> json)
     : id = json['id'] as int,

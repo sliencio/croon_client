@@ -187,6 +187,7 @@ class ClientState extends ChangeNotifier {
           );
           await cache.acknowledgePosition(entry.key, sent, remote);
           if (currentWork?.id == entry.key) position = remote;
+          if (remote.finished) unawaited(loadSeriesSuggestions());
         } on ApiException catch (e) {
           if (e.status == 409 && e.body?['current'] is Map) {
             final remote = Position.fromJson(
@@ -298,7 +299,32 @@ class ClientState extends ChangeNotifier {
     }
   }
 
-  List<Work> favorites = [];
+  List<Work> favorites = [], seriesSuggestions = [];
+  int _seriesRequest = 0;
+
+  Future<void> loadSeriesSuggestions() async {
+    if (offline || _disposed) return;
+    final request = ++_seriesRequest;
+    try {
+      final rows = await api.list('/collections/continue', 'works');
+      if (_disposed || request != _seriesRequest) return;
+      seriesSuggestions = rows.map(Work.fromJson).toList();
+      notifyListeners();
+    } catch (_) {
+      // Older servers have no series recommendations.
+    }
+  }
+
+  Future<List<EmbeddedChapter>> loadEmbeddedChapters(int trackId) async {
+    if (offline) return const [];
+    try {
+      final rows = await api.list('/tracks/$trackId/chapters', 'chapters');
+      return rows.map(EmbeddedChapter.fromJson).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   final recent = <String, RecentItem?>{};
   final recentLists = <String, List<RecentItem>>{};
   final trends = <String, Map<String, dynamic>>{};
@@ -493,6 +519,7 @@ class ClientState extends ChangeNotifier {
     }
 
     await Future.wait([
+      loadSeriesSuggestions(),
       load(croonText("最近收听"), () async {
         await Future.wait([
           for (final type in ['audiobook', 'music'])
@@ -1331,6 +1358,7 @@ class ClientState extends ChangeNotifier {
             finished: finished,
           ),
         );
+        if (finished) unawaited(loadSeriesSuggestions());
       } on ApiException catch (e) {
         if (e.status == 409) {
           syncingConflict = true;

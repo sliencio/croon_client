@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'src/api.dart';
@@ -21,6 +22,8 @@ import 'src/localization.dart';
 
 part 'src/appearance.dart';
 part 'src/player_page.dart';
+part 'src/reader_page.dart';
+part 'src/podcast_page.dart';
 part 'src/session_pages.dart';
 part 'src/library_pages.dart';
 part 'src/mini_windows.dart';
@@ -541,6 +544,31 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(24),
         children: [
           ...main,
+          if (!music && s.seriesSuggestions.isNotEmpty) ...[
+            const SizedBox(height: 22),
+            Text(
+              context.croonText("系列下一部"),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            for (final book in s.seriesSuggestions)
+              ListTile(
+                leading: WorkCover(api: s.api, work: book, size: 44),
+                title: Text(
+                  book.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  book.narrator.isEmpty ? book.author : book.narrator,
+                ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => WorkPage(state: s, work: book),
+                  ),
+                ),
+              ),
+          ],
           const SizedBox(height: 22),
           ...stats,
           const SizedBox(height: 22),
@@ -1373,6 +1401,15 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         context.croonText("切换账号"),
         widget.onSwitchAccount,
       ),
+      if (!s.offline)
+        entry(
+          Icons.podcasts,
+          context.croonText("播客"),
+          () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => _PodcastsPage(state: s)),
+          ),
+        ),
     ];
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -1604,11 +1641,27 @@ class _WorkPageState extends State<WorkPage> {
   bool _tracksLoading = false, _hasMoreTracks = true, _remoteTracks = false;
   bool _starting = false;
   Object? _trackError;
+  List<Map<String, dynamic>> _ebooks = [];
+
+  Future<void> _loadEbooks() async {
+    final state = widget.state;
+    if (state.offline || widget.work.contentType != 'audiobook') return;
+    try {
+      final books = await state.api.list(
+        '/works/${widget.work.id}/ebooks',
+        'ebooks',
+      );
+      if (mounted) setState(() => _ebooks = books);
+    } catch (_) {
+      // Existing servers may not expose companion ebooks.
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     unawaited(_loadMoreTracks());
+    unawaited(_loadEbooks());
   }
 
   Future<void> _loadMoreTracks() async {
@@ -1797,6 +1850,26 @@ class _WorkPageState extends State<WorkPage> {
                           icon: const Icon(Icons.playlist_add),
                           label: Text(context.croonText("加入书单")),
                         ),
+                      if (!s.offline)
+                        for (final book in _ebooks.where(
+                          (item) => item['format'] == 'epub',
+                        ))
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => _EpubPage(
+                                  api: s.api,
+                                  workId: w.id,
+                                  book: book,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.menu_book_outlined),
+                            label: Text(
+                              context.croonText("阅读 {0}", [book['name'] ?? '']),
+                            ),
+                          ),
                       const SizedBox(height: 24),
                       Text(
                         '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${!_remoteTracks && !_tracksLoading && _tracks.isNotEmpty ? _tracks.length : w.trackCount}',

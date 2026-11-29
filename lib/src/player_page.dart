@@ -45,57 +45,121 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  void _queue(bool music) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheet) => SafeArea(
-      child: ListenableBuilder(
-        listenable: s,
-        builder: (context, _) => Column(
-          children: [
-            ListTile(
-              title: Text(
-                context.croonText(music ? "播放队列" : "章节目录"),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                itemCount: s.tracks.length,
-                itemBuilder: (_, i) {
-                  final track = s.tracks[i];
-                  final selected = i == s.trackIndex;
-                  final work = s.currentWork;
-                  return ListTile(
-                    leading: Icon(
-                      selected ? Icons.graphic_eq : Icons.play_arrow_rounded,
-                    ),
+  void _queue(bool music) {
+    final track = s.currentTrack;
+    final embedded = !music && s.tracks.length == 1 && track != null
+        ? s.loadEmbeddedChapters(track.id)
+        : Future.value(const <EmbeddedChapter>[]);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: FutureBuilder<List<EmbeddedChapter>>(
+          future: embedded,
+          builder: (context, snapshot) => ListenableBuilder(
+            listenable: s,
+            builder: (context, _) {
+              final chapters = track?.id == s.currentTrack?.id
+                  ? snapshot.data ?? const <EmbeddedChapter>[]
+                  : const <EmbeddedChapter>[];
+              final work = s.currentWork;
+              return Column(
+                children: [
+                  ListTile(
                     title: Text(
-                      music
-                          ? track.title
-                          : chapterLabel(context, trackNumber(track, i)),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      context.croonText(music ? "播放队列" : "章节目录"),
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    selected: selected,
                     trailing:
-                        !music &&
-                            work != null &&
-                            (!s.offline || s.cache.contains(track.id))
+                        chapters.isNotEmpty && work != null && track != null
                         ? TrackCacheButton(state: s, work: work, track: track)
                         : null,
-                    onTap: () {
-                      Navigator.pop(sheet);
-                      if (!selected) unawaited(_run(() => s.startTrack(i)));
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
+                  ),
+                  Expanded(
+                    child: chapters.isEmpty
+                        ? _trackQueue(sheet, music)
+                        : _embeddedQueue(sheet, track!.id, chapters),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
-    ),
+    );
+  }
+
+  Widget _trackQueue(BuildContext sheet, bool music) => ListView.builder(
+    itemCount: s.tracks.length,
+    itemBuilder: (context, i) {
+      final track = s.tracks[i];
+      final selected = i == s.trackIndex;
+      final work = s.currentWork;
+      return ListTile(
+        leading: Icon(selected ? Icons.graphic_eq : Icons.play_arrow_rounded),
+        title: Text(
+          music ? track.title : chapterLabel(context, trackNumber(track, i)),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        selected: selected,
+        trailing:
+            !music && work != null && (!s.offline || s.cache.contains(track.id))
+            ? TrackCacheButton(state: s, work: work, track: track)
+            : null,
+        onTap: () {
+          Navigator.pop(sheet);
+          if (!selected) unawaited(_run(() => s.startTrack(i)));
+        },
+      );
+    },
+  );
+
+  Widget _embeddedQueue(
+    BuildContext sheet,
+    int trackId,
+    List<EmbeddedChapter> chapters,
+  ) => ValueListenableBuilder<Duration>(
+    valueListenable: _position,
+    builder: (context, position, _) {
+      final current = chapters.lastIndexWhere((item) => item.start <= position);
+      return ListView.builder(
+        itemCount: chapters.length,
+        itemBuilder: (context, index) {
+          final chapter = chapters[index];
+          return ListTile(
+            leading: Icon(
+              index == current ? Icons.graphic_eq : Icons.play_arrow_rounded,
+            ),
+            title: Text(
+              chapter.title.isEmpty
+                  ? chapterLabel(context, index + 1)
+                  : chapter.title,
+            ),
+            selected: index == current,
+            trailing: Text(formatDuration(chapter.end - chapter.start)),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(
+                _run(() async {
+                  if (s.currentTrack?.id != trackId) return;
+                  if (s.playbackEnded) {
+                    await s.startTrack(
+                      s.trackIndex,
+                      resume: chapter.start,
+                      saveOld: false,
+                    );
+                  } else {
+                    await s.player.seek(chapter.start);
+                    await s.saveProgress();
+                  }
+                }),
+              );
+            },
+          );
+        },
+      );
+    },
   );
 
   Future<void> _sleep(bool music) async {
