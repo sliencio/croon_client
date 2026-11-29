@@ -1,6 +1,10 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "界面语言": "Interface language",
+    "通用": "General",
+    "媒体与离线": "Media and offline",
+    "我的收听": "My listening",
     "系列下一部": "Next in series",
     "阅读 {0}": "Read {0}",
     "播客": "Podcasts",
@@ -310,6 +314,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "界面语言": "Idioma de la interfaz",
+    "通用": "General",
+    "媒体与离线": "Medios y descargas",
+    "我的收听": "Mi actividad",
     "小窗模式": "Ventana mini",
     "小小窗模式": "Ventana micro",
     "播放设置": "Ajustes de reproducción",
@@ -609,6 +617,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "界面语言": "इंटरफ़ेस की भाषा",
+    "通用": "सामान्य",
+    "媒体与离线": "मीडिया और ऑफ़लाइन",
+    "我的收听": "मेरा सुनना",
     "小窗模式": "मिनी विंडो",
     "小小窗模式": "माइक्रो विंडो",
     "播放设置": "प्लेबैक सेटिंग",
@@ -903,6 +915,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "界面语言": "لغة الواجهة",
+    "通用": "عام",
+    "媒体与离线": "الوسائط والتنزيلات",
+    "我的收听": "نشاط الاستماع",
     "小窗模式": "نافذة مصغّرة",
     "小小窗模式": "نافذة مصغّرة جدًا",
     "播放设置": "إعدادات التشغيل",
@@ -1195,6 +1211,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "界面语言": "Langue de l’interface",
+    "通用": "Général",
+    "媒体与离线": "Médias et téléchargements",
+    "我的收听": "Mes écoutes",
     "小窗模式": "Mini-fenêtre",
     "小小窗模式": "Micro-fenêtre",
     "播放设置": "Paramètres de lecture",
@@ -1498,6 +1518,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "界面语言": "Idioma da interface",
+    "通用": "Geral",
+    "媒体与离线": "Mídia e downloads",
+    "我的收听": "Minhas escutas",
     "小窗模式": "Mini janela",
     "小小窗模式": "Micro janela",
     "播放设置": "Configurações de reprodução",
@@ -1795,6 +1819,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "界面语言": "Язык интерфейса",
+    "通用": "Общие",
+    "媒体与离线": "Медиа и загрузки",
+    "我的收听": "Моё прослушивание",
     "小窗模式": "Мини-окно",
     "小小窗模式": "Микро-окно",
     "播放设置": "Настройки воспроизведения",
@@ -2090,6 +2118,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "界面语言": "表示言語",
+    "通用": "一般",
+    "媒体与离线": "メディアとオフライン",
+    "我的收听": "自分の視聴",
     "小窗模式": "ミニウィンドウ",
     "小小窗模式": "マイクロウィンドウ",
     "播放设置": "再生設定",
@@ -2371,6 +2403,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "界面语言": "Oberflächensprache",
+    "通用": "Allgemein",
+    "媒体与离线": "Medien und Downloads",
+    "我的收听": "Mein Hörverlauf",
     "小窗模式": "Mini-Fenster",
     "小小窗模式": "Mikro-Fenster",
     "播放设置": "Wiedergabeeinstellungen",
@@ -2676,6 +2712,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "界面语言": "介面語言",
+    "通用": "一般",
+    "媒体与离线": "媒體與離線",
+    "我的收听": "我的收聽",
     "系列下一部": "系列下一部",
     "阅读 {0}": "閱讀 {0}",
     "播客": "Podcast",

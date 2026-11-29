@@ -27,6 +27,27 @@ const croonLocales = [
   Locale('de'),
 ];
 
+const croonLanguageNames = {
+  'en': 'English',
+  'zh-Hans': '简体中文',
+  'zh-Hant': '繁體中文',
+  'es': 'Español',
+  'hi': 'हिन्दी',
+  'ar': 'العربية',
+  'fr': 'Français',
+  'pt': 'Português',
+  'ru': 'Русский',
+  'ja': '日本語',
+  'de': 'Deutsch',
+};
+
+Locale? croonLocaleForTag(String? tag) =>
+    croonLocales.where((locale) => locale.toLanguageTag() == tag).firstOrNull;
+
+Locale? _croonUiLocale;
+
+void setCroonUiLocale(Locale? locale) => _croonUiLocale = locale;
+
 Locale resolveCroonLocale(List<Locale>? preferences) {
   for (final preference in preferences ?? const <Locale>[]) {
     if (preference.languageCode == 'zh') {
@@ -45,7 +66,7 @@ Locale resolveCroonLocale(List<Locale>? preferences) {
 }
 
 Locale get croonLocale =>
-    resolveCroonLocale(PlatformDispatcher.instance.locales);
+    _croonUiLocale ?? resolveCroonLocale(PlatformDispatcher.instance.locales);
 
 typedef CroonTranslator = String Function(String, [List<Object?>]);
 

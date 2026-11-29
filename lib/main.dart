@@ -65,12 +65,15 @@ class CroonApp extends StatefulWidget {
 class _CroonAppState extends State<CroonApp> {
   late final Future<SharedPreferences> _preferences;
   ThemeMode? _mode;
+  Locale? _locale;
+  bool _languageChanged = false;
 
   @override
   void initState() {
     super.initState();
     _preferences = SharedPreferences.getInstance();
     unawaited(_restoreAppearance());
+    unawaited(_restoreLocale());
   }
 
   Future<void> _restoreAppearance() async {
@@ -98,18 +101,64 @@ class _CroonAppState extends State<CroonApp> {
     }
   }
 
+  Future<void> _restoreLocale() async {
+    try {
+      final preferences = await _preferences;
+      if (!mounted || _languageChanged) return;
+      _setLocale(croonLocaleForTag(preferences.getString(_languageKey)));
+    } on Exception {
+      // Use the system language when preferences cannot be read.
+    }
+  }
+
+  void _setLocale(Locale? locale) {
+    if (_locale == locale) return;
+    setCroonUiLocale(
+      locale ??
+          resolveCroonLocale(
+            WidgetsBinding.instance.platformDispatcher.locales,
+          ),
+    );
+    setState(() => _locale = locale);
+  }
+
+  Future<void> _changeLocale(Locale? locale) async {
+    _languageChanged = true;
+    _setLocale(locale);
+    try {
+      await (await _preferences).setString(
+        _languageKey,
+        locale?.toLanguageTag() ?? 'system',
+      );
+    } on Exception {
+      // Keep the selected language for the current session.
+    }
+  }
+
+  @override
+  void dispose() {
+    setCroonUiLocale(null);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final mode = _mode ?? ThemeMode.system;
     return _AppearanceScope(
       mode: mode,
       onChanged: _changeAppearance,
+      locale: _locale,
+      onLocaleChanged: _changeLocale,
       child: MaterialApp(
+        locale: _locale,
         title: 'Croon',
         supportedLocales: croonLocales,
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        localeListResolutionCallback: (locales, _) =>
-            resolveCroonLocale(locales),
+        localeListResolutionCallback: (locales, _) {
+          final resolved = _locale ?? resolveCroonLocale(locales);
+          setCroonUiLocale(resolved);
+          return resolved;
+        },
         debugShowCheckedModeBanner: false,
         theme: _lightTheme,
         darkTheme: _darkTheme,
@@ -1086,33 +1135,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         Expanded(
           child: IndexedStack(
             index: offlineTab,
-            children: [offlineLibrary(), offlineSettings()],
+            children: [offlineLibrary(), settings(offlineOnly: true)],
           ),
         ),
         if (s.currentWork != null) mini(),
       ],
     ),
-  );
-
-  Widget offlineSettings() => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      Text(
-        context.croonText("设置"),
-        style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 5),
-      Text(
-        context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
-        style: TextStyle(color: context.colors.onSurfaceVariant),
-      ),
-      const SizedBox(height: 22),
-      entry(
-        Icons.switch_account_outlined,
-        context.croonText("切换账号"),
-        widget.onSwitchAccount,
-      ),
-    ],
   );
 
   Widget offlineLibrary() {
@@ -1318,124 +1346,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget settings() {
-    final entries = <Widget>[
-      entry(
-        Icons.history,
-        context.croonText("收听历史"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => _HistoryPage(state: s, initialType: contentType),
-          ),
-        ),
-      ),
-      entry(
-        Icons.favorite_outline,
-        context.croonText("收藏"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => WorkListPage(
-              state: s,
-              title: context.croonText("收藏"),
-              works: s.favorites,
-            ),
-          ),
-        ),
-      ),
-      entry(
-        Icons.playlist_play,
-        context.croonText("书单"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => PlaylistsPage(state: s)),
-        ),
-      ),
-      entry(
-        Icons.bar_chart,
-        context.croonText("收听统计"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => StatsPage(state: s, initialType: contentType),
-          ),
-        ),
-      ),
-      entry(
-        Icons.storage,
-        context.croonText("媒体源"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
-        ),
-      ),
-      entry(
-        Icons.download_outlined,
-        context.croonText("缓存管理"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (routeContext) => CachePage(
-              state: s,
-              open: (track) async {
-                await s.openCached(track);
-                if (routeContext.mounted) {
-                  await Navigator.push(
-                    routeContext,
-                    MaterialPageRoute<void>(
-                      builder: (_) => PlayerPage(state: s),
-                    ),
-                  );
-                }
-              },
-            ),
-          ),
-        ),
-      ),
-      entry(
-        Icons.bookmarks_outlined,
-        context.croonText("书签"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => BookmarksPage(state: s)),
-        ),
-      ),
-      entry(
-        Icons.info_outline,
-        context.croonText("关于"),
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
-        ),
-      ),
-      if (DesktopWindow.instance.supported) ...[
-        entry(
-          Icons.picture_in_picture_alt_outlined,
-          context.croonText("小窗模式"),
-          () => DesktopWindow.instance.setMode(DesktopWindowMode.mini),
-        ),
-        entry(
-          Icons.crop_7_5_outlined,
-          context.croonText("小小窗模式"),
-          () => DesktopWindow.instance.setMode(DesktopWindowMode.micro),
-        ),
-      ],
-      entry(
-        Icons.switch_account_outlined,
-        context.croonText("切换账号"),
-        widget.onSwitchAccount,
-      ),
-      if (!s.offline)
-        entry(
-          Icons.podcasts,
-          context.croonText("播客"),
-          () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(builder: (_) => _PodcastsPage(state: s)),
-          ),
-        ),
-    ];
+  Widget settings({bool offlineOnly = false}) {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -1448,13 +1359,148 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
           style: TextStyle(color: context.colors.onSurfaceVariant),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 14),
+        entry(
+          Icons.switch_account_outlined,
+          context.croonText("切换账号"),
+          widget.onSwitchAccount,
+        ),
+        settingsHeading("通用"),
+        const _LanguageSelector(),
+        const SizedBox(height: 12),
         const _AppearanceSelector(),
-        const SizedBox(height: 16),
-        ...entries,
+        if (!offlineOnly) ...[
+          const SizedBox(height: 12),
+          if (DesktopWindow.instance.supported) ...[
+            entry(
+              Icons.picture_in_picture_alt_outlined,
+              context.croonText("小窗模式"),
+              () => DesktopWindow.instance.setMode(DesktopWindowMode.mini),
+            ),
+            entry(
+              Icons.crop_7_5_outlined,
+              context.croonText("小小窗模式"),
+              () => DesktopWindow.instance.setMode(DesktopWindowMode.micro),
+            ),
+          ],
+
+          settingsHeading("媒体与离线"),
+          entry(
+            Icons.storage,
+            context.croonText("媒体源"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
+            ),
+          ),
+          entry(
+            Icons.download_outlined,
+            context.croonText("缓存管理"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (routeContext) => CachePage(
+                  state: s,
+                  open: (track) async {
+                    await s.openCached(track);
+                    if (routeContext.mounted) {
+                      await Navigator.push(
+                        routeContext,
+                        MaterialPageRoute<void>(
+                          builder: (_) => PlayerPage(state: s),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            ),
+          ),
+          settingsHeading("我的收听"),
+          entry(
+            Icons.history,
+            context.croonText("收听历史"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    _HistoryPage(state: s, initialType: contentType),
+              ),
+            ),
+          ),
+          entry(
+            Icons.bar_chart,
+            context.croonText("收听统计"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => StatsPage(state: s, initialType: contentType),
+              ),
+            ),
+          ),
+          entry(
+            Icons.favorite_outline,
+            context.croonText("收藏"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => WorkListPage(
+                  state: s,
+                  title: context.croonText("收藏"),
+                  works: s.favorites,
+                ),
+              ),
+            ),
+          ),
+          entry(
+            Icons.playlist_play,
+            context.croonText("书单"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => PlaylistsPage(state: s)),
+            ),
+          ),
+          entry(
+            Icons.bookmarks_outlined,
+            context.croonText("书签"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => BookmarksPage(state: s)),
+            ),
+          ),
+          if (!s.offline)
+            entry(
+              Icons.podcasts,
+              context.croonText("播客"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => _PodcastsPage(state: s),
+                ),
+              ),
+            ),
+
+          const SizedBox(height: 12),
+          entry(
+            Icons.info_outline,
+            context.croonText("关于"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
+            ),
+          ),
+        ],
       ],
     );
   }
+
+  Widget settingsHeading(String title) => Padding(
+    padding: const EdgeInsets.only(top: 12, bottom: 8),
+    child: Text(
+      context.croonText(title),
+      style: Theme.of(context).textTheme.titleMedium,
+    ),
+  );
 
   Widget entry(IconData icon, String name, VoidCallback action) => Padding(
     padding: const EdgeInsets.only(bottom: 7),

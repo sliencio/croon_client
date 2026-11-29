@@ -204,6 +204,79 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
   });
 
+  testWidgets('设置语言后立即更新界面和请求并记住选择', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final headers = <String?>[];
+    late CroonApi api;
+    final app = CroonApp(
+      apiFactory: (uri) => api = CroonApi(
+        uri,
+        client: MockClient((request) async {
+          headers.add(request.headers['Accept-Language']);
+          final data = switch (request.url.path) {
+            '/session' || '/session/restore' => {
+              'token': 'access',
+              'remember_token': 'remembered-device',
+              'member': {'id': 1, 'handle': 'reader'},
+            },
+            _ => <String, Object>{},
+          };
+          return http.Response(jsonEncode(data), 200);
+        }),
+      ),
+    );
+    final select = find.byType(DropdownButtonFormField<String>);
+    Future<void> pick(String label) async {
+      await tester.tap(select);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'example.com');
+    await tester.enterText(find.byType(TextField).at(2), 'reader');
+    await tester.enterText(find.byType(TextField).at(3), 'pwd');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    expect(find.text('界面语言'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('切换账号')).dy,
+      lessThan(tester.getTopLeft(find.text('界面语言')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('界面语言')).dy,
+      lessThan(tester.getTopLeft(find.text('缓存管理')).dy),
+    );
+
+    await pick('English');
+    expect(find.text('Interface language'), findsOneWidget);
+    await api.get('/about');
+    expect(headers.last, 'en');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Interface language'), findsOneWidget);
+    expect(
+      tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .value,
+      'en',
+    );
+
+    await pick('Follow system');
+    expect(find.text('界面语言'), findsOneWidget);
+    await api.get('/about');
+    expect(headers.last, 'zh-Hans');
+  });
+
   testWidgets('外观可手动切换、记住选择并重新跟随系统', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -491,7 +564,12 @@ void main() {
     expect(find.text('改名后的媒体源'), findsNothing);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('书签'));
+    final settingsList = find.ancestor(
+      of: find.text('界面语言'),
+      matching: find.byType(ListView),
+    );
+    await tester.drag(settingsList, const Offset(0, -360));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('书签'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('真实作品'));

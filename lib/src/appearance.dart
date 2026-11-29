@@ -1,6 +1,7 @@
 part of '../main.dart';
 
 const _appearanceKey = 'croon.appearance';
+const _languageKey = 'croon.language';
 final _lightTheme = _croonTheme(Brightness.light);
 final _darkTheme = _croonTheme(Brightness.dark);
 
@@ -35,17 +36,22 @@ class _AppearanceScope extends InheritedWidget {
   const _AppearanceScope({
     required this.mode,
     required this.onChanged,
+    required this.locale,
+    required this.onLocaleChanged,
     required super.child,
   });
 
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onChanged;
+  final Locale? locale;
+  final ValueChanged<Locale?> onLocaleChanged;
 
   static _AppearanceScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_AppearanceScope>()!;
 
   @override
-  bool updateShouldNotify(_AppearanceScope oldWidget) => mode != oldWidget.mode;
+  bool updateShouldNotify(_AppearanceScope oldWidget) =>
+      mode != oldWidget.mode || locale != oldWidget.locale;
 }
 
 class _AppearanceSelector extends StatelessWidget {
@@ -87,6 +93,36 @@ class _AppearanceSelector extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LanguageSelector extends StatelessWidget {
+  const _LanguageSelector();
+
+  @override
+  Widget build(BuildContext context) {
+    final preferences = _AppearanceScope.of(context);
+    final selected = preferences.locale?.toLanguageTag() ?? 'system';
+    return DropdownButtonFormField<String>(
+      key: ValueKey(selected),
+      initialValue: selected,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: context.croonText("界面语言"),
+        prefixIcon: const Icon(Icons.language),
+        border: const OutlineInputBorder(),
+      ),
+      items: [
+        DropdownMenuItem(
+          value: 'system',
+          child: Text(context.croonText("跟随系统")),
+        ),
+        for (final entry in croonLanguageNames.entries)
+          DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+      ],
+      onChanged: (value) =>
+          preferences.onLocaleChanged(croonLocaleForTag(value)),
     );
   }
 }
