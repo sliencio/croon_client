@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:croon_client/main.dart';
 import 'package:croon_client/src/api.dart';
+import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -523,6 +526,82 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
+  });
+
+  testWidgets('桌面小窗切换后进度条仍有 Overlay', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    const manager = MethodChannel('window_manager');
+    const native = MethodChannel('croon/desktop_window');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var size = const Size(1100, 720);
+    messenger.setMockMethodCallHandler(native, (_) async => null);
+    messenger.setMockMethodCallHandler(manager, (call) async {
+      if (call.method == 'setBounds') {
+        size = Size(
+          call.arguments['width'] as double? ?? size.width,
+          call.arguments['height'] as double? ?? size.height,
+        );
+      }
+      return call.method == 'getBounds'
+          ? {'x': 0.0, 'y': 0.0, 'width': size.width, 'height': size.height}
+          : null;
+    });
+    final window = DesktopWindow.instance;
+    addTearDown(() async {
+      await window.setMode(DesktopWindowMode.normal);
+      messenger.setMockMethodCallHandler(manager, null);
+      messenger.setMockMethodCallHandler(native, null);
+      debugDefaultTargetPlatformOverride = null;
+      await tester.binding.setSurfaceSize(null);
+    });
+    await tester.binding.setSurfaceSize(size);
+    await tester.pumpWidget(
+      CroonApp(
+        apiFactory: (uri) => CroonApi(
+          uri,
+          client: MockClient(
+            (request) async => http.Response(
+              jsonEncode(
+                request.url.path == '/session'
+                    ? {
+                        'token': 'token',
+                        'member': {'id': 1, 'handle': 'reader'},
+                      }
+                    : <String, Object>{},
+              ),
+              200,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'example.com');
+    await tester.enterText(find.byType(TextField).at(2), 'reader');
+    await tester.enterText(find.byType(TextField).at(3), 'pwd');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+
+    for (final mode in [
+      DesktopWindowMode.mini,
+      DesktopWindowMode.micro,
+      DesktopWindowMode.mini,
+      DesktopWindowMode.normal,
+    ]) {
+      await tester.runAsync(() => window.setMode(mode));
+      await tester.binding.setSurfaceSize(size);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      if (mode == DesktopWindowMode.mini) {
+        expect(find.byType(Slider), findsOneWidget);
+        expect(Overlay.maybeOf(tester.element(find.byType(Slider))), isNotNull);
+      }
+    }
+
+    expect(find.byType(ClientShell), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('保存多个服务器并可切换到指定账号的离线缓存', (tester) async {

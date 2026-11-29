@@ -19,7 +19,7 @@ class _DesktopWindowHost extends StatelessWidget {
       (_) => window.updateSurface(surface),
     );
     return ListenableBuilder(
-      listenable: Listenable.merge([window, _activeClient]),
+      listenable: window,
       builder: (context, _) {
         final compact = window.mode != DesktopWindowMode.normal;
         final size = window.normalSize;
@@ -48,19 +48,48 @@ class _DesktopWindowHost extends StatelessWidget {
               offstage: compact,
               child: TickerMode(enabled: !compact, child: app),
             ),
-            if (compact)
-              Positioned.fill(
-                child: Material(
-                  color: surface,
-                  child: window.isMicro
-                      ? MicroPlayerWindow(state: _activeClient.value)
-                      : SmallPlayerWindow(state: _activeClient.value),
-                ),
-              ),
+            if (compact) const Positioned.fill(child: _CompactPlayerOverlay()),
           ],
         );
       },
     );
+  }
+}
+
+// The compact player sits outside the main Navigator. Its slider uses an
+// OverlayPortal, so it needs its own Overlay even when seeking is disabled.
+class _CompactPlayerOverlay extends StatefulWidget {
+  const _CompactPlayerOverlay();
+
+  @override
+  State<_CompactPlayerOverlay> createState() => _CompactPlayerOverlayState();
+}
+
+class _CompactPlayerOverlayState extends State<_CompactPlayerOverlay> {
+  late final _changes = Listenable.merge([
+    DesktopWindow.instance,
+    _activeClient,
+  ]);
+  late final _entry = OverlayEntry(
+    builder: (context) => ListenableBuilder(
+      listenable: _changes,
+      builder: (context, _) => Material(
+        color: Theme.of(context).colorScheme.surface,
+        child: DesktopWindow.instance.isMicro
+            ? MicroPlayerWindow(state: _activeClient.value)
+            : SmallPlayerWindow(state: _activeClient.value),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Overlay(initialEntries: [_entry]);
+
+  @override
+  void dispose() {
+    _entry.remove();
+    _entry.dispose();
+    super.dispose();
   }
 }
 
