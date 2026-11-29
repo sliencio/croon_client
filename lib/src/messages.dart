@@ -2,6 +2,9 @@
 const croonMessages = <String, Map<String, String>>{
   "en": {
     "最新节目": "Latest episodes",
+    "我的订阅": "My subscriptions",
+    "下一集": "Next episode",
+    "收起": "Collapse",
     "已下载": "Downloaded",
     "未扫描": "Not scanned",
     "已扫描：{0}": "Last scan: {0}",
@@ -319,6 +322,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "es": {
     "最新节目": "Últimos episodios",
+    "我的订阅": "Mis suscripciones",
+    "下一集": "Siguiente episodio",
+    "收起": "Contraer",
     "已下载": "Descargado",
     "未扫描": "Sin escanear",
     "已扫描：{0}": "Último escaneo: {0}",
@@ -626,6 +632,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "hi": {
     "最新节目": "नवीनतम एपिसोड",
+    "我的订阅": "मेरी सदस्यताएँ",
+    "下一集": "अगला एपिसोड",
+    "收起": "संक्षिप्त करें",
     "已下载": "डाउनलोड हो गया",
     "未扫描": "स्कैन नहीं किया गया",
     "已扫描：{0}": "अंतिम स्कैन: {0}",
@@ -928,6 +937,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "ar": {
     "最新节目": "أحدث الحلقات",
+    "我的订阅": "اشتراكاتي",
+    "下一集": "الحلقة التالية",
+    "收起": "طي",
     "已下载": "تم التنزيل",
     "未扫描": "لم يُفحص",
     "已扫描：{0}": "آخر فحص: {0}",
@@ -1228,6 +1240,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "fr": {
     "最新节目": "Derniers épisodes",
+    "我的订阅": "Mes abonnements",
+    "下一集": "Épisode suivant",
+    "收起": "Réduire",
     "已下载": "Téléchargé",
     "未扫描": "Non analysé",
     "已扫描：{0}": "Dernière analyse : {0}",
@@ -1539,6 +1554,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "pt": {
     "最新节目": "Episódios recentes",
+    "我的订阅": "Minhas assinaturas",
+    "下一集": "Próximo episódio",
+    "收起": "Recolher",
     "已下载": "Baixado",
     "未扫描": "Não verificado",
     "已扫描：{0}": "Última verificação: {0}",
@@ -1844,6 +1862,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "ru": {
     "最新节目": "Последние выпуски",
+    "我的订阅": "Мои подписки",
+    "下一集": "Следующий выпуск",
+    "收起": "Свернуть",
     "已下载": "Загружено",
     "未扫描": "Не сканировалось",
     "已扫描：{0}": "Последнее сканирование: {0}",
@@ -2147,6 +2168,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "ja": {
     "最新节目": "最新のエピソード",
+    "我的订阅": "登録済み",
+    "下一集": "次のエピソード",
+    "收起": "折りたたむ",
     "已下载": "ダウンロード済み",
     "未扫描": "未スキャン",
     "已扫描：{0}": "最終スキャン: {0}",
@@ -2436,6 +2460,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "de": {
     "最新节目": "Neueste Episoden",
+    "我的订阅": "Meine Abos",
+    "下一集": "Nächste Folge",
+    "收起": "Einklappen",
     "已下载": "Heruntergeladen",
     "未扫描": "Nicht gescannt",
     "已扫描：{0}": "Letzter Scan: {0}",
@@ -2749,6 +2776,9 @@ const croonMessages = <String, Map<String, String>>{
   },
   "zh-Hant": {
     "最新节目": "最新節目",
+    "我的订阅": "我的訂閱",
+    "下一集": "下一集",
+    "收起": "收合",
     "已下载": "已下載",
     "未扫描": "未掃描",
     "已扫描：{0}": "上次掃描：{0}",

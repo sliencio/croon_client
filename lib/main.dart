@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'src/api.dart';
@@ -17,6 +16,7 @@ import 'src/chapter_playback.dart';
 import 'src/desktop_window.dart';
 import 'src/media_controls.dart';
 import 'src/playback_device.dart';
+import 'src/podcast_playback.dart';
 import 'src/saved_session.dart';
 import 'src/localization.dart';
 
@@ -24,6 +24,7 @@ part 'src/appearance.dart';
 part 'src/player_page.dart';
 part 'src/reader_page.dart';
 part 'src/podcast_page.dart';
+part 'src/podcast_transport.dart';
 part 'src/session_pages.dart';
 part 'src/library_pages.dart';
 part 'src/mini_windows.dart';
@@ -215,6 +216,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       unawaited(s.saveProgress());
+      s.currentPodcastPlayback?.checkpoint();
     } else if (state == AppLifecycleState.resumed) {
       unawaited(s.cache.refreshNetwork());
       unawaited(s.reconnect());
@@ -320,7 +322,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     children: [home(), library(), settings()],
                   ),
                 ),
-                if (s.currentWork != null) mini(),
+                _playbackBar(),
               ],
             ),
           ),
@@ -423,6 +425,26 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     );
   }
 
+  void _openPodcasts() {
+    _searchFocus.unfocus();
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => _PodcastsPage(state: s)),
+    );
+  }
+
+  Widget _playbackBar() {
+    final podcast = s.currentPodcastPlayback;
+    if (podcast != null && podcast.episode != null) {
+      return _PodcastTransport(
+        playback: podcast,
+        compact: true,
+        onOpen: _openPodcasts,
+      );
+    }
+    return s.currentWork == null ? const SizedBox.shrink() : mini();
+  }
+
   Widget typeSwitch({bool showPodcasts = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: SegmentedButton<String>(
@@ -439,11 +461,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       selected: {contentType},
       onSelectionChanged: (value) {
         if (value.single == 'podcast') {
-          _searchFocus.unfocus();
-          Navigator.push(
-            context,
-            MaterialPageRoute<void>(builder: (_) => _PodcastsPage(state: s)),
-          );
+          _openPodcasts();
           return;
         }
         setState(() {
@@ -884,7 +902,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         ),
                         typeSwitch(showPodcasts: true),
                         _libraryFilters(),
-                        if (music)
+                        if (music) ...[
+                          const SizedBox(height: 12),
                           Wrap(
                             spacing: 8,
                             children:
@@ -918,6 +937,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                     )
                                     .toList(),
                           ),
+                        ],
                         const SizedBox(height: 16),
                         Text(
                           music
@@ -1148,7 +1168,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             children: [offlineLibrary(), settings(offlineOnly: true)],
           ),
         ),
-        if (s.currentWork != null) mini(),
+        _playbackBar(),
       ],
     ),
   );

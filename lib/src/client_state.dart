@@ -13,6 +13,7 @@ import 'chapter_playback.dart';
 import 'listening_activity.dart';
 import 'localization.dart';
 import 'media_controls.dart';
+import 'podcast_playback.dart';
 import 'server_connection.dart';
 
 class ClientState extends ChangeNotifier {
@@ -23,9 +24,13 @@ class ClientState extends ChangeNotifier {
     this.alternateConnection,
     bool routeVerified = true,
     AudioPlayer? audioPlayer,
+    AudioPlayer Function()? createPodcastPlayer,
     AudioCache? audioCache,
+    AudioCache? podcastAudioCache,
   }) : player = audioPlayer ?? AudioPlayer(useProxyForRequestHeaders: false),
        cache = audioCache ?? AudioCache(api),
+       _createPodcastPlayer = createPodcastPlayer,
+       _podcastCache = podcastAudioCache,
        _routeVerified = routeVerified,
        _openedOffline = offline {
     _connection = ServerConnection(
@@ -225,6 +230,16 @@ class ClientState extends ChangeNotifier {
   AudioCache? _podcastCache;
   AudioCache get podcastCache =>
       _podcastCache ??= AudioCache(api, podcasts: true);
+  final AudioPlayer Function()? _createPodcastPlayer;
+  PodcastPlayback? _podcastPlayback;
+  PodcastPlayback? get currentPodcastPlayback => _podcastPlayback;
+  PodcastPlayback get podcastPlayback => _podcastPlayback ??= PodcastPlayback(
+    api: api,
+    cache: podcastCache,
+    isOffline: () => offline,
+    pauseOtherAudio: () => pausePlayback(waitForProgress: false),
+    audioPlayer: _createPodcastPlayer?.call(),
+  )..addListener(notifyListeners);
   bool _localOnly = false;
   bool playbackEnded = false;
   String? lyrics;
@@ -929,6 +944,10 @@ class ClientState extends ChangeNotifier {
   }) async {
     if (_disposed || index < 0 || index >= tracks.length) return;
     final request = ++_trackRequest;
+    if (_podcastPlayback?.episode != null) {
+      await _podcastPlayback!.close();
+      if (_disposed || request != _trackRequest) return;
+    }
     _nextAfterSleep = null;
     _activity?.setPlaying(false);
     if (saveOld) unawaited(saveProgress());
@@ -1130,12 +1149,17 @@ class ClientState extends ChangeNotifier {
     }
   }
 
-  Future<void> pausePlayback() async {
+  Future<void> pausePlayback({bool waitForProgress = true}) async {
     _wantsPlayback = false;
     _bufferTimeout?.cancel();
     _bufferTimeout = null;
     await player.pause();
-    await saveProgress();
+    final saved = saveProgress();
+    if (waitForProgress) {
+      await saved;
+    } else {
+      unawaited(saved);
+    }
     notifyListeners();
   }
 
@@ -1184,6 +1208,7 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> togglePlayback() async {
+    if (_podcastPlayback?.episode != null) await _podcastPlayback!.close();
     final retryOffset = _manualRetryOffset;
     if (_nextAfterSleep case final next?) {
       await startTrack(next, saveOld: false);
@@ -1442,6 +1467,7 @@ class ClientState extends ChangeNotifier {
     }
     cache.removeListener(notifyListeners);
     cache.dispose();
+    _podcastPlayback?.dispose();
     _podcastCache?.dispose();
     unawaited(player.dispose());
     api.close();

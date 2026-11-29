@@ -15,13 +15,20 @@ class _PodcastsPageState extends State<_PodcastsPage> {
   List<Map<String, dynamic>> _feeds = [], _episodes = [], _continuing = [];
   int _feed = 0, _offset = 0;
   static const _queue = -1, _downloads = -2, _limit = 30;
-  bool _busy = false;
+  final _scroll = ScrollController();
+  bool _busy = false, _playerExpanded = false;
   Object? _error;
 
   @override
   void initState() {
     super.initState();
     unawaited(_run(_reload));
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _reload() async {
@@ -90,6 +97,11 @@ class _PodcastsPageState extends State<_PodcastsPage> {
   }
 
   Future<void> _select(int feed, int offset) => _run(() async {
+    if (_feed != feed || _offset != offset) {
+      _episodes = [];
+      _continuing = [];
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
     _feed = feed;
     _offset = offset;
     await _reload();
@@ -147,6 +159,8 @@ class _PodcastsPageState extends State<_PodcastsPage> {
     await _run(() async {
       final feed = _feed;
       await api.request('DELETE', '/podcasts/$feed');
+      final playback = widget.state.currentPodcastPlayback;
+      if (playback?.episode?['feed_id'] == feed) await playback?.close();
       for (final episode in _episodes) {
         if (episode['feed_id'] == feed) cache.cancel(episode['id'] as int);
       }
@@ -160,30 +174,15 @@ class _PodcastsPageState extends State<_PodcastsPage> {
     });
   }
 
-  Future<void> _play(Map<String, dynamic> episode) => _run(() async {
-    await widget.state.pausePlayback();
-    if (!mounted) return;
+  Future<void> _play(Map<String, dynamic> episode) {
     final start = _episodes.indexOf(episode);
     final queue = _feed == _queue && start >= 0 && !offline
         ? _episodes.skip(start).toList()
         : [episode];
-    final closed = Completer<void>();
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => _PodcastPlayer(
-          state: widget.state,
-          queue: queue,
-          onClosed: closed.complete,
-        ),
-      ),
-    );
-    await closed.future;
-    if (!mounted) return;
-    await _reload();
-  });
+    return widget.state.podcastPlayback.play(queue);
+  }
 
-  Widget _episode(Map<String, dynamic> episode) {
+  Widget _episode(Map<String, dynamic> episode, {bool continuing = false}) {
     final id = episode['id'] as int;
     final path = '/podcast-episodes/$id';
     final downloaded = cache.supported
@@ -191,70 +190,109 @@ class _PodcastsPageState extends State<_PodcastsPage> {
         : episode['downloaded'] == true;
     final downloading = cache.downloading(id);
     final queued = (episode['queued_at'] as num? ?? 0) > 0;
-    final offset = episode['finished'] == true
+    final playback = widget.state.currentPodcastPlayback;
+    final active = playback?.episodeId == id;
+    final playing = active && playback?.player.playing == true;
+    final local = playback == null
+        ? cache.localPosition(id)
+        : playback.positionFor(episode);
+    final finished = local?.finished ?? (episode['finished'] == true);
+    final offset = finished
         ? 0
+        : local != null
+        ? local.offsetMs ~/ 1000
         : (episode['offset_seconds'] as int? ?? 0);
+    final published = DateTime.tryParse(episode['published'] as String? ?? '');
     final subtitle = [
-      if (episode['feed_title'] case final String name when name.isNotEmpty)
-        name,
-      if (offset > 0) formatDuration(Duration(seconds: offset)),
-      if (downloaded && cache.supported) context.croonText("已下载"),
-    ].join(' · ');
-    return ListTile(
-      title: Text(episode['title'] as String? ?? ''),
-      subtitle: subtitle.isEmpty ? null : Text(subtitle),
-      onTap: _busy ? null : () => _play(episode),
-      leading: const Icon(Icons.play_circle_outline),
-      trailing: downloading
-          ? IconButton(
-              tooltip: context.croonText("取消"),
-              onPressed: () => cache.cancel(id),
-              icon: const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          : PopupMenuButton<String>(
-              tooltip: context.croonText("更多"),
-              enabled: !_busy,
-              onSelected: (action) => _run(() async {
-                if (action == 'queue') {
-                  await api.request('PATCH', path, body: {'queued': !queued});
-                } else if (cache.supported) {
-                  if (downloaded) {
-                    await cache.remove(id);
+      if (_feed <= 0 || offline) _podcastFeedTitle(episode),
+      if (playing)
+        context.croonText("正在播放")
+      else if (continuing && offset > 0)
+        formatDuration(Duration(seconds: offset))
+      else if (published != null)
+        MaterialLocalizations.of(context).formatShortDate(published.toLocal()),
+      if (downloaded) context.croonText("已下载"),
+    ].where((part) => part.isNotEmpty).join(' · ');
+    final colors = Theme.of(context).colorScheme;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      color: active
+          ? colors.secondaryContainer
+          : continuing
+          ? colors.surfaceContainer
+          : colors.surfaceContainerLow,
+      shape: shape,
+      child: ListTile(
+        shape: shape,
+        contentPadding: const EdgeInsetsDirectional.only(start: 12, end: 4),
+        title: Text(
+          _podcastTitle(episode),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: subtitle.isEmpty
+            ? null
+            : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: () => _play(episode),
+        leading: _PodcastMark(
+          size: 44,
+          icon: playing ? Icons.equalizer : Icons.play_arrow_rounded,
+        ),
+        trailing: downloading
+            ? IconButton(
+                tooltip: context.croonText("取消"),
+                onPressed: () => cache.cancel(id),
+                icon: const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : PopupMenuButton<String>(
+                tooltip: context.croonText("更多"),
+                enabled: !_busy,
+                onSelected: (action) => _run(() async {
+                  if (action == 'queue') {
+                    await api.request('PATCH', path, body: {'queued': !queued});
+                  } else if (cache.supported) {
+                    if (downloaded) {
+                      await cache.remove(id);
+                    } else {
+                      await cache.enqueue(
+                        Work.fromJson({
+                          'id': episode['feed_id'],
+                          'source_id': episode['feed_id'],
+                          'title': episode['feed_title'],
+                          'content_type': 'podcast',
+                        }),
+                        Track.fromJson(episode),
+                      );
+                    }
                   } else {
-                    await cache.enqueue(
-                      Work.fromJson({
-                        'id': episode['feed_id'],
-                        'source_id': episode['feed_id'],
-                        'title': episode['feed_title'],
-                        'content_type': 'podcast',
-                      }),
-                      Track.fromJson(episode),
+                    await api.request(
+                      downloaded ? 'DELETE' : 'POST',
+                      '$path/download',
+                      timeout: const Duration(minutes: 9),
                     );
                   }
-                } else {
-                  await api.request(
-                    downloaded ? 'DELETE' : 'POST',
-                    '$path/download',
-                    timeout: const Duration(minutes: 9),
-                  );
-                }
-                await _reload();
-              }),
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: 'download',
-                  child: Text(context.croonText(downloaded ? "删除下载" : "下载")),
-                ),
-                if (!offline)
+                  await _reload();
+                }),
+                itemBuilder: (context) => [
                   PopupMenuItem(
-                    value: 'queue',
-                    child: Text(context.croonText(queued ? "移出队列" : "加入队列")),
+                    value: 'download',
+                    child: Text(context.croonText(downloaded ? "删除下载" : "下载")),
                   ),
-              ],
-            ),
+                  if (!offline)
+                    PopupMenuItem(
+                      value: 'queue',
+                      child: Text(context.croonText(queued ? "移出队列" : "加入队列")),
+                    ),
+                ],
+              ),
+      ),
     );
   }
 
@@ -265,170 +303,339 @@ class _PodcastsPageState extends State<_PodcastsPage> {
   );
 
   Widget _buildPage(BuildContext context) {
-    final feed = _feeds.where((item) => item['id'] == _feed).firstOrNull;
-    final localList = offline || _feed == _downloads;
-    final episodes = localList ? _localEpisodes : _episodes;
+    final current = widget.state.currentPodcastPlayback;
+    final playback = current?.episode == null ? null : current;
     return Scaffold(
       appBar: AppBar(
         title: Text(context.croonText("播客")),
         actions: [
           if (!offline)
-            IconButton(
-              tooltip: context.croonText("订阅"),
-              onPressed: _busy ? null : _subscribe,
-              icon: const Icon(Icons.add),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 16),
+              child: Tooltip(
+                message: context.croonText("订阅"),
+                child: FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _subscribe,
+                  icon: const Icon(Icons.add),
+                  label: Text(context.croonText("订阅")),
+                ),
+              ),
             ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          if (_error != null || cache.error != null)
-            ListTile(
-              title: Text('${_error ?? cache.error}'),
-              trailing: TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => _run(cache.canRetry ? cache.retry : _reload),
-                child: Text(context.croonText("重试")),
-              ),
-            ),
-          if (!offline)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: DropdownButton<int>(
-                isExpanded: true,
-                value: _feed <= 0 || feed != null ? _feed : 0,
-                items: [
-                  DropdownMenuItem(
-                    value: 0,
-                    child: Text(context.croonText("最新节目")),
-                  ),
-                  DropdownMenuItem(
-                    value: _queue,
-                    child: Text(context.croonText("播放队列")),
-                  ),
-                  if (cache.supported)
-                    DropdownMenuItem(
-                      value: _downloads,
-                      child: Text(context.croonText("已下载")),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final sidePanel = playback != null && constraints.maxWidth >= 900;
+          return Column(
+            children: [
+              if (_busy) const LinearProgressIndicator(),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: sidePanel ? 1180 : 860,
                     ),
-                  for (final item in _feeds)
-                    DropdownMenuItem(
-                      value: item['id'] as int,
-                      child: Text(
-                        item['title'] as String,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: _episodeList(context)),
+                        if (sidePanel)
+                          SizedBox(
+                            width: 320,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsetsDirectional.fromSTEB(
+                                0,
+                                16,
+                                24,
+                                24,
+                              ),
+                              child: _PodcastTransport(playback: playback),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (value) {
-                        if (value != null) _select(value, 0);
-                      },
+                  ),
+                ),
               ),
-            ),
-          if (!offline && feed != null)
-            ListTile(
-              title: Text(feed['title'] as String),
-              subtitle: (feed['last_error'] as String?)?.isNotEmpty == true
-                  ? Text(feed['last_error'] as String)
-                  : null,
-              trailing: PopupMenuButton<String>(
-                enabled: !_busy,
-                onSelected: (action) async {
-                  switch (action) {
-                    case 'refresh':
-                      await _run(() async {
-                        await api.request(
-                          'POST',
-                          '/podcasts/$_feed/refresh',
-                          timeout: const Duration(seconds: 40),
-                        );
-                        _offset = 0;
-                        await _reload();
-                      });
-                    case 'settings':
-                      await _configure(feed);
-                    case 'unsubscribe':
-                      await _unsubscribe();
-                  }
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: 'refresh',
-                    child: Text(context.croonText("刷新")),
-                  ),
-                  PopupMenuItem(
-                    value: 'settings',
-                    child: Text(context.croonText("设置")),
-                  ),
-                  PopupMenuItem(
-                    value: 'unsubscribe',
-                    child: Text(context.croonText("取消订阅")),
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: ListView.builder(
-              itemCount:
-                  episodes.length +
-                  1 +
-                  (localList
-                      ? 0
-                      : _continuing.length + (_continuing.isEmpty ? 0 : 2)),
-              itemBuilder: (context, index) {
-                if (!localList && _continuing.isNotEmpty) {
-                  if (index == 0 || index == _continuing.length + 1) {
-                    return ListTile(
-                      title: Text(
-                        context.croonText(index == 0 ? "继续收听" : "最新节目"),
-                      ),
-                    );
-                  }
-                  if (index <= _continuing.length) {
-                    return _episode(_continuing[index - 1]);
-                  }
-                  index -= _continuing.length + 2;
-                }
-                if (index < episodes.length) return _episode(episodes[index]);
-                if (episodes.isEmpty && !_busy && _error == null) {
-                  return ListTile(
-                    title: Text(
-                      context.croonText(
-                        _feed == _queue && !offline ? "队列为空" : "暂无节目",
-                      ),
-                    ),
-                  );
-                }
-                if (localList) return const SizedBox.shrink();
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              if (playback != null && !sidePanel)
+                SafeArea(
+                  top: false,
+                  child: _playerExpanded
+                      ? ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: constraints.maxHeight * .65,
+                          ),
+                          child: SingleChildScrollView(
+                            child: _PodcastTransport(
+                              playback: playback,
+                              onOpen: () =>
+                                  setState(() => _playerExpanded = false),
+                            ),
+                          ),
+                        )
+                      : _PodcastTransport(
+                          playback: playback,
+                          compact: true,
+                          onOpen: () => setState(() => _playerExpanded = true),
+                        ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _episodeList(BuildContext context) {
+    final feed = _feeds.where((item) => item['id'] == _feed).firstOrNull;
+    final localList = offline || _feed == _downloads;
+    final episodes = localList ? _localEpisodes : _episodes;
+    final playback = widget.state.currentPodcastPlayback;
+    final continuing = <Map<String, dynamic>>[];
+    if (!offline && _feed == 0 && _offset == 0) {
+      final entries = {
+        if (playback != null)
+          for (final episode in playback.recentEpisodes)
+            if (_feeds.any((feed) => feed['id'] == episode['feed_id']))
+              episode['id']: episode,
+        for (final episode in _continuing) episode['id']: episode,
+      };
+      continuing.addAll(
+        entries.values.where((episode) {
+          final position = playback?.positionFor(episode);
+          return position == null
+              ? episode['finished'] != true &&
+                    (episode['offset_seconds'] as int? ?? 0) > 0
+              : !position.finished && position.offsetMs > 0;
+        }),
+      );
+      DateTime playedAt(Map<String, dynamic> episode) =>
+          playback?.positionFor(episode)?.touchedAt ??
+          DateTime.tryParse(episode['played_at'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      continuing.sort((a, b) => playedAt(b).compareTo(playedAt(a)));
+    }
+    final textTheme = Theme.of(context).textTheme;
+    return CustomScrollView(
+      controller: _scroll,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_offset > 0)
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _select(_feed, _offset - _limit),
-                        child: Text(context.croonText("上一页")),
+                    if (!offline) ...[
+                      _filters(context, feed),
+                      const SizedBox(height: 18),
+                    ],
+                    if (_error != null || cache.error != null)
+                      ListTile(
+                        title: Text('${_error ?? cache.error}'),
+                        trailing: TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _run(
+                                  cache.canRetry ? cache.retry : _reload,
+                                ),
+                          child: Text(context.croonText("重试")),
+                        ),
                       ),
-                    if (_episodes.length == _limit)
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _select(_feed, _offset + _limit),
-                        child: Text(context.croonText("下一页")),
+                    if (feed != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: _feedHeader(feed),
                       ),
+                    if (!localList && continuing.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          context.croonText("继续收听"),
+                          style: textTheme.titleMedium,
+                        ),
+                      ),
+                      for (final episode in continuing.take(5))
+                        _episode(episode, continuing: true),
+                      const SizedBox(height: 12),
+                      const Divider(),
+                      const SizedBox(height: 12),
+                    ],
                   ],
-                );
-              },
+                ),
+              ),
+              SliverList.builder(
+                itemCount: episodes.length,
+                itemBuilder: (context, index) => _episode(episodes[index]),
+              ),
+              if (episodes.isEmpty && !_busy && _error == null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 36),
+                    child: Center(
+                      child: Text(
+                        context.croonText(
+                          _feed == _queue && !offline ? "队列为空" : "暂无节目",
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (!localList && (_offset > 0 || episodes.length == _limit))
+                SliverToBoxAdapter(
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (_offset > 0)
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _select(_feed, _offset - _limit),
+                          child: Text(context.croonText("上一页")),
+                        ),
+                      if (episodes.length == _limit)
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _select(_feed, _offset + _limit),
+                          child: Text(context.croonText("下一页")),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _filters(BuildContext context, Map<String, dynamic>? feed) {
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final (value, label) in [
+          (0, "最新节目"),
+          (_queue, "播放队列"),
+          if (cache.supported) (_downloads, "已下载"),
+        ])
+          ChoiceChip(
+            label: Text(context.croonText(label)),
+            selected: _feed == value,
+            onSelected: _busy
+                ? null
+                : (selected) {
+                    if (selected) _select(value, 0);
+                  },
+          ),
+        if (_feeds.isNotEmpty)
+          PopupMenuButton<int>(
+            enabled: !_busy,
+            tooltip: context.croonText("我的订阅"),
+            onSelected: (value) => _select(value, 0),
+            itemBuilder: (context) => [
+              for (final item in _feeds)
+                PopupMenuItem(
+                  value: item['id'] as int,
+                  child: Text(
+                    item['title'] as String,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              height: 40,
+              decoration: ShapeDecoration(
+                color: feed == null ? null : colors.secondaryContainer,
+                shape: StadiumBorder(
+                  side: BorderSide(color: colors.outlineVariant),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.podcasts, size: 18),
+                  const SizedBox(width: 6),
+                  Text(context.croonText("我的订阅")),
+                  const Icon(Icons.arrow_drop_down, size: 20),
+                ],
+              ),
             ),
           ),
-        ],
+      ],
+    );
+  }
+
+  Widget _feedHeader(Map<String, dynamic> feed) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: const _PodcastMark(size: 44),
+    title: Text(
+      feed['title'] as String,
+      style: Theme.of(context).textTheme.titleLarge,
+    ),
+    subtitle: (feed['last_error'] as String?)?.isNotEmpty == true
+        ? Text(feed['last_error'] as String)
+        : null,
+    trailing: PopupMenuButton<String>(
+      tooltip: context.croonText("更多"),
+      enabled: !_busy,
+      onSelected: (action) async {
+        switch (action) {
+          case 'refresh':
+            await _run(() async {
+              await api.request(
+                'POST',
+                '/podcasts/$_feed/refresh',
+                timeout: const Duration(seconds: 40),
+              );
+              _offset = 0;
+              await _reload();
+            });
+          case 'settings':
+            await _configure(feed);
+          case 'unsubscribe':
+            await _unsubscribe();
+        }
+      },
+      itemBuilder: (context) => [
+        for (final (value, label) in [
+          ('refresh', "刷新"),
+          ('settings', "设置"),
+          ('unsubscribe', "取消订阅"),
+        ])
+          PopupMenuItem(value: value, child: Text(context.croonText(label))),
+      ],
+    ),
+  );
+}
+
+String _podcastTitle(Map<String, dynamic> episode) =>
+    episode['title'] as String? ?? '';
+String _podcastFeedTitle(Map<String, dynamic> episode) =>
+    episode['feed_title'] as String? ?? '';
+
+class _PodcastMark extends StatelessWidget {
+  const _PodcastMark({required this.size, this.icon = Icons.podcasts});
+  final double size;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(size * .26),
       ),
+      child: Icon(icon, size: size * .55, color: colors.onPrimaryContainer),
     );
   }
 }
@@ -523,237 +730,4 @@ class _PodcastSettingsDialogState extends State<_PodcastSettingsDialog> {
       ],
     );
   }
-}
-
-class _PodcastPlayer extends StatefulWidget {
-  const _PodcastPlayer({
-    required this.state,
-    required this.queue,
-    required this.onClosed,
-  });
-  final ClientState state;
-  final List<Map<String, dynamic>> queue;
-  final VoidCallback onClosed;
-
-  @override
-  State<_PodcastPlayer> createState() => _PodcastPlayerState();
-}
-
-class _PodcastPlayerState extends State<_PodcastPlayer> {
-  final _player = AudioPlayer(useProxyForRequestHeaders: false);
-  late final StreamSubscription<ProcessingState> _states;
-  late final Timer _checkpoint;
-  Future<void> _writes = Future.value();
-  int _index = 0, _last = 0;
-  bool _lastFinished = false;
-  bool _ready = false, _opening = false;
-  Object? _error;
-  int get _id => widget.queue[_index]['id'] as int;
-  String get _path => '/podcast-episodes/$_id';
-  CroonApi get api => widget.state.api;
-  AudioCache get cache => widget.state.podcastCache;
-
-  @override
-  void initState() {
-    super.initState();
-    _states = _player.processingStateStream.listen((status) {
-      if (status == ProcessingState.completed && _ready && !_opening) {
-        _save(finished: true);
-        if (_index + 1 < widget.queue.length) {
-          unawaited(_open(_index + 1));
-        } else {
-          unawaited(_player.pause());
-        }
-      }
-    });
-    _checkpoint = Timer.periodic(const Duration(seconds: 15), (_) => _save());
-    unawaited(_open(0));
-  }
-
-  void _save({bool finished = false}) {
-    if (!_ready) return;
-    final seconds = _player.position.inSeconds;
-    finished = finished || _player.processingState == ProcessingState.completed;
-    if (seconds == _last && finished == _lastFinished) return;
-    _last = seconds;
-    _lastFinished = finished;
-    cache.rememberPosition(
-      _id,
-      Position(
-        trackId: _id,
-        offsetMs: seconds * 1000,
-        finished: finished,
-        touchedAt: DateTime.now().toUtc(),
-      ),
-    );
-    if (widget.state.offline) return;
-    final endpoint = _path;
-    _writes = _writes.then((_) async {
-      try {
-        await api.request(
-          'PATCH',
-          endpoint,
-          body: {'offset_seconds': seconds, 'finished': finished},
-          timeout: const Duration(seconds: 5),
-        );
-      } catch (_) {
-        // Playback remains available if a progress checkpoint fails.
-      }
-    });
-  }
-
-  Future<void> _open(int index) async {
-    if (_opening) return;
-    setState(() {
-      _opening = true;
-      _ready = false;
-      _error = null;
-      _index = index;
-    });
-    try {
-      final local = await cache.uriFor(_id);
-      if (local == null) await api.prepareAudioSession();
-      if (!mounted) return;
-      final target =
-          local ??
-          api.uri('$_path/audio', kIsWeb ? {'token': api.token ?? ''} : null);
-      final duration = await _player.setAudioSource(
-        AudioSource.uri(
-          target,
-          headers: local != null || kIsWeb ? null : api.authorization,
-        ),
-      );
-      if (!mounted) return;
-      final episode = widget.queue[index];
-      final cached = cache.localPosition(_id);
-      final remoteTime = DateTime.tryParse(
-        episode['played_at'] as String? ?? '',
-      );
-      final preferLocal =
-          cached != null &&
-          (widget.state.offline ||
-              (cached.touchedAt?.isAfter(
-                    remoteTime ?? DateTime.fromMillisecondsSinceEpoch(0),
-                  ) ??
-                  false));
-      final finished = preferLocal
-          ? cached.finished
-          : episode['finished'] == true;
-      final saved = finished
-          ? 0
-          : preferLocal
-          ? cached.offsetMs ~/ 1000
-          : episode['offset_seconds'] as int? ?? 0;
-      if (saved > 0 && (duration == null || saved < duration.inSeconds)) {
-        await _player.seek(Duration(seconds: saved));
-      }
-      if (!mounted) return;
-      _last = _player.position.inSeconds;
-      _lastFinished = finished;
-      _ready = true;
-      unawaited(_start());
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
-    } finally {
-      if (mounted) setState(() => _opening = false);
-    }
-  }
-
-  Future<void> _start() async {
-    try {
-      await _player.play();
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
-    }
-  }
-
-  @override
-  void dispose() {
-    _save();
-    unawaited(_writes.whenComplete(widget.onClosed));
-    _checkpoint.cancel();
-    unawaited(_states.cancel());
-    unawaited(_player.dispose());
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.queue[_index]['title'] as String)),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_opening) const LinearProgressIndicator(),
-              if (_error != null) ...[
-                Text('$_error'),
-                TextButton(
-                  onPressed: () => _open(_index),
-                  child: Text(context.croonText("重试")),
-                ),
-              ],
-              if (_ready) ...[
-                StreamBuilder<Duration>(
-                  stream: _player.positionStream,
-                  builder: (context, snapshot) {
-                    final position = snapshot.data ?? _player.position;
-                    final duration = _player.duration ?? Duration.zero;
-                    final maximum = duration.inMilliseconds.toDouble();
-                    return Column(
-                      children: [
-                        Slider(
-                          max: maximum > 0 ? maximum : 1,
-                          value: position.inMilliseconds.toDouble().clamp(
-                            0,
-                            maximum,
-                          ),
-                          onChanged: maximum <= 0
-                              ? null
-                              : (value) => _player.seek(
-                                  Duration(milliseconds: value.round()),
-                                ),
-                        ),
-                        Text(
-                          '${formatDuration(position)} / ${formatDuration(duration)}',
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                StreamBuilder<bool>(
-                  stream: _player.playingStream,
-                  builder: (context, snapshot) {
-                    final playing = snapshot.data ?? _player.playing;
-                    return IconButton(
-                      tooltip: context.croonText(playing ? "暂停" : "播放"),
-                      iconSize: 48,
-                      icon: Icon(
-                        playing ? Icons.pause_circle : Icons.play_circle,
-                      ),
-                      onPressed: () async {
-                        if (playing) {
-                          await _player.pause();
-                          _save();
-                        } else {
-                          if (_player.processingState ==
-                              ProcessingState.completed) {
-                            await _player.seek(Duration.zero);
-                          }
-                          unawaited(_start());
-                        }
-                      },
-                    );
-                  },
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }

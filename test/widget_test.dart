@@ -625,6 +625,11 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(320, 844));
     await tester.pumpAndSettle();
     expectFiltersOnOneRow();
+    final songFilter = find.widgetWithText(ChoiceChip, '歌曲');
+    expect(
+      tester.getTopLeft(songFilter).dy - tester.getBottomLeft(search).dy,
+      greaterThanOrEqualTo(12),
+    );
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('播客'));
     await tester.pumpAndSettle();
@@ -636,7 +641,12 @@ void main() {
       'https://example.com/rss',
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '订阅'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, '订阅'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(requests, contains('GET /podcasts/9/episodes'));
     expect(find.text('播客测试节目'), findsOneWidget);

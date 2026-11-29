@@ -158,6 +158,7 @@ Work _work(String contentType, [int id = 1]) => Work.fromJson({
 ClientState _state(
   _Audio audio, {
   CacheStorage? storage,
+  _Audio? podcastAudio,
   List<Position>? saved,
   Map<String, dynamic> Function(Uri)? payload,
 }) {
@@ -185,6 +186,16 @@ ClientState _state(
   return ClientState(
     api,
     audioPlayer: audio,
+    createPodcastPlayer: podcastAudio == null ? null : () => podcastAudio,
+    podcastAudioCache: podcastAudio == null
+        ? null
+        : AudioCache(
+            api,
+            podcasts: true,
+            openStorage: (_) async => _Storage(),
+            connectivity: _Network(),
+            client: MockClient((_) async => http.Response('', 404)),
+          ),
     audioCache: AudioCache(
       api,
       openStorage: (_) async => storage,
@@ -301,6 +312,107 @@ void main() {
       expect(audio.playing, isTrue);
       await state.openWork(_work('audiobook', 2), knownTracks: _tracks);
       expect(audio.position, Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'podcast plays in place and follows the user back to the library',
+    (tester) async {
+      final audio = _Audio();
+      final podcast = _Audio();
+      const episode = {
+        'id': 41,
+        'feed_id': 9,
+        'feed_title': '测试订阅',
+        'title': '测试播客节目',
+      };
+      final next = {...episode, 'id': 42, 'title': '队列里的下一集'};
+      final state = _state(
+        audio,
+        podcastAudio: podcast,
+        payload: (uri) => switch (uri.path) {
+          '/podcasts' => {
+            'feeds': [
+              {'id': 9, 'title': '测试订阅'},
+            ],
+          },
+          '/podcasts/episodes' => {
+            'episodes': uri.queryParameters['view'] == 'continue'
+                ? []
+                : [episode],
+          },
+          '/podcast-queue' => {
+            'episodes': [episode, next],
+          },
+          _ => {},
+        },
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final dispatcher = tester.binding.platformDispatcher;
+      dispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(dispatcher.clearLocalesTestValue);
+      await tester.binding.setSurfaceSize(const Size(1100, 700));
+      await tester.pumpWidget(const CroonApp());
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.pushReplacement<void, void>(
+          MaterialPageRoute<void>(
+            builder: (_) => ClientShell(state: state, onSwitchAccount: () {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('媒体库').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播客'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('测试播客节目'));
+      await tester.pumpAndSettle();
+
+      expect(podcast.loaded, ['/podcast-episodes/41/audio']);
+      expect(podcast.playing, isTrue);
+      expect(find.text('最新节目'), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(Slider)).left,
+        greaterThan(tester.getRect(find.text('最新节目')).right),
+      );
+      await tester.tap(find.byTooltip('前进 30 秒'));
+      await tester.pumpAndSettle();
+      expect(podcast.position, const Duration(seconds: 30));
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      expect(podcast.playing, isTrue);
+      expect(find.text('测试播客节目'), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('测试播客节目'));
+      await tester.pumpAndSettle();
+      expect(find.text('继续收听'), findsOneWidget);
+      await tester.tap(find.text('测试播客节目').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
+      await tester.tap(find.byTooltip('收起'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsNothing);
+
+      await tester.tap(find.text('播放队列'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, '测试播客节目').first);
+      await tester.pumpAndSettle();
+      podcast.end();
+      await tester.pumpAndSettle();
+      expect(podcast.loaded.last, '/podcast-episodes/42/audio');
+      expect(podcast.playing, isTrue);
+
+      await state.openWork(_work('music'), knownTracks: _tracks);
+      await tester.pumpAndSettle();
+      expect(podcast.playing, isFalse);
+      expect(state.currentPodcastPlayback?.episode, isNull);
+      expect(audio.playing, isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
