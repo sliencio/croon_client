@@ -131,11 +131,7 @@ class _PlayerPageState extends State<PlayerPage> {
             leading: Icon(
               index == current ? Icons.graphic_eq : Icons.play_arrow_rounded,
             ),
-            title: Text(
-              chapter.title.isEmpty
-                  ? chapterLabel(context, index + 1)
-                  : chapter.title,
-            ),
+            title: Text(chapterLabel(context, index + 1)),
             selected: index == current,
             trailing: Text(formatDuration(chapter.end - chapter.start)),
             onTap: () {

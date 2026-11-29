@@ -5,6 +5,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as audio;
 
+import 'chapter_label.dart';
 import 'client_state.dart';
 import 'harmonyos.dart';
 import 'localization.dart';
@@ -73,7 +74,9 @@ class CroonMediaHandler extends BaseAudioHandler {
         MediaItem(
           id: '${track.id}',
           title: book ? work.title : track.title,
-          album: book ? track.title : work.title,
+          album: book
+              ? formatChapterLabel(trackNumber(track, client.trackIndex))
+              : work.title,
           artist: work.author,
           duration: duration,
         ),

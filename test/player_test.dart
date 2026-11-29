@@ -425,17 +425,37 @@ void main() {
         'narrator': '林间',
         'track_count': 120,
       });
-      final state = _state(_Audio())
-        ..currentWork = work
-        ..tracks = [
-          Track.fromJson({'id': 3, 'title': '003_回目.mp3', 'ordinal': 3}),
-        ]
-        ..trackIndex = 0;
+      final state =
+          _state(
+              _Audio(),
+              payload: (uri) => uri.path == '/tracks/3/chapters'
+                  ? {
+                      'chapters': [
+                        {'title': '001.mp3', 'start_ms': 0, 'end_ms': 60000},
+                        {
+                          'title': '002.mp3',
+                          'start_ms': 60000,
+                          'end_ms': 120000,
+                        },
+                      ],
+                    }
+                  : {},
+            )
+            ..currentWork = work
+            ..tracks = [
+              Track.fromJson({'id': 3, 'title': '003_回目.mp3', 'ordinal': 3}),
+            ]
+            ..trackIndex = 0;
       await tester.pumpWidget(_PlayerFixture(state));
       await tester.pumpAndSettle();
       expect(find.text('${shortTitle(work.title)} - 林间'), findsOneWidget);
       expect(find.text('第 3/120 集'), findsOneWidget);
       expect(find.textContaining('003_回目'), findsNothing);
+      await tester.tap(find.text('章节目录'));
+      await tester.pumpAndSettle();
+      expect(find.text('第 1 集'), findsOneWidget);
+      expect(find.text('第 2 集'), findsOneWidget);
+      expect(find.textContaining('.mp3'), findsNothing);
     },
   );
 

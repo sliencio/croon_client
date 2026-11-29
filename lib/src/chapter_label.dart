@@ -10,11 +10,16 @@ int trackNumber(Track track, int index) =>
     track.ordinal > 0 ? track.ordinal : index + 1;
 
 /// "第 3 集", or "第 3/120 集" when the total chapter count is known.
-String chapterLabel(BuildContext context, int? number, [int total = 0]) {
+String chapterLabel(BuildContext context, int? number, [int total = 0]) =>
+    formatChapterLabel(number, total: total, translate: context.croonText);
+
+String formatChapterLabel(
+  int? number, {
+  int total = 0,
+  CroonTranslator translate = croonText,
+}) {
   if (number == null || number <= 0) return '';
-  return context.croonText("第 {0} 集", [
-    total >= number ? '$number/$total' : number,
-  ]);
+  return translate("第 {0} 集", [total >= number ? '$number/$total' : number]);
 }
 
 /// Cuts a long audiobook title down to the book's own name: everything before

@@ -611,8 +611,8 @@ class ClientState extends ChangeNotifier {
     }
   }
 
-  /// Audiobooks come from the activity feed, whose rows carry the chapter
-  /// number that /recent lacks. Older servers fall back to /recent.
+  /// Prefer grouped listening activity. Fall back to saved positions when
+  /// there are no activity rows or the server has no activity endpoint.
   Future<({List<RecentItem> items, int total})> _loadHomeRecent(
     String type,
   ) async {

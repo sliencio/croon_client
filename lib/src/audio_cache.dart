@@ -12,6 +12,7 @@ import 'cache_storage.dart';
 import 'cache_storage_stub.dart'
     if (dart.library.io) 'cache_storage_io.dart'
     as platform;
+import 'chapter_label.dart';
 import 'localization.dart';
 
 class CachedTrack {
@@ -39,6 +40,11 @@ class _Download {
   _Download(this.work, this.track, {required this.automatic});
   final Work work;
   final Track track;
+  String get label => work.contentType == 'music'
+      ? track.title
+      : track.ordinal > 0
+      ? formatChapterLabel(track.ordinal)
+      : work.title;
   bool automatic;
   int received = 0;
   int? total;
@@ -74,7 +80,7 @@ class AudioCache extends ChangeNotifier {
   _Download? _failed;
   int get bytesUsed =>
       _entries.values.fold(0, (sum, entry) => sum + entry.bytes);
-  String? get activeTitle => _active?.track.title;
+  String? get activeTitle => _active?.label;
   int? get activeId => _active?.track.id;
   int get activeBytes => _active?.received ?? 0;
   int? get activeTotal => _active?.total;
@@ -455,7 +461,7 @@ class AudioCache extends ChangeNotifier {
           !_closed) {
         _failed = job;
         if (job.automatic) _skipped.add(job.track.id);
-        error = croonText("《{0}》缓存失败：{1}", [job.track.title, e]);
+        error = croonText("《{0}》缓存失败：{1}", [job.label, e]);
       }
     } finally {
       if (file != null && !_entries.containsKey(job.track.id)) {

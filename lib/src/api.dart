@@ -386,11 +386,9 @@ class Song {
 
 class EmbeddedChapter {
   EmbeddedChapter.fromJson(Map<String, dynamic> json)
-    : title = json['title'] as String? ?? '',
-      start = Duration(milliseconds: (json['start_ms'] as num).toInt()),
+    : start = Duration(milliseconds: (json['start_ms'] as num).toInt()),
       end = Duration(milliseconds: (json['end_ms'] as num).toInt());
 
-  final String title;
   final Duration start, end;
 }
 
