@@ -58,4 +58,4 @@ Android APK 使用调试签名。iOS 产物为未签名 IPA，安装前需重新
 ### Linux 与 HarmonyOS NEXT
 
 - Linux x86_64 发布提供 `.deb` 和便携压缩包。Debian/Ubuntu 可用 `sudo apt install ./croon-client_*_amd64.deb` 安装。便携包依赖 GTK 3、libmpv 2 和 libsecret，解压后运行 `./croon_client`。保存的账号使用桌面密钥环时，需要运行 Secret Service（例如 GNOME Keyring）。
-- HarmonyOS NEXT 使用 Flutter OHOS 3.47.9 和 HarmonyOS SDK。CI 的 Flutter 与插件使用固定提交。开发机配置好同一套工具后，用 `scripts/build_harmonyos.sh` 生成 ARM64 HAP。发布的 HAP 为未签名包，需要在 DevEco Studio 配置自己的设备签名后安装。
+- HarmonyOS NEXT 使用 Flutter OHOS 3.47.9 和 HarmonyOS SDK。CI 的 Flutter 与插件使用固定提交。开发机配置好同一套工具后，用 `scripts/build_harmonyos.sh` 生成 ARM64 HAP。Flutter OHOS 的 macOS 预编译 AOT 工具是 x86_64，Apple 芯片可使用 Rosetta，或在 Linux 构建环境中生成 HAP。发布的 HAP 为未签名包，需要在 DevEco Studio 配置自己的设备签名后安装。

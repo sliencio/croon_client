@@ -200,6 +200,9 @@ jobs:
           git -C "$sdk" remote add origin https://gitcode.com/CPF-Flutter/flutter_flutter.git
           git -C "$sdk" fetch --depth 1 origin "$revision"
           git -C "$sdk" checkout --detach FETCH_HEAD
+          # The pinned OHOS branch is untagged. Pub derives the Flutter version
+          # from local Git tags, so label this isolated SDK checkout.
+          git -C "$sdk" tag 3.47.9
           echo "$sdk/bin" >> "$GITHUB_PATH"
       - run: scripts/build_harmonyos.sh
       - uses: actions/upload-artifact@v4
