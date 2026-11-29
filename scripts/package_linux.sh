@@ -4,7 +4,12 @@ cd "$(dirname "$0")/.."
 arch=$(dpkg --print-architecture)
 version=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' pubspec.yaml)
 test -n "$version"
-bundle=build/linux/x64/release/bundle
+case "$arch" in
+  amd64) target=x64 ;;
+  arm64) target=arm64 ;;
+  *) echo "Unsupported Linux architecture: $arch" >&2; exit 1 ;;
+esac
+bundle="build/linux/$target/release/bundle"
 test -x "$bundle/croon_client"
 out="$PWD/build/linux-packages"
 mkdir -p "$out"

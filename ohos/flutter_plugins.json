@@ -39,5 +39,15 @@
     "ref": "143d83e7669a359a1ab1ee6558c4a2e4f7f4c53f",
     "path": "packages/shared_preferences/shared_preferences",
     "add": false
+  },
+  "path_provider_ohos": {
+    "from": "path_provider",
+    "path": "packages/path_provider/path_provider_ohos",
+    "add": false
+  },
+  "shared_preferences_ohos": {
+    "from": "shared_preferences",
+    "path": "packages/shared_preferences/shared_preferences_ohos",
+    "add": false
   }
 }

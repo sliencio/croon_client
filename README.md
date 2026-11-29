@@ -30,7 +30,7 @@
 
 - 个人累计收听时长和真实收听趋势尚需服务端支持，相关需求见服务端仓库 `CLIENT_DESIGN_TODO.md`。
 - 离线进度同步遇到修订冲突时保留服务器进度。尚未接入 SSE 即时更新和跨设备播放队列。
-- 播放使用 `just_audio`；Android 和 iOS 的原生构建、后台行为、音频格式和真机播放仍需验证。鸿蒙需要适配版 SDK 和对应平台插件，本项目尚无 `ohos` 工程，不能视为已支持鸿蒙。
+- 播放使用 `just_audio`。Linux 使用 libmpv，鸿蒙使用系统 AVPlayer。各原生平台支持的音频格式以设备解码器为准。
 - Android 允许 HTTP 以便连接局域网服务；明文连接会暴露凭据和音频，公网建议使用 HTTPS。iOS 允许本地网络访问，其他 HTTP 地址可能受系统传输安全策略限制。
 - Web 提供界面预览，不支持音频离线缓存。独立域名下使用浏览器登录和播放需要服务端提供跨源 CORS。
 
@@ -41,7 +41,7 @@ flutter pub get
 flutter run
 ```
 
-输入服务端地址及账号密码。Android 需要 Android SDK 命令行工具和许可；iOS 构建需要 macOS、Xcode 和签名。鸿蒙需要 Flutter for OpenHarmony 与 DevEco Studio，并适配并验证音频、网络及其他原生插件。
+输入服务端地址及账号密码。Android 需要 Android SDK 命令行工具和许可；iOS 构建需要 macOS、Xcode 和签名。Linux 和 HarmonyOS NEXT 的构建要求见下文。
 
 ## 验证
 
@@ -51,9 +51,9 @@ flutter test
 ```
 ## GitHub Actions 打包
 
-在仓库的 Actions → “构建客户端” → Run workflow 中选择平台；`all` 并行构建 Android、iOS、macOS、Windows 和 Web；`without-android` 则跳过 Android，构建成功后按填写的版本标签创建 GitHub Release，产物也可从对应运行记录的 Artifacts 下载。同一版本允许补充同一提交的其他平台；更换提交后请使用新版本标签。鸿蒙目前缺少平台工程和音频插件适配，不包含在 `all` 中；单独选择 `harmonyos` 会明确提示缺失条件并失败。
+在仓库的 Actions → “构建客户端” → Run workflow 中选择平台。`all` 并行构建 Android、iOS、macOS、Windows、Linux、Web 和鸿蒙，`without-android` 只跳过 Android。所有选中平台构建成功后才会创建 GitHub Release。也可按平台单独构建。同一版本允许补充同一提交的其他平台；更换提交后请使用新版本标签。
 
-Android APK 当前使用 Flutter 默认的调试密钥签名，仅适合测试，不应作为正式发布包。iOS 产物为未签名的 `.app` 压缩包，需要在 macOS 上配置 Apple 开发者证书、描述文件并重新签名后才能安装；不是可直接安装的 IPA。Web 独立域名使用时仍需服务端支持 CORS。
+Android APK 使用调试签名。iOS 产物为未签名 IPA，安装前需重新签名。Web 独立域名使用时仍需服务端支持 CORS。
 
 ### Linux 与 HarmonyOS NEXT
 

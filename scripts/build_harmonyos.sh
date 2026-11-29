@@ -4,6 +4,10 @@ cd "$(dirname "$0")/.."
 root=$PWD
 output=${1:-"$root/build/harmonyos/croon-harmonyos-unsigned.hap"}
 [[ $output = /* ]] || output="$root/$output"
+if ! flutter build hap --help >/dev/null 2>&1; then
+  echo 'HarmonyOS build requires Flutter OHOS 3.47.9 on PATH and the HarmonyOS SDK.' >&2
+  exit 1
+fi
 work=$(mktemp -d)
 trap 'python3 -c "import pathlib, shutil, sys; shutil.rmtree(pathlib.Path(sys.argv[1]))" "$work"' EXIT
 
@@ -25,24 +29,34 @@ def checkout(item):
     dest = Path('.dart_tool/croon-ohos-plugins') / name
     dest.mkdir(parents=True, exist_ok=True)
     subprocess.run(['git', 'init', '-q', str(dest)], check=True, timeout=30)
-    subprocess.run(['git', '-C', str(dest), 'fetch', '-q', '--depth=1',
-                    plugin['url'], plugin['ref']], check=True, timeout=180)
+    for attempt in range(2):
+        try:
+            subprocess.run(['git', '-C', str(dest), '-c', 'http.lowSpeedLimit=1024',
+                            '-c', 'http.lowSpeedTime=20', 'fetch', '-q', '--depth=1',
+                            plugin['url'], plugin['ref']], check=True, timeout=180)
+            break
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt == 1:
+                raise
     subprocess.run(['git', '-C', str(dest), 'checkout', '-q', '--detach', 'FETCH_HEAD'],
                    check=True, timeout=30)
-    package = dest / plugin.get('path', '')
-    if not (package / 'pubspec.yaml').is_file():
-        raise FileNotFoundError(package)
-    return name, f"  {name}:\n    path: {package.as_posix()}\n", plugin['add']
 
 with ThreadPoolExecutor(max_workers=4) as pool:
-    paths = list(pool.map(checkout, plugins.items()))
+    list(pool.map(checkout, (item for item in plugins.items() if not item[1].get('from'))))
+
+paths = []
+for name, plugin in plugins.items():
+    package = Path('.dart_tool/croon-ohos-plugins') / plugin.get('from', name) / plugin.get('path', '')
+    if not (package / 'pubspec.yaml').is_file():
+        raise FileNotFoundError(package)
+    paths.append((f"  {name}:\n    path: {package.as_posix()}\n", plugin['add']))
 Path('pubspec_overrides.yaml').write_text(
-    'dependency_overrides:\n' + ''.join(line for _, line, _ in paths)
+    'dependency_overrides:\n' + ''.join(line for line, _ in paths)
 )
 spec = Path('pubspec.yaml')
 spec.write_text(spec.read_text().replace(
     '\ndependencies:\n',
-    '\ndependencies:\n' + ''.join(line for _, line, add in paths if add),
+    '\ndependencies:\n' + ''.join(line for line, add in paths if add),
     1,
 ))
 name, code = re.search(r'^version:\s*(\d+\.\d+\.\d+)\+(\d+)$', spec.read_text(), re.M).groups()
