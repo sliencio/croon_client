@@ -677,6 +677,98 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     }
   }
 
+  Widget _libraryFilters() => LayoutBuilder(
+    builder: (context, constraints) => Row(
+      textDirection: TextDirection.ltr,
+      children: [
+        SizedBox(
+          width: min(220.0, constraints.maxWidth * 0.4),
+          child: DropdownButtonFormField<int?>(
+            key: ValueKey('source-$contentType'),
+            initialValue: s.sources.any((item) => item['id'] == source)
+                ? source
+                : null,
+            isExpanded: true,
+            decoration: InputDecoration(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 12,
+              ),
+              labelText: context.croonText("媒体源"),
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              DropdownMenuItem<int?>(
+                value: null,
+                child: Text(
+                  context.croonText("全部媒体源"),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ...s.sources
+                  .where(
+                    (e) => (e['content_type'] ?? 'audiobook') == contentType,
+                  )
+                  .map(
+                    (e) => DropdownMenuItem<int?>(
+                      value: e['id'] as int,
+                      child: Text(
+                        '${e['title']}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+            ],
+            onChanged: (v) {
+              setState(() => source = v);
+              loadLibrary(reset: true);
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: TextField(
+            controller: _search,
+            focusNode: _searchFocus,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => loadLibrary(reset: true),
+            onChanged: (v) {
+              setState(() => query = v.trim());
+              _searchDebounce?.cancel();
+              _searchDebounce = Timer(
+                const Duration(milliseconds: 300),
+                () => loadLibrary(reset: true),
+              );
+            },
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: _searchHint,
+              hintMaxLines: 1,
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: context.croonText("清除搜索"),
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _search.clear();
+                        setState(() => query = '');
+                        loadLibrary(reset: true);
+                      },
+                    ),
+              filled: true,
+              fillColor: context.colors.surfaceContainerLow,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
   Widget library() {
     final music = contentType == 'music';
     final showSongs = music && musicView == 'songs';
@@ -732,74 +824,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           ),
                         ),
                         typeSwitch(),
-                        TextField(
-                          controller: _search,
-                          focusNode: _searchFocus,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => loadLibrary(reset: true),
-                          onChanged: (v) {
-                            setState(() => query = v.trim());
-                            _searchDebounce?.cancel();
-                            _searchDebounce = Timer(
-                              const Duration(milliseconds: 300),
-                              () => loadLibrary(reset: true),
-                            );
-                          },
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.search),
-                            hintText: _searchHint,
-                            suffixIcon: _search.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: context.croonText("清除搜索"),
-                                    icon: const Icon(Icons.clear),
-                                    onPressed: () {
-                                      _search.clear();
-                                      setState(() => query = '');
-                                      loadLibrary(reset: true);
-                                    },
-                                  ),
-                            filled: true,
-                            fillColor: context.colors.surfaceContainerLow,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<int?>(
-                          key: ValueKey('source-$contentType'),
-                          initialValue:
-                              s.sources.any((item) => item['id'] == source)
-                              ? source
-                              : null,
-                          decoration: InputDecoration(
-                            labelText: context.croonText("媒体源"),
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            DropdownMenuItem<int?>(
-                              value: null,
-                              child: Text(context.croonText("全部媒体源")),
-                            ),
-                            ...s.sources
-                                .where(
-                                  (e) =>
-                                      (e['content_type'] ?? 'audiobook') ==
-                                      contentType,
-                                )
-                                .map(
-                                  (e) => DropdownMenuItem<int?>(
-                                    value: e['id'] as int,
-                                    child: Text('${e['title']}'),
-                                  ),
-                                ),
-                          ],
-                          onChanged: (v) {
-                            setState(() => source = v);
-                            loadLibrary(reset: true);
-                          },
-                        ),
+                        _libraryFilters(),
                         if (music)
                           Wrap(
                             spacing: 8,

@@ -312,10 +312,11 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final requests = <String>[];
+    const longSource = '这是一个特别长的有声书媒体源名称';
     final sources = <Map<String, dynamic>>[
       {
         'id': 2,
-        'title': '本地库',
+        'title': longSource,
         'kind': 'local',
         'root_path': '/audiobooks',
         'content_type': 'audiobook',
@@ -427,8 +428,36 @@ void main() {
     expect(find.textContaining('reader'), findsOneWidget);
     await tester.tap(find.widgetWithText(OutlinedButton, '搜索作品、作者、演播者'));
     await tester.pumpAndSettle();
-    final search = tester.widget<TextField>(find.byType(TextField));
-    expect(search.focusNode!.hasFocus, isTrue);
+    final search = find.byType(TextField);
+    final source = find.byType(DropdownButtonFormField<int?>);
+    void expectFiltersOnOneRow() {
+      final sourceRect = tester.getRect(source);
+      final searchRect = tester.getRect(search);
+      expect(sourceRect.right, lessThan(searchRect.left));
+      expect(sourceRect.center.dy, closeTo(searchRect.center.dy, 1));
+      expect(sourceRect.width, lessThan(searchRect.width));
+    }
+
+    expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+    await tester.binding.setSurfaceSize(const Size(320, 844));
+    await tester.pumpAndSettle();
+    expectFiltersOnOneRow();
+    await tester.tap(source);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(longSource).last);
+    await tester.pumpAndSettle();
+    final sourceName = tester.widget<Text>(
+      find.descendant(of: source, matching: find.text(longSource)).first,
+    );
+    expect(sourceName.maxLines, 1);
+    expect(sourceName.overflow, TextOverflow.ellipsis);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(const Size(1100, 844));
+    await tester.pumpAndSettle();
+    expectFiltersOnOneRow();
+    expect(tester.getSize(source).width, 220);
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
     expect(find.byType(SegmentedButton<ThemeMode>), findsOneWidget);
@@ -489,6 +518,10 @@ void main() {
     expect(find.text('真实歌曲'), findsOneWidget);
     expect(find.text('真实作品'), findsNothing);
     expect(requests, contains('GET /music/songs'));
+    await tester.binding.setSurfaceSize(const Size(320, 844));
+    await tester.pumpAndSettle();
+    expectFiltersOnOneRow();
+    expect(tester.takeException(), isNull);
   });
   testWidgets('宽窗口使用侧边导航栏，窄窗口使用底部导航栏', (tester) async {
     final app = CroonApp(
