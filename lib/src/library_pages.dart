@@ -353,7 +353,7 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
   }
 }
 
-class _SeriesPage extends StatelessWidget {
+class _SeriesPage extends StatefulWidget {
   const _SeriesPage({
     required this.state,
     required this.id,
@@ -365,14 +365,50 @@ class _SeriesPage extends StatelessWidget {
   final int? sourceId;
   final String title;
 
+  @override
+  State<_SeriesPage> createState() => _SeriesPageState();
+}
+
+class _SeriesPageState extends State<_SeriesPage> {
+  late String title = widget.title;
+  bool saving = false;
+
+  Future<void> _rename() async {
+    final next = await _playlistTitle(
+      context,
+      "系列名称",
+      initial: title,
+      editing: true,
+    );
+    if (next == null || next == title || !mounted) return;
+    setState(() => saving = true);
+    try {
+      await widget.state.api.request(
+        'PATCH',
+        '/collections/${widget.id}',
+        body: {'title': next},
+      );
+      if (mounted) setState(() => title = next);
+      await widget.state.refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("保存失败：{0}", [e]))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   Future<({List<Work> items, int total})> _load(int offset) async {
-    final data = await state.api.get(
-      '/collections/$id/works',
+    final data = await widget.state.api.get(
+      '/collections/${widget.id}/works',
       query: {
         'content_type': 'audiobook',
         'limit': '50',
         'offset': '$offset',
-        if (sourceId != null) 'source_id': '$sourceId',
+        if (widget.sourceId != null) 'source_id': '${widget.sourceId}',
       },
     );
     final rows = (data['works'] as List? ?? [])
@@ -386,11 +422,20 @@ class _SeriesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
+    appBar: AppBar(
+      title: Text(title),
+      actions: [
+        if (widget.state.api.member?['admin'] == true && !widget.state.offline)
+          TextButton(
+            onPressed: saving ? null : _rename,
+            child: Text(context.croonText("编辑")),
+          ),
+      ],
+    ),
     body: _PagedLibraryList<Work>(
       load: _load,
       itemBuilder: (context, work) => ListTile(
-        leading: WorkCover(api: state.api, work: work, size: 48),
+        leading: WorkCover(api: widget.state.api, work: work, size: 48),
         title: Text(
           bookName(work),
           maxLines: 1,
@@ -399,7 +444,7 @@ class _SeriesPage extends StatelessWidget {
         subtitle: Text(context.croonText("{0} 集", [work.trackCount])),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => WorkPage(state: state, work: work),
+            builder: (_) => WorkPage(state: widget.state, work: work),
           ),
         ),
       ),

@@ -196,6 +196,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   String query = '';
   String contentType = 'audiobook';
   String musicView = 'songs';
+  final _songSelection = _SongSelection();
   int? source;
   Timer? _searchDebounce;
   final _search = TextEditingController();
@@ -731,6 +732,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 
   Future<void> loadLibrary({bool reset = false}) {
     _searchDebounce?.cancel();
+    if (reset && _songSelection.active && mounted) {
+      setState(_songSelection.clear);
+    }
     return s.browseLibrary(contentType, musicView, query, source, reset: reset);
   }
 
@@ -952,6 +956,13 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             fontSize: 17,
                           ),
                         ),
+                        if (showSongs && filteredSongs.isNotEmpty && !s.offline)
+                          _songSelection.actions(
+                            context,
+                            s,
+                            filteredSongs.map((song) => song.id),
+                            setState,
+                          ),
                       ],
                     ),
                   ),
@@ -981,37 +992,53 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       itemBuilder: (context, i) {
                         final song = filteredSongs[i], album = song.albumWork;
                         return ListTile(
-                          leading: WorkCover(
-                            api: s.api,
-                            work: album,
-                            size: 48,
-                            trackCoverId: song.trackCover ? song.id : null,
-                          ),
+                          selected: _songSelection.ids.contains(song.id),
+                          leading: _songSelection.active
+                              ? _songSelection.checkbox(
+                                  context,
+                                  song.id,
+                                  song.title,
+                                  setState,
+                                )
+                              : WorkCover(
+                                  api: s.api,
+                                  work: album,
+                                  size: 48,
+                                  trackCoverId: song.trackCover
+                                      ? song.id
+                                      : null,
+                                ),
                           title: Text(song.title),
                           subtitle: Text(
                             '${song.artist.isEmpty ? context.croonText("未知歌手") : song.artist} · ${song.album}',
                           ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              TrackCacheButton(
-                                state: s,
-                                work: album,
-                                track: song.track,
-                              ),
-                              SongActions(state: s, song: song),
-                            ],
-                          ),
-                          onTap: () async {
-                            try {
-                              await s.openSongs(filteredSongs, i);
-                              if (mounted) await showPlayer();
-                            } catch (e) {
-                              if (context.mounted) {
-                                tell(context.croonText("播放失败：{0}", [e]));
-                              }
-                            }
-                          },
+                          trailing: _songSelection.active
+                              ? null
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TrackCacheButton(
+                                      state: s,
+                                      work: album,
+                                      track: song.track,
+                                    ),
+                                    SongActions(state: s, song: song),
+                                  ],
+                                ),
+                          onTap: _songSelection.active
+                              ? () => setState(
+                                  () => _songSelection.toggle(song.id),
+                                )
+                              : () async {
+                                  try {
+                                    await s.openSongs(filteredSongs, i);
+                                    if (mounted) await showPlayer();
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      tell(context.croonText("播放失败：{0}", [e]));
+                                    }
+                                  }
+                                },
                         );
                       },
                     )
@@ -1727,6 +1754,7 @@ class WorkPage extends StatefulWidget {
 
 class _WorkPageState extends State<WorkPage> {
   final _tracks = <Track>[];
+  final _selection = _SongSelection();
   bool _tracksLoading = false, _hasMoreTracks = true, _remoteTracks = false;
   bool _starting = false;
   Object? _trackError;
@@ -1967,6 +1995,15 @@ class _WorkPageState extends State<WorkPage> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                      if (w.contentType == 'music' &&
+                          _tracks.isNotEmpty &&
+                          !s.offline)
+                        _selection.actions(
+                          context,
+                          s,
+                          _tracks.map((track) => track.id),
+                          setState,
+                        ),
                     ],
                   ),
                 ),
@@ -1981,17 +2018,28 @@ class _WorkPageState extends State<WorkPage> {
                     final track = _tracks[i];
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
+                      leading: _selection.active
+                          ? _selection.checkbox(
+                              context,
+                              track.id,
+                              track.title,
+                              setState,
+                            )
+                          : null,
+                      selected: _selection.ids.contains(track.id),
                       title: Text(
                         w.contentType == 'music'
                             ? track.title
                             : chapterLabel(context, trackNumber(track, i)),
                       ),
-                      trailing: TrackCacheButton(
-                        state: s,
-                        work: w,
-                        track: track,
-                      ),
-                      onTap: _starting ? null : () => play(track.id),
+                      trailing: _selection.active
+                          ? null
+                          : TrackCacheButton(state: s, work: w, track: track),
+                      onTap: _selection.active
+                          ? () => setState(() => _selection.toggle(track.id))
+                          : _starting
+                          ? null
+                          : () => play(track.id),
                     );
                   },
                 ),
@@ -2255,10 +2303,113 @@ class _BookmarksPageState extends State<BookmarksPage> {
   );
 }
 
+class _SongSelection {
+  final ids = <int>{};
+  bool active = false;
+  bool busy = false;
+
+  void clear() {
+    ids.clear();
+    active = false;
+  }
+
+  void toggle(int id) {
+    if (busy) return;
+    if (!ids.add(id)) ids.remove(id);
+  }
+
+  Widget checkbox(
+    BuildContext context,
+    int id,
+    String title,
+    StateSetter update,
+  ) => Semantics(
+    label: title,
+    child: Checkbox(
+      value: ids.contains(id),
+      onChanged: busy ? null : (_) => update(() => toggle(id)),
+    ),
+  );
+
+  Widget actions(
+    BuildContext context,
+    ClientState state,
+    Iterable<int> visible,
+    StateSetter update,
+  ) {
+    final list = visible.toList();
+    final selected = list.where(ids.contains).toList();
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => update(() {
+                  if (active) {
+                    clear();
+                  } else {
+                    active = true;
+                  }
+                }),
+          child: Text(context.croonText(active ? "完成" : "选择")),
+        ),
+        if (active) ...[
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => update(() {
+                    if (selected.length == list.length) {
+                      ids.removeAll(list);
+                    } else {
+                      ids.addAll(list);
+                    }
+                  }),
+            child: Text(
+              context.croonText(selected.length == list.length ? "取消全选" : "全选"),
+            ),
+          ),
+          FilledButton(
+            onPressed: selected.isEmpty || busy
+                ? null
+                : () async {
+                    update(() => busy = true);
+                    final added = await _addTracksToPlaylist(
+                      context,
+                      state,
+                      selected,
+                    );
+                    if (context.mounted) {
+                      update(() {
+                        busy = false;
+                        if (added) clear();
+                      });
+                    }
+                  },
+            child: Text(
+              context.croonText("添加到歌单") +
+                  (selected.isEmpty ? '' : ' (${selected.length})'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 Future<void> addSongToPlaylist(
   BuildContext context,
   ClientState state,
   Song song,
+) async {
+  await _addTracksToPlaylist(context, state, [song.id]);
+}
+
+Future<bool> _addTracksToPlaylist(
+  BuildContext context,
+  ClientState state,
+  List<int> trackIds,
 ) async {
   final lists = state.playlists
       .where((p) => p['content_type'] == 'music')
@@ -2285,11 +2436,11 @@ Future<void> addSongToPlaylist(
       ),
     ),
   );
-  if (id == null || !context.mounted) return;
+  if (id == null || !context.mounted) return false;
   try {
     if (id == 0) {
       final title = await _playlistTitle(context, "新建歌单");
-      if (title == null || !context.mounted) return;
+      if (title == null || !context.mounted) return false;
       final result = await state.api.request(
         'POST',
         '/playlists',
@@ -2297,19 +2448,24 @@ Future<void> addSongToPlaylist(
       );
       id = (result as Map)['id'] as int;
     }
-    await state.api.request('PUT', '/playlists/$id/tracks/${song.id}');
+    for (final trackId in trackIds.toSet()) {
+      await state.api.request('PUT', '/playlists/$id/tracks/$trackId');
+    }
     await state.refresh();
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(context.croonText("已添加到歌单"))));
     }
+    return true;
   } catch (e) {
+    if (id != 0) unawaited(state.refresh());
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.croonText("添加失败：{0}", [e]))),
       );
     }
+    return false;
   }
 }
 
@@ -2333,6 +2489,7 @@ class SongListPage extends StatefulWidget {
 class _SongListPageState extends State<SongListPage> {
   late final songs = [...widget.songs];
   bool editing = false, saving = false;
+  final _selection = _SongSelection();
   ClientState get state => widget.state;
 
   Future<void> change(Future<void> Function() action) async {
@@ -2382,12 +2539,17 @@ class _SongListPageState extends State<SongListPage> {
     final work = song.albumWork;
     return ListTile(
       key: ValueKey(song.id),
-      leading: Icon(Icons.music_note, color: context.colors.primary),
+      leading: _selection.active
+          ? _selection.checkbox(context, song.id, song.title, setState)
+          : Icon(Icons.music_note, color: context.colors.primary),
+      selected: _selection.ids.contains(song.id),
       title: Text(song.title),
       subtitle: Text(
         '${song.artist.isEmpty ? context.croonText("未知歌手") : song.artist} · ${song.album}',
       ),
-      trailing: editing
+      trailing: _selection.active
+          ? null
+          : editing
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -2410,7 +2572,9 @@ class _SongListPageState extends State<SongListPage> {
                 SongActions(state: state, song: song),
               ],
             ),
-      onTap: editing
+      onTap: _selection.active
+          ? () => setState(() => _selection.toggle(song.id))
+          : editing
           ? null
           : () => change(() async {
               await state.openSongs(songs, i);
@@ -2431,7 +2595,7 @@ class _SongListPageState extends State<SongListPage> {
     appBar: AppBar(
       title: Text(widget.title),
       actions: [
-        if (widget.playlistId != null)
+        if (widget.playlistId != null && !_selection.active)
           TextButton(
             onPressed: saving ? null : () => setState(() => editing = !editing),
             child: Text(
@@ -2449,9 +2613,22 @@ class _SongListPageState extends State<SongListPage> {
             onReorderItem: reorder,
             itemBuilder: (_, i) => row(i),
           )
-        : ListView.builder(
-            itemCount: songs.length,
-            itemBuilder: (_, i) => row(i),
+        : Column(
+            children: [
+              if (!state.offline)
+                _selection.actions(
+                  context,
+                  state,
+                  songs.map((song) => song.id),
+                  setState,
+                ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: songs.length,
+                  itemBuilder: (_, i) => row(i),
+                ),
+              ),
+            ],
           ),
   );
 }

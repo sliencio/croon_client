@@ -449,6 +449,14 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final requests = <String>[];
     var subscribed = false;
+    var seriesTitle = '测试系列';
+    const seriesBook = {
+      'id': 13,
+      'source_id': 2,
+      'title': '系列作品',
+      'collection_id': 9,
+      'content_type': 'audiobook',
+    };
     const longSource = '这是一个特别长的有声书媒体源名称';
     final sources = <Map<String, dynamic>>[
       {
@@ -470,6 +478,21 @@ void main() {
             'token': 'abc',
             'member': {'id': 1, 'handle': 'reader', 'admin': true},
           };
+        case '/collections':
+          data = {
+            'collections': [
+              {'id': 9, 'title': seriesTitle},
+            ],
+          };
+        case '/collections/9/works':
+          data = {
+            'works': [seriesBook],
+            'total': 1,
+          };
+        case '/collections/9':
+          expect(request.method, 'PATCH');
+          seriesTitle = jsonDecode(request.body)['title'] as String;
+          return http.Response('', 204);
         case '/works':
           data = {
             'works': [
@@ -489,8 +512,9 @@ void main() {
                 'content_type': 'music',
                 'track_count': 1,
               },
+              seriesBook,
             ],
-            'total': 2,
+            'total': 3,
           };
         case '/works/7/bookmarks':
           data = {'bookmarks': []};
@@ -531,6 +555,7 @@ void main() {
             data = {'playlists': []};
           }
         case '/playlists/5/tracks/10':
+        case '/playlists/5/tracks/11':
           return http.Response('', 204);
         case '/podcasts':
           if (request.method == 'POST') {
@@ -567,8 +592,15 @@ void main() {
                 'album_title': '真实专辑',
                 'artist': '歌手',
               },
+              {
+                'id': 11,
+                'work_id': 8,
+                'title': '另一首歌曲',
+                'album_title': '真实专辑',
+                'artist': '歌手',
+              },
             ],
-            'total': 1,
+            'total': 2,
           };
         case '/music/artists':
           data = {
@@ -690,6 +722,19 @@ void main() {
     expect(requests, contains('GET /works'));
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
+    final series = find.text('测试系列');
+    await tester.ensureVisible(series);
+    await tester.tap(series);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, '改名后的系列');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('改名后的系列'), findsOneWidget);
+    expect(requests, contains('PATCH /collections/9'));
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('音乐').last);
     await tester.pumpAndSettle();
     expect(find.text('真实歌曲'), findsOneWidget);
@@ -704,7 +749,7 @@ void main() {
       greaterThanOrEqualTo(12),
     );
     expect(tester.takeException(), isNull);
-    final songActions = find.byTooltip('歌曲操作');
+    final songActions = find.byTooltip('歌曲操作').first;
     await tester.ensureVisible(songActions);
     await tester.tap(songActions);
     await tester.pumpAndSettle();
@@ -718,6 +763,27 @@ void main() {
     expect(
       requests,
       containsAllInOrder(['POST /playlists', 'PUT /playlists/5/tracks/10']),
+    );
+    final select = find.widgetWithText(TextButton, '选择');
+    await tester.ensureVisible(select);
+    await tester.tap(select);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加到歌单 (2)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建歌单'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, '通勤歌单');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(
+      requests,
+      containsAllInOrder([
+        'POST /playlists',
+        'PUT /playlists/5/tracks/10',
+        'PUT /playlists/5/tracks/11',
+      ]),
     );
     await tester.tap(find.text('播客'));
     await tester.pumpAndSettle();

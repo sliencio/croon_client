@@ -1,6 +1,8 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "选择": "Select",
+    "取消全选": "Deselect all",
     "未知设备": "Unknown device",
     "未知播放应用": "Unknown playback app",
     "最新节目": "Latest episodes",
@@ -323,6 +325,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "选择": "Seleccionar",
+    "取消全选": "Deseleccionar todo",
     "未知设备": "Dispositivo desconocido",
     "未知播放应用": "Aplicación de reproducción desconocida",
     "最新节目": "Últimos episodios",
@@ -635,6 +639,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "选择": "चुनें",
+    "取消全选": "सभी का चयन हटाएँ",
     "未知设备": "अज्ञात डिवाइस",
     "未知播放应用": "अज्ञात प्लेबैक ऐप",
     "最新节目": "नवीनतम एपिसोड",
@@ -942,6 +948,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "选择": "تحديد",
+    "取消全选": "إلغاء تحديد الكل",
     "未知设备": "جهاز غير معروف",
     "未知播放应用": "تطبيق تشغيل غير معروف",
     "最新节目": "أحدث الحلقات",
@@ -1247,6 +1255,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "选择": "Sélectionner",
+    "取消全选": "Tout désélectionner",
     "未知设备": "Appareil inconnu",
     "未知播放应用": "Application de lecture inconnue",
     "最新节目": "Derniers épisodes",
@@ -1563,6 +1573,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "选择": "Selecionar",
+    "取消全选": "Desmarcar tudo",
     "未知设备": "Dispositivo desconhecido",
     "未知播放应用": "Aplicativo de reprodução desconhecido",
     "最新节目": "Episódios recentes",
@@ -1873,6 +1885,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "选择": "Выбрать",
+    "取消全选": "Снять выделение со всех",
     "未知设备": "Неизвестное устройство",
     "未知播放应用": "Неизвестное приложение воспроизведения",
     "最新节目": "Последние выпуски",
@@ -2181,6 +2195,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "选择": "選択",
+    "取消全选": "すべての選択を解除",
     "未知设备": "不明なデバイス",
     "未知播放应用": "不明な再生アプリ",
     "最新节目": "最新のエピソード",
@@ -2475,6 +2491,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "选择": "Auswählen",
+    "取消全选": "Auswahl aufheben",
     "未知设备": "Unbekanntes Gerät",
     "未知播放应用": "Unbekannte Wiedergabe-App",
     "最新节目": "Neueste Episoden",
@@ -2793,6 +2811,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "选择": "選取",
+    "取消全选": "取消全選",
     "未知设备": "未知裝置",
     "未知播放应用": "未知播放應用程式",
     "最新节目": "最新節目",
