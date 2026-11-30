@@ -27,7 +27,12 @@ class ClientState extends ChangeNotifier {
     AudioPlayer Function()? createPodcastPlayer,
     AudioCache? audioCache,
     AudioCache? podcastAudioCache,
-  }) : player = audioPlayer ?? AudioPlayer(useProxyForRequestHeaders: false),
+  }) : player =
+           audioPlayer ??
+           AudioPlayer(
+             useProxyForRequestHeaders:
+                 !kIsWeb && defaultTargetPlatform == TargetPlatform.windows,
+           ),
        cache = audioCache ?? AudioCache(api),
        _createPodcastPlayer = createPodcastPlayer,
        _podcastCache = podcastAudioCache,

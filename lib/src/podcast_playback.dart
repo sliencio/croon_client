@@ -13,7 +13,12 @@ class PodcastPlayback extends ChangeNotifier {
     required this.isOffline,
     required this.pauseOtherAudio,
     AudioPlayer? audioPlayer,
-  }) : player = audioPlayer ?? AudioPlayer(useProxyForRequestHeaders: false) {
+  }) : player =
+           audioPlayer ??
+           AudioPlayer(
+             useProxyForRequestHeaders:
+                 !kIsWeb && defaultTargetPlatform == TargetPlatform.windows,
+           ) {
     _states = player.playerStateStream.listen((state) {
       if (_disposed || episode == null) return;
       if (state.playing &&
