@@ -132,9 +132,7 @@ class _HistoryPage extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                isThreeLine:
-                    details.isNotEmpty ||
-                    item.position.device.clientType.isNotEmpty,
+                isThreeLine: true,
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -145,9 +143,7 @@ class _HistoryPage extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (details.isNotEmpty ||
-                        item.position.device.clientType.isNotEmpty)
-                      _historyDetails(context, details, item.position.device),
+                    _historyDetails(context, details, item.position.device),
                   ],
                 ),
                 onTap: () async {
@@ -183,7 +179,6 @@ IconData _deviceIcon(PlaybackDevice device) {
   return Icons.devices_other;
 }
 
-/// History details show the device and the app used for playback.
 Widget _historyDetails(
   BuildContext context,
   String text,
@@ -194,37 +189,39 @@ Widget _historyDetails(
     'croon' => ('Croon', 'web/icons/Icon-192.png'),
     'vscode' => ('VS Code', 'assets/playback/vscode.png'),
     'jetbrains' => ('JetBrains', 'assets/playback/jetbrains.png'),
-    _ => (null, null),
+    _ => (context.croonText("未知播放应用"), null),
   };
   return Row(
     children: [
-      if (device.label.isNotEmpty) ...[
-        Tooltip(
-          message: device.label,
-          child: Icon(_deviceIcon(device), size: 16, color: color),
-        ),
+      Tooltip(
+        message: device.label.isEmpty
+            ? context.croonText("未知设备")
+            : device.label,
+        child: Icon(_deviceIcon(device), size: 16, color: color),
+      ),
+      const SizedBox(width: 6),
+      Tooltip(
+        message: appName,
+        child: asset == null
+            ? Icon(Icons.apps, size: 16, color: color)
+            : Image.asset(
+                asset,
+                width: 16,
+                height: 16,
+                excludeFromSemantics: true,
+              ),
+      ),
+      if (text.isNotEmpty) ...[
         const SizedBox(width: 6),
-      ],
-      if (asset != null && appName != null) ...[
-        Tooltip(
-          message: appName,
-          child: Image.asset(
-            asset,
-            width: 16,
-            height: 16,
-            excludeFromSemantics: true,
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
-        const SizedBox(width: 6),
       ],
-      Expanded(
-        child: Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ),
     ],
   );
 }
@@ -304,9 +301,7 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
           ],
         ],
       ),
-      subtitle: work.narrator.isEmpty
-          ? null
-          : Text(work.narrator, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: _historyDetails(context, work.narrator, item.position.device),
       onExpansionChanged: (expanded) {
         if (expanded && serverGroups && _total == null) unawaited(_load());
       },
@@ -345,9 +340,7 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: meta.isEmpty && item.position.device.clientType.isEmpty
-          ? null
-          : _historyDetails(context, meta, item.position.device),
+      subtitle: _historyDetails(context, meta, item.position.device),
       onTap: () async {
         await _openRecent(context, widget.state, item, fromHistory: true);
         if (!context.mounted) return;
@@ -743,13 +736,11 @@ class _ListeningStatsTabState extends State<_ListeningStatsTab>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: book.work.narrator.isEmpty
-                ? null
-                : Text(
-                    book.work.narrator,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+            subtitle: _historyDetails(
+              context,
+              book.work.narrator,
+              book.position.device,
+            ),
             onTap: () async {
               await _openRecent(context, widget.state, book, fromHistory: true);
               if (mounted) await _reload();

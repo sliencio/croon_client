@@ -714,12 +714,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(
+      subtitle: _historyDetails(
+        context,
         music
             ? (artist.isEmpty ? context.croonText("未知歌手") : artist)
             : _bookSubtitle(context, item),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        item.position.device,
       ),
       onTap: () => _openRecent(context, s, item),
     );

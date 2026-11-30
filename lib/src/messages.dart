@@ -1,6 +1,8 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "未知设备": "Unknown device",
+    "未知播放应用": "Unknown playback app",
     "最新节目": "Latest episodes",
     "我的订阅": "My subscriptions",
     "下一集": "Next episode",
@@ -321,6 +323,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "未知设备": "Dispositivo desconocido",
+    "未知播放应用": "Aplicación de reproducción desconocida",
     "最新节目": "Últimos episodios",
     "我的订阅": "Mis suscripciones",
     "下一集": "Siguiente episodio",
@@ -631,6 +635,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "未知设备": "अज्ञात डिवाइस",
+    "未知播放应用": "अज्ञात प्लेबैक ऐप",
     "最新节目": "नवीनतम एपिसोड",
     "我的订阅": "मेरी सदस्यताएँ",
     "下一集": "अगला एपिसोड",
@@ -936,6 +942,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "未知设备": "جهاز غير معروف",
+    "未知播放应用": "تطبيق تشغيل غير معروف",
     "最新节目": "أحدث الحلقات",
     "我的订阅": "اشتراكاتي",
     "下一集": "الحلقة التالية",
@@ -1239,6 +1247,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "未知设备": "Appareil inconnu",
+    "未知播放应用": "Application de lecture inconnue",
     "最新节目": "Derniers épisodes",
     "我的订阅": "Mes abonnements",
     "下一集": "Épisode suivant",
@@ -1553,6 +1563,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "未知设备": "Dispositivo desconhecido",
+    "未知播放应用": "Aplicativo de reprodução desconhecido",
     "最新节目": "Episódios recentes",
     "我的订阅": "Minhas assinaturas",
     "下一集": "Próximo episódio",
@@ -1861,6 +1873,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "未知设备": "Неизвестное устройство",
+    "未知播放应用": "Неизвестное приложение воспроизведения",
     "最新节目": "Последние выпуски",
     "我的订阅": "Мои подписки",
     "下一集": "Следующий выпуск",
@@ -2167,6 +2181,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "未知设备": "不明なデバイス",
+    "未知播放应用": "不明な再生アプリ",
     "最新节目": "最新のエピソード",
     "我的订阅": "登録済み",
     "下一集": "次のエピソード",
@@ -2459,6 +2475,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "未知设备": "Unbekanntes Gerät",
+    "未知播放应用": "Unbekannte Wiedergabe-App",
     "最新节目": "Neueste Episoden",
     "我的订阅": "Meine Abos",
     "下一集": "Nächste Folge",
@@ -2775,6 +2793,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "未知设备": "未知裝置",
+    "未知播放应用": "未知播放應用程式",
     "最新节目": "最新節目",
     "我的订阅": "我的訂閱",
     "下一集": "下一集",

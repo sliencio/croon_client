@@ -381,6 +381,69 @@ void main() {
       'pwd',
     );
   });
+  testWidgets('有声书和音乐历史显示设备与播放应用图标', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = MockClient((request) async {
+      Object data = {};
+      if (request.url.path == '/session') {
+        data = {
+          'token': 'token',
+          'member': {'id': 1, 'handle': 'reader'},
+        };
+      } else if (request.url.path == '/recent') {
+        final music = request.url.queryParameters['content_type'] == 'music';
+        data = {
+          'items': [
+            {
+              'work': {
+                'id': music ? 2 : 1,
+                'source_id': 1,
+                'title': music ? '测试专辑' : '测试有声书',
+                'content_type': music ? 'music' : 'audiobook',
+              },
+              if (music) 'song': {'id': 3, 'work_id': 2, 'title': '测试歌曲'},
+              'position': music
+                  ? {'platform': 'Mac', 'device_name': ' VS CODE '}
+                  : {'platform': 'Android', 'client_type': 'croon'},
+            },
+          ],
+        };
+      }
+      return http.Response(
+        jsonEncode(data),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    await tester.pumpWidget(
+      CroonApp(apiFactory: (uri) => CroonApi(uri, client: client)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'https://example.com');
+    await tester.enterText(find.byType(TextField).at(2), 'reader');
+    await tester.enterText(find.byType(TextField).at(3), 'password');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    final history = find.text('收听历史');
+    await tester.scrollUntilVisible(history, 250);
+    await tester.tap(history);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Android'), findsOneWidget);
+    expect(find.byTooltip('Croon'), findsOneWidget);
+    expect(find.byType(ExpansionTile), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(Tab, '音乐'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试歌曲'), findsOneWidget);
+    expect(find.byTooltip('Mac'), findsOneWidget);
+    expect(find.byTooltip('VS Code'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('登录后展示服务端作品并加载章节', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));

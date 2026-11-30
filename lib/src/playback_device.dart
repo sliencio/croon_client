@@ -9,8 +9,11 @@ class PlaybackDevice {
   factory PlaybackDevice.fromJson(Map<String, dynamic> json) {
     final platform = json['platform'] as String? ?? '';
     final name = json['device_name'] as String? ?? '';
-    final clientType = json['client_type'] as String? ?? '';
-    if (clientType.isEmpty && name.trim().toLowerCase() == 'vs code') {
+    final clientType = (json['client_type'] as String? ?? '')
+        .trim()
+        .toLowerCase();
+    if ((clientType.isEmpty || clientType == 'vscode') &&
+        name.trim().toLowerCase() == 'vs code') {
       return PlaybackDevice(platform, '', 'vscode');
     }
     return PlaybackDevice(platform, name, clientType);
