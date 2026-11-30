@@ -1411,158 +1411,189 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           context.croonText("设置"),
           style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
         ),
-        const SizedBox(height: 5),
-        Text(
-          context.croonText("当前账号：{0}", [s.api.member?['handle'] ?? '']),
-          style: TextStyle(color: context.colors.onSurfaceVariant),
-        ),
-        const SizedBox(height: 14),
-        entry(
-          Icons.switch_account_outlined,
-          context.croonText("切换账号"),
-          widget.onSwitchAccount,
-        ),
-        settingsHeading("通用"),
-        const _LanguageSelector(),
-        const SizedBox(height: 12),
-        const _AppearanceSelector(),
+        const SizedBox(height: 8),
+        settingsGroup("账号与连接", [
+          entry(
+            Icons.switch_account_outlined,
+            context.croonText("切换账号"),
+            widget.onSwitchAccount,
+            subtitle: context.croonText("当前账号：{0}", [
+              s.api.member?['handle'] ?? '',
+            ]),
+          ),
+        ]),
+        settingsGroup("通用", [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: _LanguageSelector(),
+          ),
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: _AppearanceSelector(),
+          ),
+        ]),
         if (!offlineOnly) ...[
-          const SizedBox(height: 12),
-          if (DesktopWindow.instance.supported) ...[
+          if (DesktopWindow.instance.supported)
+            settingsGroup("桌面窗口", [
+              entry(
+                Icons.picture_in_picture_alt_outlined,
+                context.croonText("小窗模式"),
+                () => DesktopWindow.instance.setMode(DesktopWindowMode.mini),
+              ),
+              entry(
+                Icons.crop_7_5_outlined,
+                context.croonText("小小窗模式"),
+                () => DesktopWindow.instance.setMode(DesktopWindowMode.micro),
+              ),
+            ]),
+          settingsGroup("媒体与离线", [
             entry(
-              Icons.picture_in_picture_alt_outlined,
-              context.croonText("小窗模式"),
-              () => DesktopWindow.instance.setMode(DesktopWindowMode.mini),
+              Icons.storage,
+              context.croonText("媒体源"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
+              ),
             ),
             entry(
-              Icons.crop_7_5_outlined,
-              context.croonText("小小窗模式"),
-              () => DesktopWindow.instance.setMode(DesktopWindowMode.micro),
-            ),
-          ],
-
-          settingsHeading("媒体与离线"),
-          entry(
-            Icons.storage,
-            context.croonText("媒体源"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
-            ),
-          ),
-          entry(
-            Icons.download_outlined,
-            context.croonText("缓存管理"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (routeContext) => CachePage(
-                  state: s,
-                  open: (track) async {
-                    await s.openCached(track);
-                    if (routeContext.mounted) {
-                      await Navigator.push(
-                        routeContext,
-                        MaterialPageRoute<void>(
-                          builder: (_) => PlayerPage(state: s),
-                        ),
-                      );
-                    }
-                  },
+              Icons.download_outlined,
+              context.croonText("缓存管理"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (routeContext) => CachePage(
+                    state: s,
+                    open: (track) async {
+                      await s.openCached(track);
+                      if (routeContext.mounted) {
+                        await Navigator.push(
+                          routeContext,
+                          MaterialPageRoute<void>(
+                            builder: (_) => PlayerPage(state: s),
+                          ),
+                        );
+                      }
+                    },
+                  ),
                 ),
               ),
             ),
-          ),
-          settingsHeading("我的收听"),
-          entry(
-            Icons.history,
-            context.croonText("收听历史"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    _HistoryPage(state: s, initialType: contentType),
-              ),
-            ),
-          ),
-          entry(
-            Icons.bar_chart,
-            context.croonText("收听统计"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => StatsPage(state: s, initialType: contentType),
-              ),
-            ),
-          ),
-          entry(
-            Icons.favorite_outline,
-            context.croonText("收藏"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => WorkListPage(
-                  state: s,
-                  title: context.croonText("收藏"),
-                  works: s.favorites,
+          ]),
+          settingsGroup("我的收听", [
+            entry(
+              Icons.history,
+              context.croonText("收听历史"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      _HistoryPage(state: s, initialType: contentType),
                 ),
               ),
             ),
-          ),
-          entry(
-            Icons.playlist_play,
-            context.croonText("书单"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => PlaylistsPage(state: s)),
+            entry(
+              Icons.bar_chart,
+              context.croonText("收听统计"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => StatsPage(state: s, initialType: contentType),
+                ),
+              ),
             ),
-          ),
-          entry(
-            Icons.bookmarks_outlined,
-            context.croonText("书签"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => BookmarksPage(state: s)),
+            entry(
+              Icons.favorite_outline,
+              context.croonText("收藏"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => WorkListPage(
+                    state: s,
+                    title: context.croonText("收藏"),
+                    works: s.favorites,
+                  ),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          entry(
-            Icons.info_outline,
-            context.croonText("关于"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
+            entry(
+              Icons.playlist_play,
+              context.croonText("书单"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => PlaylistsPage(state: s),
+                ),
+              ),
             ),
-          ),
+            entry(
+              Icons.bookmarks_outlined,
+              context.croonText("书签"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => BookmarksPage(state: s),
+                ),
+              ),
+            ),
+          ]),
+          settingsGroup("更多", [
+            entry(
+              Icons.info_outline,
+              context.croonText("关于"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
+              ),
+            ),
+          ]),
         ],
       ],
     );
   }
 
-  Widget settingsHeading(String title) => Padding(
-    padding: const EdgeInsets.only(top: 12, bottom: 8),
-    child: Text(
-      context.croonText(title),
-      style: Theme.of(context).textTheme.titleMedium,
+  Widget settingsGroup(String title, List<Widget> entries) => Padding(
+    padding: const EdgeInsets.only(top: 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 16, bottom: 8),
+          child: Text(
+            context.croonText(title),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        Material(
+          color: context.colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (index, item) in entries.indexed) ...[
+                if (index > 0)
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                item,
+              ],
+            ],
+          ),
+        ),
+      ],
     ),
   );
 
-  Widget entry(IconData icon, String name, VoidCallback action) => Padding(
-    padding: const EdgeInsets.only(bottom: 7),
-    child: Material(
-      color: context.colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(13),
-      child: ListTile(
-        leading: Icon(icon, color: context.colors.primary),
-        title: Text(name),
-        trailing: Icon(
-          Icons.chevron_right,
-          color: context.colors.onSurfaceVariant,
-        ),
-        onTap: action,
-      ),
-    ),
+  Widget entry(
+    IconData icon,
+    String name,
+    VoidCallback action, {
+    String? subtitle,
+  }) => ListTile(
+    leading: Icon(icon, color: context.colors.primary),
+    title: Text(name),
+    subtitle: subtitle == null ? null : Text(subtitle),
+    trailing: Icon(Icons.chevron_right, color: context.colors.onSurfaceVariant),
+    onTap: action,
   );
+
   Widget mini() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
     child: Material(

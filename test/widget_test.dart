@@ -243,6 +243,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
+    final accountGroup = find.text('账号与连接');
+    final generalGroup = find.text('通用');
+    expect(accountGroup, findsOneWidget);
+    expect(generalGroup, findsOneWidget);
+    expect(
+      tester.getTopLeft(accountGroup).dy,
+      lessThan(tester.getTopLeft(find.text('切换账号')).dy),
+    );
+    expect(
+      tester.getTopLeft(generalGroup).dy,
+      lessThan(tester.getTopLeft(find.text('界面语言')).dy),
+    );
     expect(find.text('界面语言'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('切换账号')).dy,

@@ -1,6 +1,8 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "账号与连接": "Account and connection",
+    "桌面窗口": "Desktop windows",
     "选择": "Select",
     "取消全选": "Deselect all",
     "未知设备": "Unknown device",
@@ -325,6 +327,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "账号与连接": "Cuenta y conexión",
+    "桌面窗口": "Ventanas de escritorio",
     "选择": "Seleccionar",
     "取消全选": "Deseleccionar todo",
     "未知设备": "Dispositivo desconocido",
@@ -639,6 +643,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "账号与连接": "खाता और कनेक्शन",
+    "桌面窗口": "डेस्कटॉप विंडो",
     "选择": "चुनें",
     "取消全选": "सभी का चयन हटाएँ",
     "未知设备": "अज्ञात डिवाइस",
@@ -948,6 +954,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "账号与连接": "الحساب والاتصال",
+    "桌面窗口": "نوافذ سطح المكتب",
     "选择": "تحديد",
     "取消全选": "إلغاء تحديد الكل",
     "未知设备": "جهاز غير معروف",
@@ -1255,6 +1263,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "账号与连接": "Compte et connexion",
+    "桌面窗口": "Fenêtres du bureau",
     "选择": "Sélectionner",
     "取消全选": "Tout désélectionner",
     "未知设备": "Appareil inconnu",
@@ -1573,6 +1583,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "账号与连接": "Conta e conexão",
+    "桌面窗口": "Janelas da área de trabalho",
     "选择": "Selecionar",
     "取消全选": "Desmarcar tudo",
     "未知设备": "Dispositivo desconhecido",
@@ -1885,6 +1897,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "账号与连接": "Аккаунт и подключение",
+    "桌面窗口": "Окна рабочего стола",
     "选择": "Выбрать",
     "取消全选": "Снять выделение со всех",
     "未知设备": "Неизвестное устройство",
@@ -2195,6 +2209,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "账号与连接": "アカウントと接続",
+    "桌面窗口": "デスクトップウィンドウ",
     "选择": "選択",
     "取消全选": "すべての選択を解除",
     "未知设备": "不明なデバイス",
@@ -2491,6 +2507,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "账号与连接": "Konto und Verbindung",
+    "桌面窗口": "Desktopfenster",
     "选择": "Auswählen",
     "取消全选": "Auswahl aufheben",
     "未知设备": "Unbekanntes Gerät",
@@ -2811,6 +2829,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "账号与连接": "帳號與連線",
+    "桌面窗口": "桌面視窗",
     "选择": "選取",
     "取消全选": "取消全選",
     "未知设备": "未知裝置",
