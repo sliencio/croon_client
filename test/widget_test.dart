@@ -521,7 +521,17 @@ void main() {
           }
           data = {};
         case '/playlists':
-          data = {'playlists': []};
+          if (request.method == 'POST') {
+            expect(jsonDecode(request.body), {
+              'title': '通勤歌单',
+              'content_type': 'music',
+            });
+            data = {'id': 5};
+          } else {
+            data = {'playlists': []};
+          }
+        case '/playlists/5/tracks/10':
+          return http.Response('', 204);
         case '/podcasts':
           if (request.method == 'POST') {
             subscribed = true;
@@ -694,6 +704,21 @@ void main() {
       greaterThanOrEqualTo(12),
     );
     expect(tester.takeException(), isNull);
+    final songActions = find.byTooltip('歌曲操作');
+    await tester.ensureVisible(songActions);
+    await tester.tap(songActions);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加到歌单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建歌单'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, '通勤歌单');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(
+      requests,
+      containsAllInOrder(['POST /playlists', 'PUT /playlists/5/tracks/10']),
+    );
     await tester.tap(find.text('播客'));
     await tester.pumpAndSettle();
     expect(find.text('最新节目'), findsOneWidget);

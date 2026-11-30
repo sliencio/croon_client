@@ -1096,7 +1096,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           const SizedBox(height: 7),
                           Text(
                             seriesTitle ?? bookName(w),
-                            maxLines: 1,
+                            maxLines: music ? 2 : 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
@@ -2263,19 +2263,18 @@ Future<void> addSongToPlaylist(
   final lists = state.playlists
       .where((p) => p['content_type'] == 'music')
       .toList();
-  if (lists.isEmpty) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(context.croonText("请先创建音乐歌单"))));
-    return;
-  }
-  final id = await showModalBottomSheet<int>(
+  var id = await showModalBottomSheet<int>(
     context: context,
     builder: (sheet) => SafeArea(
       child: ListView(
         shrinkWrap: true,
         children: [
           ListTile(title: Text(context.croonText("添加到歌单"))),
+          ListTile(
+            leading: const Icon(Icons.add),
+            title: Text(context.croonText("新建歌单")),
+            onTap: () => Navigator.pop(sheet, 0),
+          ),
           ...lists.map(
             (p) => ListTile(
               title: Text('${p['title']}'),
@@ -2286,8 +2285,18 @@ Future<void> addSongToPlaylist(
       ),
     ),
   );
-  if (id == null) return;
+  if (id == null || !context.mounted) return;
   try {
+    if (id == 0) {
+      final title = await _playlistTitle(context, "新建歌单");
+      if (title == null || !context.mounted) return;
+      final result = await state.api.request(
+        'POST',
+        '/playlists',
+        body: {'title': title, 'content_type': 'music'},
+      );
+      id = (result as Map)['id'] as int;
+    }
     await state.api.request('PUT', '/playlists/$id/tracks/${song.id}');
     await state.refresh();
     if (context.mounted) {
@@ -2490,23 +2499,26 @@ class PlaylistsPage extends StatefulWidget {
   State<PlaylistsPage> createState() => _PlaylistsPageState();
 }
 
-class _PlaylistsPageState extends State<PlaylistsPage> {
-  bool get music => widget.contentType == 'music';
-  Future<void> create([Map<String, dynamic>? playlist]) async {
-    final editing = playlist != null;
-    final initial = editing ? '${playlist['title']}' : '';
-    String name = initial;
-    final title = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          editing
-              ? context.croonText("重命名")
-              : (music ? context.croonText("新建歌单") : context.croonText("新建书单")),
-        ),
+Future<String?> _playlistTitle(
+  BuildContext context,
+  String heading, {
+  String initial = '',
+  bool editing = false,
+}) {
+  var name = initial;
+  return showDialog<String>(
+    context: context,
+    builder: (dialogContext) {
+      void submit() {
+        if (name.trim().isNotEmpty) Navigator.pop(dialogContext, name.trim());
+      }
+
+      return AlertDialog(
+        title: Text(context.croonText(heading)),
         content: TextFormField(
           initialValue: initial,
           onChanged: (value) => name = value,
+          onFieldSubmitted: (_) => submit(),
           autofocus: true,
           decoration: InputDecoration(labelText: context.croonText("名称")),
         ),
@@ -2516,15 +2528,26 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
             child: Text(context.croonText("取消")),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, name.trim()),
-            child: Text(
-              editing ? context.croonText("保存") : context.croonText("创建"),
-            ),
+            onPressed: submit,
+            child: Text(context.croonText(editing ? "保存" : "创建")),
           ),
         ],
-      ),
+      );
+    },
+  );
+}
+
+class _PlaylistsPageState extends State<PlaylistsPage> {
+  bool get music => widget.contentType == 'music';
+  Future<void> create([Map<String, dynamic>? playlist]) async {
+    final editing = playlist != null;
+    final title = await _playlistTitle(
+      context,
+      editing ? "重命名" : (music ? "新建歌单" : "新建书单"),
+      initial: editing ? '${playlist['title']}' : '',
+      editing: editing,
     );
-    if (title == null || title.isEmpty) return;
+    if (title == null || !mounted) return;
     try {
       await widget.state.api.request(
         editing ? 'PATCH' : 'POST',
