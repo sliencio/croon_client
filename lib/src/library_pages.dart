@@ -132,7 +132,9 @@ class _HistoryPage extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                isThreeLine: details.isNotEmpty,
+                isThreeLine:
+                    details.isNotEmpty ||
+                    item.position.device.clientType.isNotEmpty,
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -143,7 +145,8 @@ class _HistoryPage extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (details.isNotEmpty)
+                    if (details.isNotEmpty ||
+                        item.position.device.clientType.isNotEmpty)
                       _historyDetails(context, details, item.position.device),
                   ],
                 ),
@@ -180,17 +183,38 @@ IconData _deviceIcon(PlaybackDevice device) {
   return Icons.devices_other;
 }
 
-/// One line of history details, led by an icon for the playing device.
+/// History details show the device and the app used for playback.
 Widget _historyDetails(
   BuildContext context,
   String text,
   PlaybackDevice device,
 ) {
   final color = Theme.of(context).colorScheme.onSurfaceVariant;
+  final (appName, asset) = switch (device.clientType) {
+    'croon' => ('Croon', 'web/icons/Icon-192.png'),
+    'vscode' => ('VS Code', 'assets/playback/vscode.png'),
+    'jetbrains' => ('JetBrains', 'assets/playback/jetbrains.png'),
+    _ => (null, null),
+  };
   return Row(
     children: [
       if (device.label.isNotEmpty) ...[
-        Icon(_deviceIcon(device), size: 16, color: color),
+        Tooltip(
+          message: device.label,
+          child: Icon(_deviceIcon(device), size: 16, color: color),
+        ),
+        const SizedBox(width: 6),
+      ],
+      if (asset != null && appName != null) ...[
+        Tooltip(
+          message: appName,
+          child: Image.asset(
+            asset,
+            width: 16,
+            height: 16,
+            excludeFromSemantics: true,
+          ),
+        ),
         const SizedBox(width: 6),
       ],
       Expanded(
@@ -321,7 +345,7 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: meta.isEmpty
+      subtitle: meta.isEmpty && item.position.device.clientType.isEmpty
           ? null
           : _historyDetails(context, meta, item.position.device),
       onTap: () async {

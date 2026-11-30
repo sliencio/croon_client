@@ -423,10 +423,7 @@ class Position {
     revision: (json['revision'] as num?)?.toInt() ?? 0,
     finished: json['finished'] == true,
     touchedAt: DateTime.tryParse(json['touched_at'] as String? ?? ''),
-    device: PlaybackDevice(
-      json['platform'] as String? ?? '',
-      json['device_name'] as String? ?? '',
-    ),
+    device: PlaybackDevice.fromJson(json),
   );
   final int? trackId;
   final int offsetMs, revision;

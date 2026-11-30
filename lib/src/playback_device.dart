@@ -4,13 +4,24 @@ import 'package:flutter/foundation.dart';
 import 'harmonyos.dart';
 
 class PlaybackDevice {
-  const PlaybackDevice(this.platform, [this.name = '']);
+  const PlaybackDevice(this.platform, [this.name = '', this.clientType = '']);
 
-  final String platform, name;
+  factory PlaybackDevice.fromJson(Map<String, dynamic> json) {
+    final platform = json['platform'] as String? ?? '';
+    final name = json['device_name'] as String? ?? '';
+    final clientType = json['client_type'] as String? ?? '';
+    if (clientType.isEmpty && name.trim().toLowerCase() == 'vs code') {
+      return PlaybackDevice(platform, '', 'vscode');
+    }
+    return PlaybackDevice(platform, name, clientType);
+  }
+
+  final String platform, name, clientType;
 
   Map<String, String> toJson() => {
     if (platform.isNotEmpty) 'platform': platform,
     if (name.trim().isNotEmpty) 'device_name': name.trim(),
+    if (clientType.isNotEmpty) 'client_type': clientType,
   };
 
   String get label {
@@ -22,7 +33,9 @@ class PlaybackDevice {
     return '$platform · $name';
   }
 
-  static final Future<PlaybackDevice> current = _detect();
+  static final Future<PlaybackDevice> current = _detect().then(
+    (device) => PlaybackDevice(device.platform, device.name, 'croon'),
+  );
 
   static Future<PlaybackDevice> _detect() async {
     final fallback = kIsWeb
