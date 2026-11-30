@@ -768,6 +768,10 @@ void main() {
     await tester.ensureVisible(select);
     await tester.tap(select);
     await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('全选')).dx,
+      lessThan(tester.getTopLeft(find.text('完成')).dx),
+    );
     await tester.tap(find.text('全选'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('添加到歌单 (2)'));

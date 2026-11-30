@@ -2343,19 +2343,7 @@ class _SongSelection {
       spacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        TextButton(
-          onPressed: busy
-              ? null
-              : () => update(() {
-                  if (active) {
-                    clear();
-                  } else {
-                    active = true;
-                  }
-                }),
-          child: Text(context.croonText(active ? "完成" : "选择")),
-        ),
-        if (active) ...[
+        if (active)
           TextButton(
             onPressed: busy
                 ? null
@@ -2370,6 +2358,19 @@ class _SongSelection {
               context.croonText(selected.length == list.length ? "取消全选" : "全选"),
             ),
           ),
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => update(() {
+                  if (active) {
+                    clear();
+                  } else {
+                    active = true;
+                  }
+                }),
+          child: Text(context.croonText(active ? "完成" : "选择")),
+        ),
+        if (active)
           FilledButton(
             onPressed: selected.isEmpty || busy
                 ? null
@@ -2392,7 +2393,6 @@ class _SongSelection {
                   (selected.isEmpty ? '' : ' (${selected.length})'),
             ),
           ),
-        ],
       ],
     );
   }
