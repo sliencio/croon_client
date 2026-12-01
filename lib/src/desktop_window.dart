@@ -2,19 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// The three shapes of the desktop window: the full app, a small player
 /// strip, and a tiny always-on-top control.
 enum DesktopWindowMode { normal, mini, micro }
 
-class DesktopWindow extends ChangeNotifier {
+enum DesktopCloseBehavior { ask, exit, minimize }
+
+class DesktopWindow extends ChangeNotifier with WindowListener {
   DesktopWindow._();
   static final instance = DesktopWindow._();
 
   static const normalMinimum = Size(760, 520);
   static const miniSize = Size(560, 150);
   static const microSize = Size(300, 88);
+  static const _closePreference = 'croon.desktopCloseBehavior';
 
   bool get supported =>
       !kIsWeb &&
@@ -33,6 +37,12 @@ class DesktopWindow extends ChangeNotifier {
   Size normalSize = const Size(1100, 720);
   Rect? _normalBounds;
   bool _busy = false;
+  bool _closing = false;
+  DesktopCloseBehavior _closeBehavior = DesktopCloseBehavior.ask;
+  DesktopCloseBehavior get closeBehavior => _closeBehavior;
+  Future<({DesktopCloseBehavior behavior, bool remember})?> Function()?
+  confirmClose;
+  Future<void> Function()? beforeExit;
   Color? _surface;
   static const _macWindow = MethodChannel('croon/desktop_window');
 
@@ -52,6 +62,18 @@ class DesktopWindow extends ChangeNotifier {
   Future<void> initialize() async {
     if (!supported) return;
     await windowManager.ensureInitialized();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_closePreference);
+      _closeBehavior = DesktopCloseBehavior.values.firstWhere(
+        (behavior) => behavior.name == saved,
+        orElse: () => DesktopCloseBehavior.ask,
+      );
+    } on Exception {
+      _closeBehavior = DesktopCloseBehavior.ask;
+    }
+    windowManager.addListener(this);
+    await windowManager.setPreventClose(true);
     await windowManager.waitUntilReadyToShow(
       const WindowOptions(
         size: Size(1100, 720),
@@ -59,11 +81,9 @@ class DesktopWindow extends ChangeNotifier {
         center: true,
         title: 'Croon',
       ),
-      () async {
-        await windowManager.show();
-        await windowManager.focus();
-      },
     );
+    await windowManager.show();
+    await windowManager.focus();
   }
 
   Future<void> setMode(DesktopWindowMode next) async {
@@ -125,5 +145,69 @@ class DesktopWindow extends ChangeNotifier {
   }
 
   Future<void> startDragging() => windowManager.startDragging();
-  Future<void> close() => windowManager.close();
+
+  Future<void> setCloseBehavior(DesktopCloseBehavior behavior) async {
+    if (_closeBehavior == behavior) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_closePreference, behavior.name)) {
+      throw Exception('无法保存关闭窗口设置');
+    }
+    _closeBehavior = behavior;
+    notifyListeners();
+  }
+
+  @override
+  void onWindowClose() => unawaited(close());
+
+  Future<void> close() async {
+    if (!supported || _closing) return;
+    _closing = true;
+    try {
+      var behavior = _closeBehavior;
+      if (behavior == DesktopCloseBehavior.ask) {
+        final confirm = confirmClose;
+        if (confirm == null) return;
+        // 小窗放不下确认对话框，先恢复主窗口。
+        final previous = mode;
+        if (previous != DesktopWindowMode.normal) {
+          await setMode(DesktopWindowMode.normal);
+          if (mode != DesktopWindowMode.normal) return;
+        }
+        final choice = await confirm();
+        if (choice?.behavior != DesktopCloseBehavior.exit &&
+            previous != DesktopWindowMode.normal) {
+          await setMode(previous);
+        }
+        if (choice == null) return;
+        behavior = choice.behavior;
+        if (choice.remember) {
+          try {
+            await setCloseBehavior(behavior);
+          } on Exception {
+            // 存储不可用时仍执行本次选择。
+          }
+        }
+      }
+      if (behavior == DesktopCloseBehavior.minimize) {
+        await windowManager.minimize();
+      } else if (behavior == DesktopCloseBehavior.exit) {
+        try {
+          await beforeExit?.call().timeout(const Duration(seconds: 2));
+        } on Exception {
+          // 进度同步超时或网络失败时允许退出。
+        }
+        await windowManager.destroy();
+      }
+    } on Exception catch (error) {
+      debugPrint('处理窗口关闭失败：$error');
+    } finally {
+      _closing = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
 }

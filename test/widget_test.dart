@@ -978,6 +978,21 @@ void main() {
     }
 
     expect(find.byType(ClientShell), findsOneWidget);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('桌面窗口'));
+    await tester.pumpAndSettle();
+    final small = tester.getCenter(find.text('小窗模式'));
+    final tiny = tester.getCenter(find.text('小小窗模式'));
+    expect(small.dy, closeTo(tiny.dy, 1));
+    expect(small.dx, lessThan(tiny.dx));
+    expect(find.text('每次询问'), findsOneWidget);
+    final closing = window.close();
+    await tester.pumpAndSettle();
+    expect(find.text('关闭 Croon'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await closing;
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -1033,9 +1048,9 @@ void main() {
     final first = find.widgetWithText(ListTile, 'first.example');
     expect(first, findsOneWidget);
     expect(find.text('second.example'), findsOneWidget);
-    await tester.tap(
-      find.descendant(of: first, matching: find.byTooltip('离线登录')),
-    );
+    await tester.tap(find.text('离线登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('first.example').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(find.text('离线缓存'), findsOneWidget);

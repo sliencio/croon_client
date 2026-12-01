@@ -65,6 +65,7 @@ class CroonApp extends StatefulWidget {
 
 class _CroonAppState extends State<CroonApp> {
   late final Future<SharedPreferences> _preferences;
+  final _navigatorKey = GlobalKey<NavigatorState>();
   ThemeMode? _mode;
   Locale? _locale;
   bool _languageChanged = false;
@@ -75,6 +76,54 @@ class _CroonAppState extends State<CroonApp> {
     _preferences = SharedPreferences.getInstance();
     unawaited(_restoreAppearance());
     unawaited(_restoreLocale());
+    final window = DesktopWindow.instance;
+    if (window.supported) {
+      window.confirmClose = _confirmWindowClose;
+      window.beforeExit = _saveBeforeExit;
+    }
+  }
+
+  Future<void> _saveBeforeExit() async {
+    await _activeClient.value?.stopPlayback();
+  }
+
+  Future<({DesktopCloseBehavior behavior, bool remember})?>
+  _confirmWindowClose() async {
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return null;
+    var remember = false;
+    final choice = await showDialog<DesktopCloseBehavior>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(context.croonText("关闭 Croon")),
+          content: CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(context.croonText("记住我的选择")),
+            value: remember,
+            onChanged: (value) => update(() => remember = value ?? false),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.croonText("取消")),
+            ),
+            OutlinedButton(
+              onPressed: () =>
+                  Navigator.pop(context, DesktopCloseBehavior.minimize),
+              child: Text(context.croonText("最小化")),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(context, DesktopCloseBehavior.exit),
+              child: Text(context.croonText("退出")),
+            ),
+          ],
+        ),
+      ),
+    );
+    return choice == null ? null : (behavior: choice, remember: remember);
   }
 
   Future<void> _restoreAppearance() async {
@@ -138,6 +187,11 @@ class _CroonAppState extends State<CroonApp> {
 
   @override
   void dispose() {
+    final window = DesktopWindow.instance;
+    if (window.confirmClose == _confirmWindowClose) {
+      window.confirmClose = null;
+      window.beforeExit = null;
+    }
     setCroonUiLocale(null);
     super.dispose();
   }
@@ -151,6 +205,7 @@ class _CroonAppState extends State<CroonApp> {
       locale: _locale,
       onLocaleChanged: _changeLocale,
       child: MaterialApp(
+        navigatorKey: _navigatorKey,
         locale: _locale,
         title: 'Croon',
         supportedLocales: croonLocales,
@@ -1525,29 +1580,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(
-                  builder: (context) => Scaffold(
-                    appBar: AppBar(title: Text(context.croonText("桌面窗口"))),
-                    body: _SettingsList(
-                      children: [
-                        settingsGroup(null, [
-                          entry(
-                            Icons.picture_in_picture_alt_outlined,
-                            context.croonText("小窗模式"),
-                            () => DesktopWindow.instance.setMode(
-                              DesktopWindowMode.mini,
-                            ),
-                          ),
-                          entry(
-                            Icons.crop_7_5_outlined,
-                            context.croonText("小小窗模式"),
-                            () => DesktopWindow.instance.setMode(
-                              DesktopWindowMode.micro,
-                            ),
-                          ),
-                        ]),
-                      ],
-                    ),
-                  ),
+                  builder: (_) => const _DesktopWindowSettingsPage(),
                 ),
               ),
             ),

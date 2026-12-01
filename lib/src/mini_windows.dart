@@ -4,6 +4,96 @@ part of '../main.dart';
 final _activeClient = ValueNotifier<ClientState?>(null);
 final _hostKey = GlobalKey();
 
+class _DesktopWindowSettingsPage extends StatefulWidget {
+  const _DesktopWindowSettingsPage();
+
+  @override
+  State<_DesktopWindowSettingsPage> createState() =>
+      _DesktopWindowSettingsPageState();
+}
+
+class _DesktopWindowSettingsPageState
+    extends State<_DesktopWindowSettingsPage> {
+  final _window = DesktopWindow.instance;
+  bool _saving = false;
+
+  Future<void> _save(DesktopCloseBehavior? value) async {
+    if (value == null || _saving || value == _window.closeBehavior) return;
+    setState(() => _saving = true);
+    try {
+      await _window.setCloseBehavior(value);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("保存失败：{0}", [error]))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String _label(DesktopCloseBehavior value) =>
+      context.croonText(switch (value) {
+        DesktopCloseBehavior.ask => "每次询问",
+        DesktopCloseBehavior.exit => "直接退出",
+        DesktopCloseBehavior.minimize => "最小化到任务栏",
+      });
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(context.croonText("桌面窗口"))),
+    body: _SettingsList(
+      children: [
+        _SettingsGroup(
+          children: [
+            ListTile(
+              leading: const _SettingsIconBadge(Icons.close_rounded),
+              title: Text(context.croonText("点击关闭按钮时")),
+              trailing: ListenableBuilder(
+                listenable: _window,
+                builder: (context, _) => DropdownButtonHideUnderline(
+                  child: DropdownButton<DesktopCloseBehavior>(
+                    value: _window.closeBehavior,
+                    onChanged: _saving ? null : _save,
+                    items: [
+                      for (final behavior in DesktopCloseBehavior.values)
+                        DropdownMenuItem(
+                          value: behavior,
+                          child: Text(_label(behavior)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const _SettingsIconBadge(
+                Icons.picture_in_picture_alt_outlined,
+              ),
+              title: Text(context.croonText("窗口模式")),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => _window.setMode(DesktopWindowMode.mini),
+                    child: Text(context.croonText("小窗模式")),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: () => _window.setMode(DesktopWindowMode.micro),
+                    child: Text(context.croonText("小小窗模式")),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
 /// Keeps the full UI mounted but hidden while the window is a small player,
 /// and draws the small player on top.
 class _DesktopWindowHost extends StatelessWidget {
