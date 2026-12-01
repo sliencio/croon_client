@@ -461,7 +461,27 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final requests = <String>[];
     var subscribed = false;
+    var showMusicPlaylist = false;
     var seriesTitle = '测试系列';
+    const musicSongs = [
+      {
+        'id': 10,
+        'work_id': 8,
+        'title': '真实歌曲',
+        'album_title': '真实专辑',
+        'album_key': 'shared-album',
+        'album_artist': '专辑歌手',
+        'artist': '歌手',
+      },
+      {
+        'id': 11,
+        'work_id': 12,
+        'title': '另一首歌曲',
+        'album_title': '真实专辑',
+        'album_key': 'shared-album',
+        'artist': '歌手',
+      },
+    ];
     const seriesBook = {
       'id': 13,
       'source_id': 2,
@@ -564,8 +584,20 @@ void main() {
             });
             data = {'id': 5};
           } else {
-            data = {'playlists': []};
+            data = {
+              'playlists': [
+                if (showMusicPlaylist)
+                  {
+                    'id': 5,
+                    'title': '通勤歌单',
+                    'content_type': 'music',
+                    'item_count': 2,
+                  },
+              ],
+            };
           }
+        case '/playlists/5':
+          data = {'songs': musicSongs};
         case '/playlists/5/tracks/10':
         case '/playlists/5/tracks/11':
           return http.Response('', 204);
@@ -595,23 +627,13 @@ void main() {
             ],
           };
         case '/music/songs':
+          final params = request.url.queryParameters;
+          if (params.containsKey('album_key')) {
+            expect(params['album_key'], 'shared-album');
+          }
+          final offset = int.parse(params['offset'] ?? '0');
           data = {
-            'songs': [
-              {
-                'id': 10,
-                'work_id': 8,
-                'title': '真实歌曲',
-                'album_title': '真实专辑',
-                'artist': '歌手',
-              },
-              {
-                'id': 11,
-                'work_id': 8,
-                'title': '另一首歌曲',
-                'album_title': '真实专辑',
-                'artist': '歌手',
-              },
-            ],
+            'songs': musicSongs.skip(offset).take(1).toList(),
             'total': 2,
           };
         case '/music/artists':
@@ -750,6 +772,7 @@ void main() {
     await tester.tap(find.text('音乐').last);
     await tester.pumpAndSettle();
     expect(find.text('真实歌曲'), findsOneWidget);
+    expect(find.text('播放全部'), findsOneWidget);
     expect(find.text('真实作品'), findsNothing);
     expect(requests, contains('GET /music/songs'));
     await tester.binding.setSurfaceSize(const Size(320, 844));
@@ -780,6 +803,7 @@ void main() {
     await tester.ensureVisible(select);
     await tester.tap(select);
     await tester.pumpAndSettle();
+    expect(find.text('播放全部'), findsNothing);
     expect(
       tester.getTopLeft(find.text('全选')).dx,
       lessThan(tester.getTopLeft(find.text('完成')).dx),
@@ -801,6 +825,32 @@ void main() {
         'PUT /playlists/5/tracks/11',
       ]),
     );
+    await tester.binding.setSurfaceSize(const Size(1100, 844));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, '专辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('真实专辑'), findsOneWidget);
+    expect(find.textContaining('专辑歌手'), findsOneWidget);
+    await tester.tap(find.text('真实专辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('真实歌曲'), findsOneWidget);
+    expect(find.text('另一首歌曲'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    showMusicPlaylist = true;
+    await tester.tap(find.widgetWithText(ChoiceChip, '歌单'));
+    await tester.pumpAndSettle();
+    final playlist = find.text('通勤歌单');
+    final route = ModalRoute.of(tester.element(playlist));
+    await tester.tap(playlist);
+    await tester.pumpAndSettle();
+    expect(ModalRoute.of(tester.element(find.text('真实歌曲'))), same(route));
+    expect(find.text('播放全部'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.binding.setSurfaceSize(const Size(320, 844));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('播客'));
     await tester.pumpAndSettle();
     expect(find.text('最新节目'), findsOneWidget);

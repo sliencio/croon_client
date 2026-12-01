@@ -197,6 +197,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   String contentType = 'audiobook';
   String musicView = 'songs';
   final _songSelection = _SongSelection();
+  Widget? _musicDetail;
+  int _musicDetailRequest = 0;
   int? source;
   Timer? _searchDebounce;
   final _search = TextEditingController();
@@ -732,29 +734,69 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 
   Future<void> loadLibrary({bool reset = false}) {
     _searchDebounce?.cancel();
-    if (reset && _songSelection.active && mounted) {
-      setState(_songSelection.clear);
+    if (reset) {
+      _musicDetailRequest++;
+      if (mounted && (_songSelection.active || _musicDetail != null)) {
+        setState(() {
+          _songSelection.clear();
+          _musicDetail = null;
+        });
+      }
     }
     return s.browseLibrary(contentType, musicView, query, source, reset: reset);
   }
 
-  Future<void> openArtist(String name) async {
+  Future<void> _openMusicDetail(
+    String title,
+    Future<List<Song>> Function() load, {
+    MusicAlbum? album,
+    int? playlistId,
+  }) async {
+    final request = ++_musicDetailRequest;
+    _searchFocus.unfocus();
     try {
-      final songs = await s.artistSongs(name, source);
-      if (mounted) {
-        await Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => SongListPage(
-              state: s,
-              title: name.isEmpty ? context.croonText("未知歌手") : name,
-              songs: songs,
-            ),
-          ),
-        );
+      final songs = await load();
+      if (!mounted ||
+          request != _musicDetailRequest ||
+          tab != 1 ||
+          contentType != 'music') {
+        return;
       }
+      setState(() {
+        _songSelection.clear();
+        _musicDetail = SongListPage(
+          key: ValueKey(request),
+          state: s,
+          title: title,
+          songs: songs,
+          playlistId: playlistId,
+          album: album == null || songs.isEmpty ? album : MusicAlbum(songs),
+          onBack: () => setState(() => _musicDetail = null),
+          onPlay: _playLibrarySongs,
+          onBrowseSongs: playlistId == null
+              ? null
+              : () {
+                  _search.clear();
+                  setState(() {
+                    query = '';
+                    musicView = 'songs';
+                  });
+                  loadLibrary(reset: true);
+                },
+        );
+      });
     } catch (e) {
-      if (mounted) tell(context.croonText("歌手作品加载失败：{0}", [e]));
+      if (mounted && request == _musicDetailRequest) {
+        tell(context.croonText("加载失败：{0}", [e]));
+      }
+    }
+  }
+
+  Future<void> _playLibrarySongs(List<Song> songs, int index) async {
+    try {
+      await s.openSongs(songs, index);
+    } catch (e) {
+      if (mounted) tell(context.croonText("播放失败：{0}", [e]));
     }
   }
 
@@ -852,16 +894,19 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 
   Widget library() {
     final music = contentType == 'music';
+    if (music && _musicDetail != null) return _musicDetail!;
     final showSongs = music && musicView == 'songs';
     final showArtists = music && musicView == 'artists';
-    final rows = s.libraryMatches(contentType, musicView, query, source)
-        ? s.libraryRows
-        : <Map<String, dynamic>>[];
-    final filteredSongs = showSongs
-        ? rows.map(Song.fromJson).toList()
-        : <Song>[];
+    final showAlbums = music && musicView == 'albums';
+    final showPlaylists = music && musicView == 'playlists';
+    final matches = s.libraryMatches(contentType, musicView, query, source);
+    final rows = matches ? s.libraryRows : <Map<String, dynamic>>[];
+    final filteredSongs = showSongs && matches ? s.librarySongs : <Song>[];
+    final filteredAlbums = showAlbums && matches
+        ? s.libraryAlbums
+        : <MusicAlbum>[];
     final filteredArtists = showArtists ? rows : <Map<String, dynamic>>[];
-    final filteredWorks = !showSongs && !showArtists
+    final filteredWorks = !music
         ? rows
               .where((row) => row['source_id'] != null)
               .map(Work.fromJson)
@@ -922,20 +967,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                         label: Text(tab.$2),
                                         selected: musicView == tab.$1,
                                         onSelected: (_) {
-                                          if (tab.$1 == 'playlists') {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute<void>(
-                                                builder: (_) => PlaylistsPage(
-                                                  state: s,
-                                                  contentType: 'music',
-                                                ),
-                                              ),
-                                            );
-                                          } else {
-                                            setState(() => musicView = tab.$1);
-                                            loadLibrary(reset: true);
-                                          }
+                                          setState(() => musicView = tab.$1);
+                                          loadLibrary(reset: true);
                                         },
                                       ),
                                     )
@@ -946,9 +979,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         Text(
                           music
                               ? switch (musicView) {
-                                  'artists' => context.croonText("我的歌手"),
-                                  'albums' => context.croonText("我的专辑"),
-                                  _ => context.croonText("我的歌曲"),
+                                  'artists' => context.croonText("全部歌手"),
+                                  'albums' => context.croonText("全部专辑"),
+                                  'playlists' => context.croonText("全部歌单"),
+                                  _ => context.croonText("全部歌曲"),
                                 }
                               : context.croonText("我的有声书"),
                           style: const TextStyle(
@@ -962,6 +996,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             s,
                             filteredSongs.map((song) => song.id),
                             setState,
+                            onPlayAll: () =>
+                                _playLibrarySongs(filteredSongs, 0),
                           ),
                       ],
                     ),
@@ -975,6 +1011,22 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               )
             else if (s.libraryError != null && s.libraryRows.isEmpty)
               const SliverToBoxAdapter()
+            else if (showPlaylists)
+              SliverToBoxAdapter(
+                child: PlaylistsPage(
+                  state: s,
+                  contentType: 'music',
+                  query: query,
+                  onOpen: (playlist) => _openMusicDetail(
+                    '${playlist['title']}',
+                    () async => (await s.api.list(
+                      '/playlists/${playlist['id']}',
+                      'songs',
+                    )).map(Song.fromJson).toList(),
+                    playlistId: playlist['id'] as int,
+                  ),
+                ),
+              )
             else if (showSongs)
               filteredSongs.isEmpty
                   ? SliverToBoxAdapter(
@@ -1029,16 +1081,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                               ? () => setState(
                                   () => _songSelection.toggle(song.id),
                                 )
-                              : () async {
-                                  try {
-                                    await s.openSongs(filteredSongs, i);
-                                    if (mounted) await showPlayer();
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      tell(context.croonText("播放失败：{0}", [e]));
-                                    }
-                                  }
-                                },
+                              : () => _playLibrarySongs(filteredSongs, i),
                         );
                       },
                     )
@@ -1072,10 +1115,69 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                               artist['track_count'],
                             ]),
                           ),
-                          onTap: () => openArtist(name),
+                          onTap: () => _openMusicDetail(
+                            name.isEmpty ? context.croonText("未知歌手") : name,
+                            () => s.artistSongs(name, source),
+                          ),
                         );
                       },
                     )
+            else if (showAlbums && filteredAlbums.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: c.maxWidth >= 840 ? 190 : 150,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    mainAxisExtent: c.maxWidth >= 840 ? 235 : 205,
+                  ),
+                  itemCount: filteredAlbums.length,
+                  itemBuilder: (context, i) {
+                    final album = filteredAlbums[i];
+                    final first = album.first;
+                    final cover = album.cover;
+                    final title = first.album.isEmpty
+                        ? context.croonText("未知专辑")
+                        : first.album;
+                    final artist = album.artist.isEmpty
+                        ? context.croonText("未知歌手")
+                        : album.artist;
+                    return InkWell(
+                      onTap: () => _openMusicDetail(
+                        title,
+                        () => s.albumSongs(first, source),
+                        album: album,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: WorkCover(
+                              api: s.api,
+                              work: cover.albumWork,
+                              trackCoverId: cover.trackCover ? cover.id : null,
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            '$artist · ${context.croonText("{0} 首歌曲", [album.songs.length])}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              )
             else if (filteredWorks.isEmpty)
               SliverToBoxAdapter(
                 child: Center(
@@ -1587,7 +1689,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     VoidCallback action, {
     String? subtitle,
   }) => ListTile(
-    leading: Icon(icon, color: context.colors.primary),
+    leading: _SettingsIconBadge(icon),
     title: Text(name),
     subtitle: subtitle == null ? null : Text(subtitle),
     trailing: Icon(Icons.chevron_right, color: context.colors.onSurfaceVariant),
@@ -2034,6 +2136,7 @@ class _WorkPageState extends State<WorkPage> {
                           s,
                           _tracks.map((track) => track.id),
                           setState,
+                          onPlayAll: () => play(_tracks.first.id),
                         ),
                     ],
                   ),
@@ -2366,14 +2469,21 @@ class _SongSelection {
     BuildContext context,
     ClientState state,
     Iterable<int> visible,
-    StateSetter update,
-  ) {
+    StateSetter update, {
+    required VoidCallback onPlayAll,
+  }) {
     final list = visible.toList();
     final selected = list.where(ids.contains).toList();
     return Wrap(
       spacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (!active)
+          FilledButton.icon(
+            onPressed: list.isEmpty ? null : onPlayAll,
+            icon: const Icon(Icons.play_arrow),
+            label: Text(context.croonText("播放全部")),
+          ),
         if (active)
           TextButton(
             onPressed: busy
@@ -2507,11 +2617,19 @@ class SongListPage extends StatefulWidget {
     required this.title,
     required this.songs,
     this.playlistId,
+    this.album,
+    this.onBack,
+    this.onPlay,
+    this.onBrowseSongs,
   });
   final ClientState state;
   final String title;
   final List<Song> songs;
   final int? playlistId;
+  final MusicAlbum? album;
+  final VoidCallback? onBack;
+  final Future<void> Function(List<Song>, int)? onPlay;
+  final VoidCallback? onBrowseSongs;
 
   @override
   State<SongListPage> createState() => _SongListPageState();
@@ -2565,6 +2683,20 @@ class _SongListPageState extends State<SongListPage> {
     unawaited(state.refresh());
   });
 
+  Future<void> play(int index) => change(() async {
+    if (widget.onPlay case final onPlay?) {
+      await onPlay(songs, index);
+      return;
+    }
+    await state.openSongs(songs, index);
+    if (mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => PlayerPage(state: state)),
+      );
+    }
+  });
+
   Widget row(int i) {
     final song = songs[i];
     final work = song.albumWork;
@@ -2572,7 +2704,12 @@ class _SongListPageState extends State<SongListPage> {
       key: ValueKey(song.id),
       leading: _selection.active
           ? _selection.checkbox(context, song.id, song.title, setState)
-          : Icon(Icons.music_note, color: context.colors.primary),
+          : WorkCover(
+              api: state.api,
+              work: work,
+              size: 44,
+              trackCoverId: song.trackCover ? song.id : null,
+            ),
       selected: _selection.ids.contains(song.id),
       title: Text(song.title),
       subtitle: Text(
@@ -2607,36 +2744,33 @@ class _SongListPageState extends State<SongListPage> {
           ? () => setState(() => _selection.toggle(song.id))
           : editing
           ? null
-          : () => change(() async {
-              await state.openSongs(songs, i);
-              if (mounted) {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => PlayerPage(state: state),
-                  ),
-                );
-              }
-            }),
+          : () => play(i),
     );
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.title),
-      actions: [
-        if (widget.playlistId != null && !_selection.active)
-          TextButton(
-            onPressed: saving ? null : () => setState(() => editing = !editing),
-            child: Text(
-              editing ? context.croonText("完成") : context.croonText("编辑"),
+  Widget build(BuildContext context) {
+    final actions = [
+      if (widget.playlistId != null && !_selection.active && songs.isNotEmpty)
+        TextButton(
+          onPressed: saving ? null : () => setState(() => editing = !editing),
+          child: Text(context.croonText(editing ? "完成" : "编辑")),
+        ),
+    ];
+    final body = songs.isEmpty
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(context.croonText("暂无歌曲")),
+                if (widget.onBrowseSongs case final browse?)
+                  TextButton(
+                    onPressed: browse,
+                    child: Text(context.croonText("浏览歌曲")),
+                  ),
+              ],
             ),
-          ),
-      ],
-    ),
-    body: songs.isEmpty
-        ? Center(child: Text(context.croonText("暂无歌曲")))
+          )
         : editing
         ? ReorderableListView.builder(
             itemCount: songs.length,
@@ -2652,6 +2786,7 @@ class _SongListPageState extends State<SongListPage> {
                   state,
                   songs.map((song) => song.id),
                   setState,
+                  onPlayAll: () => play(0),
                 ),
               Expanded(
                 child: ListView.builder(
@@ -2660,8 +2795,50 @@ class _SongListPageState extends State<SongListPage> {
                 ),
               ),
             ],
+          );
+    final onBack = widget.onBack;
+    if (onBack == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.title), actions: actions),
+        body: body,
+      );
+    }
+    final album = widget.album;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) onBack();
+      },
+      child: Column(
+        children: [
+          ListTile(
+            leading: BackButton(onPressed: onBack),
+            title: Text(
+              widget.title,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            trailing: actions.isEmpty
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: actions),
           ),
-  );
+          if (album != null)
+            ListTile(
+              leading: WorkCover(
+                api: state.api,
+                work: album.cover.albumWork,
+                size: 52,
+                trackCoverId: album.cover.trackCover ? album.cover.id : null,
+              ),
+              title: Text(
+                album.artist.isEmpty ? context.croonText("未知歌手") : album.artist,
+              ),
+              subtitle: Text(context.croonText("{0} 首歌曲", [songs.length])),
+            ),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
 }
 
 class SongActions extends StatelessWidget {
@@ -2700,9 +2877,13 @@ class PlaylistsPage extends StatefulWidget {
     super.key,
     required this.state,
     this.contentType = 'audiobook',
+    this.query = '',
+    this.onOpen,
   });
   final ClientState state;
   final String contentType;
+  final String query;
+  final Future<void> Function(Map<String, dynamic>)? onOpen;
   @override
   State<PlaylistsPage> createState() => _PlaylistsPageState();
 }
@@ -2807,6 +2988,10 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
 
   Future<void> open(Map<String, dynamic> playlist) async {
     try {
+      if (widget.onOpen case final onOpen?) {
+        await onOpen(playlist);
+        return;
+      }
       if (music) {
         final rows = await widget.state.api.list(
           '/playlists/${playlist['id']}',
@@ -2865,63 +3050,74 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
     builder: (context, _) {
       final lists = widget.state.playlists
           .where(
-            (p) => (p['content_type'] ?? 'audiobook') == widget.contentType,
+            (p) =>
+                (p['content_type'] ?? 'audiobook') == widget.contentType &&
+                '${p['title']}'.toLowerCase().contains(
+                  widget.query.toLowerCase(),
+                ),
           )
           .toList();
+      final empty = Center(
+        child: Text(
+          music ? context.croonText("暂无歌单") : context.croonText("暂无书单"),
+        ),
+      );
+      final tiles = lists
+          .map(
+            (p) => ListTile(
+              leading: Icon(Icons.queue_music, color: context.colors.primary),
+              title: Text('${p['title']}'),
+              subtitle: Text(
+                context.croonText(music ? "{0} 首歌曲" : "{0} 部作品", [
+                  p['item_count'],
+                ]),
+              ),
+              trailing: PopupMenuButton<String>(
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'rename',
+                    child: Text(context.croonText("重命名")),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(context.croonText("删除")),
+                  ),
+                ],
+                onSelected: (action) =>
+                    action == 'rename' ? create(p) : delete(p),
+              ),
+              onTap: () => open(p),
+            ),
+          )
+          .toList();
+      if (widget.onOpen != null) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 16),
+              child: TextButton.icon(
+                onPressed: create,
+                icon: const Icon(Icons.add),
+                label: Text(context.croonText("新建歌单")),
+              ),
+            ),
+            if (tiles.isEmpty) empty else ...tiles,
+          ],
+        );
+      }
       return Scaffold(
         appBar: AppBar(
-          title: Text(
-            music ? context.croonText("歌单") : context.croonText("书单"),
-          ),
+          title: Text(context.croonText(music ? "歌单" : "书单")),
           actions: [
             IconButton(
-              tooltip: music
-                  ? context.croonText("新建歌单")
-                  : context.croonText("新建书单"),
+              tooltip: context.croonText(music ? "新建歌单" : "新建书单"),
               onPressed: create,
               icon: const Icon(Icons.add),
             ),
           ],
         ),
-        body: lists.isEmpty
-            ? Center(
-                child: Text(
-                  music ? context.croonText("暂无歌单") : context.croonText("暂无书单"),
-                ),
-              )
-            : ListView(
-                children: lists
-                    .map(
-                      (p) => ListTile(
-                        leading: Icon(
-                          Icons.queue_music,
-                          color: context.colors.primary,
-                        ),
-                        title: Text('${p['title']}'),
-                        subtitle: Text(
-                          context.croonText(music ? "{0} 首歌曲" : "{0} 部作品", [
-                            p['item_count'],
-                          ]),
-                        ),
-                        trailing: PopupMenuButton<String>(
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'rename',
-                              child: Text(context.croonText("重命名")),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text(context.croonText("删除")),
-                            ),
-                          ],
-                          onSelected: (action) =>
-                              action == 'rename' ? create(p) : delete(p),
-                        ),
-                        onTap: () => open(p),
-                      ),
-                    )
-                    .toList(),
-              ),
+        body: tiles.isEmpty ? empty : ListView(children: tiles),
       );
     },
   );

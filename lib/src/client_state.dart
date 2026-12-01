@@ -356,6 +356,8 @@ class ClientState extends ChangeNotifier {
   final sectionErrors = <String, String>{};
   final _albums = <int, Future<Work>>{};
   List<Map<String, dynamic>> libraryRows = [];
+  List<Song> librarySongs = [];
+  List<MusicAlbum> libraryAlbums = [];
   bool libraryLoading = false, libraryHasMore = true;
   int libraryTotal = 0, _libraryOffset = 0, _libraryGeneration = 0;
   String? libraryError;
@@ -381,6 +383,8 @@ class ClientState extends ChangeNotifier {
       _libraryGeneration++;
       _libraryOffset = 0;
       libraryRows = [];
+      librarySongs = [];
+      libraryAlbums = [];
       libraryHasMore = true;
       libraryLoading = false;
       libraryError = null;
@@ -392,18 +396,40 @@ class ClientState extends ChangeNotifier {
     libraryError = null;
     notifyListeners();
     final songs = type == 'music' && view == 'songs';
+    final albums = type == 'music' && view == 'albums';
     final artists = type == 'music' && view == 'artists';
-    final path = songs
-        ? '/music/songs'
-        : artists
-        ? '/music/artists'
-        : '/works';
-    final key = songs
-        ? 'songs'
-        : artists
-        ? 'artists'
-        : 'works';
     try {
+      if (songs || albums) {
+        final page = await api.listAll(
+          '/music/songs',
+          'songs',
+          query: {if (query.isNotEmpty) 'q': query},
+          isCurrent: () => generation == _libraryGeneration && !_disposed,
+        );
+        if (generation != _libraryGeneration || _disposed) return;
+        final visible = await _songsForSource(page.map(Song.fromJson), source);
+        if (generation != _libraryGeneration || _disposed) return;
+        libraryRows = page;
+        libraryHasMore = false;
+        libraryTotal = visible.length;
+        if (songs) librarySongs = visible;
+        if (albums) libraryAlbums = MusicAlbum.group(visible);
+        return;
+      }
+      if (type == 'music' && view == 'playlists') {
+        final lists = await api.list(
+          '/playlists',
+          'playlists',
+          query: {'content_type': 'music'},
+        );
+        if (generation != _libraryGeneration || _disposed) return;
+        playlists = [
+          ...playlists.where((playlist) => playlist['content_type'] != 'music'),
+          ...lists.where((playlist) => playlist['content_type'] == 'music'),
+        ];
+        libraryHasMore = false;
+        return;
+      }
       final collectionsRequest = type == 'audiobook' && _libraryOffset == 0
           ? api
                 .list('/collections', 'collections')
@@ -413,21 +439,21 @@ class ClientState extends ChangeNotifier {
                 )
           : null;
       final result = await api.get(
-        path,
+        artists ? '/music/artists' : '/works',
         query: {
           'limit': '50',
           'offset': '$_libraryOffset',
           if (query.isNotEmpty) 'q': query,
-          if (!songs && !artists) 'content_type': type,
-          if (!songs && !artists && source != null) 'source_id': '$source',
+          if (!artists) 'content_type': type,
+          if (!artists && source != null) 'source_id': '$source',
         },
       );
-      final page = (result[key] as List? ?? [])
+      final page = (result[artists ? 'artists' : 'works'] as List? ?? [])
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList();
       final collectionRows = await collectionsRequest;
       var visible = page;
-      if (!songs && !artists) {
+      if (!artists) {
         visible = page
             .where(
               (row) =>
@@ -436,28 +462,21 @@ class ClientState extends ChangeNotifier {
             )
             .toList();
       } else if (source != null) {
-        if (songs) {
-          final albums = await Future.wait(
-            page.map((row) => resolveAlbum(Song.fromJson(row))),
-          );
-          visible = [
-            for (var i = 0; i < page.length; i++)
-              if (albums[i].sourceId == source) page[i],
-          ];
-        } else {
-          final counts = await Future.wait(
-            page.map((row) async {
-              final name = row['name'] as String? ?? '';
-              final tracks = await artistSongs(name, source);
-              return {
-                ...row,
-                'track_count': tracks.length,
-                'album_count': tracks.map((song) => song.workId).toSet().length,
-              };
-            }),
-          );
-          visible = counts.where((row) => row['track_count'] != 0).toList();
-        }
+        final counts = await Future.wait(
+          page.map((row) async {
+            final name = row['name'] as String? ?? '';
+            final tracks = await artistSongs(name, source);
+            return {
+              ...row,
+              'track_count': tracks.length,
+              'album_count': tracks
+                  .map((song) => song.albumGroup)
+                  .toSet()
+                  .length,
+            };
+          }),
+        );
+        visible = counts.where((row) => row['track_count'] != 0).toList();
       }
       if (generation != _libraryGeneration || _disposed) return;
       if (collectionRows != null) {
@@ -485,15 +504,47 @@ class ClientState extends ChangeNotifier {
       'songs',
       query: {'artist': name},
     );
-    final songs = rows
-        .map(Song.fromJson)
-        .where((song) => song.artist == name)
-        .toList();
+    return _songsForSource(
+      rows.map(Song.fromJson).where((song) => song.artist == name),
+      source,
+    );
+  }
+
+  Future<List<Song>> albumSongs(Song song, int? source) async {
+    final rows = await api.listAll(
+      '/music/songs',
+      'songs',
+      query: song.albumKey.isEmpty
+          ? {'album_id': '${song.workId}'}
+          : {'album_key': song.albumKey},
+    );
+    return _songsForSource(
+      rows
+          .map(Song.fromJson)
+          .where((item) => item.albumGroup == song.albumGroup),
+      source,
+    );
+  }
+
+  Future<List<Song>> _songsForSource(Iterable<Song> rows, int? source) async {
+    final songs = rows.toList();
     if (source == null) return songs;
-    final works = await Future.wait(songs.map(resolveAlbum));
+    final workIds = <int>{};
+    final representatives = songs
+        .where((song) => workIds.add(song.workId))
+        .toList();
+    final matchingWorks = <int>{};
+    for (var offset = 0; offset < representatives.length; offset += 12) {
+      final works = await Future.wait(
+        representatives.skip(offset).take(12).map(resolveAlbum),
+      );
+      matchingWorks.addAll(
+        works.where((work) => work.sourceId == source).map((work) => work.id),
+      );
+    }
     return [
-      for (var i = 0; i < songs.length; i++)
-        if (works[i].sourceId == source) songs[i],
+      for (final song in songs)
+        if (matchingWorks.contains(song.workId)) song,
     ];
   }
 

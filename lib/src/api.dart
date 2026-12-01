@@ -275,6 +275,7 @@ class CroonApi {
     String key, {
     int pageSize = 200,
     Map<String, String> query = const {},
+    bool Function()? isCurrent,
   }) async {
     final result = <Map<String, dynamic>>[];
     while (true) {
@@ -287,7 +288,11 @@ class CroonApi {
           .toList();
       result.addAll(rows);
       final total = (page['total'] as num?)?.toInt() ?? result.length;
-      if (rows.isEmpty || result.length >= total) return result;
+      if (rows.isEmpty ||
+          result.length >= total ||
+          isCurrent?.call() == false) {
+        return result;
+      }
     }
   }
 
@@ -360,6 +365,8 @@ class Song {
       workId = (json['work_id'] as num).toInt(),
       title = (json['title'] ?? '').toString(),
       album = (json['album_title'] ?? '').toString(),
+      albumArtist = (json['album_artist'] ?? '').toString(),
+      albumKey = (json['album_key'] ?? '').toString(),
       artist = (json['artist'] ?? '').toString(),
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
@@ -367,6 +374,7 @@ class Song {
       albumCover = json['cover_path'] != null;
   final int id, workId, durationMs, ordinal;
   final bool trackCover, albumCover;
+  String get albumGroup => albumKey.isEmpty ? 'directory:$workId' : albumKey;
   Work get albumWork => Work.fromJson({
     'id': workId,
     'source_id': 0,
@@ -381,7 +389,27 @@ class Song {
     'ordinal': ordinal,
     'duration_ms': durationMs,
   });
-  final String title, album, artist;
+  final String title, album, artist, albumArtist, albumKey;
+}
+
+class MusicAlbum {
+  MusicAlbum(this.songs);
+
+  final List<Song> songs;
+  Song get first => songs.first;
+  Song get cover =>
+      songs.where((song) => song.albumCover || song.trackCover).firstOrNull ??
+      first;
+  String get artist =>
+      first.albumArtist.isEmpty ? first.artist : first.albumArtist;
+
+  static List<MusicAlbum> group(List<Song> songs) {
+    final albums = <String, List<Song>>{};
+    for (final song in songs) {
+      (albums[song.albumGroup] ??= []).add(song);
+    }
+    return albums.values.map(MusicAlbum.new).toList();
+  }
 }
 
 class EmbeddedChapter {
