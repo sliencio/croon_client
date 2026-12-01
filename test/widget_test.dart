@@ -243,27 +243,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    final accountGroup = find.text('账号与连接');
-    final generalGroup = find.text('通用');
-    expect(accountGroup, findsOneWidget);
-    expect(generalGroup, findsOneWidget);
+    final preferences = find.text('外观与语言');
     expect(
-      tester.getTopLeft(accountGroup).dy,
-      lessThan(tester.getTopLeft(find.text('切换账号')).dy),
+      tester.getTopLeft(find.text('偏好设置')).dy,
+      lessThan(tester.getTopLeft(preferences).dy),
     );
-    expect(
-      tester.getTopLeft(generalGroup).dy,
-      lessThan(tester.getTopLeft(find.text('界面语言')).dy),
-    );
+    expect(find.text('切换账号'), findsOneWidget);
+    expect(find.text('界面语言'), findsNothing);
+    await tester.tap(preferences);
+    await tester.pumpAndSettle();
     expect(find.text('界面语言'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('切换账号')).dy,
-      lessThan(tester.getTopLeft(find.text('界面语言')).dy),
-    );
-    expect(
-      tester.getTopLeft(find.text('界面语言')).dy,
-      lessThan(tester.getTopLeft(find.text('缓存管理')).dy),
-    );
 
     await pick('English');
     expect(find.text('Interface language'), findsOneWidget);
@@ -274,6 +263,8 @@ void main() {
     await tester.pumpWidget(app);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appearance and language'));
     await tester.pumpAndSettle();
     expect(find.text('Interface language'), findsOneWidget);
     expect(
@@ -316,6 +307,8 @@ void main() {
     );
     Future<void> openSettings() async {
       await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('外观与语言'));
       await tester.pumpAndSettle();
     }
 
@@ -361,6 +354,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(brightness(), Brightness.dark);
 
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     final account = find.text('切换账号');
     await tester.ensureVisible(account);
     await tester.tap(account);
@@ -698,7 +693,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    expect(find.byType(SegmentedButton<ThemeMode>), findsOneWidget);
+    expect(find.text('外观与语言'), findsOneWidget);
     await tester.tap(find.text('媒体源'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('添加媒体源'));
@@ -729,13 +724,10 @@ void main() {
     expect(find.text('改名后的媒体源'), findsNothing);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    final settingsList = find.ancestor(
-      of: find.text('界面语言'),
-      matching: find.byType(ListView),
-    );
-    await tester.drag(settingsList, const Offset(0, -360));
+    final bookmarks = find.text('书签');
+    await tester.ensureVisible(bookmarks);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('书签'));
+    await tester.tap(bookmarks);
     await tester.pumpAndSettle();
     await tester.tap(find.text('真实作品'));
     await tester.pumpAndSettle();

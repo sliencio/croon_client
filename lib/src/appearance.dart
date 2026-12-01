@@ -44,6 +44,169 @@ extension _CroonThemeColors on BuildContext {
   ColorScheme get colors => Theme.of(this).colorScheme;
 }
 
+class _SettingsList extends StatelessWidget {
+  const _SettingsList({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final gutter = max(16.0, (constraints.maxWidth - 720) / 2);
+      return ListView(
+        padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 12),
+        children: children,
+      );
+    },
+  );
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({this.title, required this.children});
+
+  final String? title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    const radius = BorderRadius.all(Radius.circular(14));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title case final heading?)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
+              child: Text(
+                context.croonText(heading),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? 0.22 : 0.045),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Material(
+              color: dark
+                  ? colors.surfaceContainer
+                  : colors.surfaceContainerLow,
+              shape: RoundedRectangleBorder(
+                borderRadius: radius,
+                side: BorderSide(
+                  color: colors.outlineVariant.withValues(
+                    alpha: dark ? 0.6 : 0.75,
+                  ),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final (index, child) in children.indexed) ...[
+                    if (index > 0)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          start: 60,
+                          end: 14,
+                        ),
+                        child: Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: colors.outlineVariant.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    child,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 54),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 12, 9),
+          child: Row(
+            children: [
+              _SettingsIconBadge(icon),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (subtitle case final description?) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        description,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(
+                Icons.chevron_right_rounded,
+                textDirection: Directionality.of(context),
+                size: 18,
+                color: context.colors.onSurfaceVariant.withValues(alpha: 0.75),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SettingsIconBadge extends StatelessWidget {
   const _SettingsIconBadge(this.icon);
 
@@ -51,14 +214,35 @@ class _SettingsIconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     alignment: Alignment.center,
     decoration: BoxDecoration(
-      color: context.colors.primaryContainer,
+      color: context.colors.primary.withValues(
+        alpha: Theme.of(context).brightness == Brightness.dark ? 0.18 : 0.11,
+      ),
       borderRadius: BorderRadius.circular(10),
     ),
-    child: Icon(icon, size: 20, color: context.colors.onPrimaryContainer),
+    child: Icon(icon, size: 19, color: context.colors.primary),
+  );
+}
+
+class _PreferencesPage extends StatelessWidget {
+  const _PreferencesPage();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(context.croonText("外观与语言"))),
+    body: const _SettingsList(
+      children: [
+        _SettingsGroup(
+          children: [
+            Padding(padding: EdgeInsets.all(14), child: _LanguageSelector()),
+            Padding(padding: EdgeInsets.all(14), child: _AppearanceSelector()),
+          ],
+        ),
+      ],
+    ),
   );
 }
 

@@ -2,6 +2,8 @@
 const croonMessages = <String, Map<String, String>>{
   "en": {
     "账号与连接": "Account and connection",
+    "偏好设置": "Preferences",
+    "外观与语言": "Appearance and language",
     "桌面窗口": "Desktop windows",
     "选择": "Select",
     "取消全选": "Deselect all",
@@ -2836,6 +2838,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "偏好设置": "偏好設定",
+    "外观与语言": "外觀與語言",
     "账号与连接": "帳號與連線",
     "桌面窗口": "桌面視窗",
     "选择": "選取",

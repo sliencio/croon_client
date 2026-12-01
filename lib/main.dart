@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
@@ -1506,17 +1506,63 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   }
 
   Widget settings({bool offlineOnly = false}) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
+    return _SettingsList(
       children: [
-        Text(
-          context.croonText("设置"),
-          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 4, bottom: 20),
+          child: Text(
+            context.croonText("设置"),
+            style: Theme.of(
+              context,
+            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
         ),
-        const SizedBox(height: 8),
-        settingsGroup("账号与连接", [
+        if (!offlineOnly && DesktopWindow.instance.supported)
+          settingsGroup(null, [
+            entry(
+              Icons.picture_in_picture_alt_outlined,
+              context.croonText("桌面窗口"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) => Scaffold(
+                    appBar: AppBar(title: Text(context.croonText("桌面窗口"))),
+                    body: _SettingsList(
+                      children: [
+                        settingsGroup(null, [
+                          entry(
+                            Icons.picture_in_picture_alt_outlined,
+                            context.croonText("小窗模式"),
+                            () => DesktopWindow.instance.setMode(
+                              DesktopWindowMode.mini,
+                            ),
+                          ),
+                          entry(
+                            Icons.crop_7_5_outlined,
+                            context.croonText("小小窗模式"),
+                            () => DesktopWindow.instance.setMode(
+                              DesktopWindowMode.micro,
+                            ),
+                          ),
+                        ]),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        settingsGroup("偏好设置", [
           entry(
-            Icons.switch_account_outlined,
+            Icons.tune_rounded,
+            context.croonText("外观与语言"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const _PreferencesPage()),
+            ),
+          ),
+          entry(
+            Icons.person_outline_rounded,
             context.croonText("切换账号"),
             widget.onSwitchAccount,
             subtitle: context.croonText("当前账号：{0}", [
@@ -1524,63 +1570,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             ]),
           ),
         ]),
-        settingsGroup("通用", [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: _LanguageSelector(),
-          ),
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: _AppearanceSelector(),
-          ),
-        ]),
         if (!offlineOnly) ...[
-          if (DesktopWindow.instance.supported)
-            settingsGroup("桌面窗口", [
-              entry(
-                Icons.picture_in_picture_alt_outlined,
-                context.croonText("小窗模式"),
-                () => DesktopWindow.instance.setMode(DesktopWindowMode.mini),
-              ),
-              entry(
-                Icons.crop_7_5_outlined,
-                context.croonText("小小窗模式"),
-                () => DesktopWindow.instance.setMode(DesktopWindowMode.micro),
-              ),
-            ]),
-          settingsGroup("媒体与离线", [
-            entry(
-              Icons.storage,
-              context.croonText("媒体源"),
-              () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
-              ),
-            ),
-            entry(
-              Icons.download_outlined,
-              context.croonText("缓存管理"),
-              () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (routeContext) => CachePage(
-                    state: s,
-                    open: (track) async {
-                      await s.openCached(track);
-                      if (routeContext.mounted) {
-                        await Navigator.push(
-                          routeContext,
-                          MaterialPageRoute<void>(
-                            builder: (_) => PlayerPage(state: s),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ]),
           settingsGroup("我的收听", [
             entry(
               Icons.history,
@@ -1638,6 +1628,39 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               ),
             ),
           ]),
+          settingsGroup("媒体与离线", [
+            entry(
+              Icons.storage_rounded,
+              context.croonText("媒体源"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
+              ),
+            ),
+            entry(
+              Icons.download_outlined,
+              context.croonText("缓存管理"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (routeContext) => CachePage(
+                    state: s,
+                    open: (track) async {
+                      await s.openCached(track);
+                      if (routeContext.mounted) {
+                        await Navigator.push(
+                          routeContext,
+                          MaterialPageRoute<void>(
+                            builder: (_) => PlayerPage(state: s),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ]),
           settingsGroup("更多", [
             entry(
               Icons.info_outline,
@@ -1653,48 +1676,16 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget settingsGroup(String title, List<Widget> entries) => Padding(
-    padding: const EdgeInsets.only(top: 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 16, bottom: 8),
-          child: Text(
-            context.croonText(title),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-        ),
-        Material(
-          color: context.colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (final (index, item) in entries.indexed) ...[
-                if (index > 0)
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                item,
-              ],
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget settingsGroup(String? title, List<Widget> entries) =>
+      _SettingsGroup(title: title, children: entries);
 
   Widget entry(
     IconData icon,
     String name,
     VoidCallback action, {
     String? subtitle,
-  }) => ListTile(
-    leading: _SettingsIconBadge(icon),
-    title: Text(name),
-    subtitle: subtitle == null ? null : Text(subtitle),
-    trailing: Icon(Icons.chevron_right, color: context.colors.onSurfaceVariant),
-    onTap: action,
-  );
+  }) =>
+      _SettingsRow(icon: icon, title: name, subtitle: subtitle, onTap: action);
 
   Widget mini() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
