@@ -38,6 +38,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  // 即使消息循环被提前退出，也要在释放 COM 前销毁 Flutter 和插件。
+  if (window.GetHandle()) {
+    window.Destroy();
+  }
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

@@ -196,7 +196,20 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
         } on Exception {
           // 进度同步超时或网络失败时允许退出。
         }
-        await windowManager.destroy();
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          // 确认退出后让系统按正常的窗口关闭顺序清理 Flutter 和音频插件。
+          await windowManager.setPreventClose(false);
+          windowManager.removeListener(this);
+          try {
+            await windowManager.close();
+          } on Exception {
+            windowManager.addListener(this);
+            await windowManager.setPreventClose(true);
+            rethrow;
+          }
+        } else {
+          await windowManager.destroy();
+        }
       }
     } on Exception catch (error) {
       debugPrint('处理窗口关闭失败：$error');

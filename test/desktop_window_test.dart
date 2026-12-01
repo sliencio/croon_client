@@ -34,7 +34,11 @@ void main() {
     );
     final actions = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
-      actions.add(call.method);
+      actions.add(
+        call.method == 'setPreventClose'
+            ? 'setPreventClose:${call.arguments['isPreventClose']}'
+            : call.method,
+      );
       if (call.method == 'getBounds') {
         return {'x': 0.0, 'y': 0.0, 'width': 1100.0, 'height': 720.0};
       }
@@ -51,7 +55,7 @@ void main() {
     });
 
     await window.initialize();
-    expect(actions, contains('setPreventClose'));
+    expect(actions, contains('setPreventClose:true'));
     actions.clear();
     window.confirmClose = () async {
       actions.add('ask');
@@ -72,10 +76,13 @@ void main() {
     expect(actions, ['minimize']);
     actions.clear();
 
-    await window.setCloseBehavior(DesktopCloseBehavior.exit);
+    await window.setCloseBehavior(DesktopCloseBehavior.ask);
+    window.confirmClose = () async =>
+        (behavior: DesktopCloseBehavior.exit, remember: false);
     window.beforeExit = () async => actions.add('save');
     await window.close();
-    expect(actions, ['save', 'destroy']);
+    expect(actions, ['save', 'setPreventClose:false', 'close']);
+    expect(prefs.getString(preference), 'ask');
   });
 
   test('Windows fixed player uses the full native client area', () async {
