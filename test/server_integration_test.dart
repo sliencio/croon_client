@@ -141,10 +141,25 @@ void main() {
       '/history/activity',
       query: {'content_type': 'music'},
     );
-    final entry = (history['items'] as List).single as Map;
+    final entries = (history['items'] as List).cast<Map>();
+    expect(entries, hasLength(2));
+    final entry = entries.singleWhere((item) => item['listened_ms'] == 2000);
     expect(entry['position']['platform'], 'Android');
     expect(entry['position']['device_name'], 'Pixel');
     expect(entry['song']['id'], trackId);
+    expect(
+      Position.fromJson(
+        entry['position'] as Map<String, dynamic>,
+      ).device.clientType,
+      isEmpty,
+    );
+    final previous = entries.singleWhere((item) => item['listened_ms'] == null);
+    expect(previous['song']['id'], trackId);
+    final previousPosition = Position.fromJson(
+      previous['position'] as Map<String, dynamic>,
+    );
+    expect(previousPosition.device.platform, saved.device.platform);
+    expect(previousPosition.device.clientType, saved.device.clientType);
     await api.request('PUT', '/history/activity/$eventId', body: snapshot);
     final statistics = await api.get(
       '/history/statistics',
