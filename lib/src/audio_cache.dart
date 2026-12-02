@@ -88,6 +88,14 @@ class AudioCache extends ChangeNotifier {
   int? get activeId => _active?.track.id;
   int get activeBytes => _active?.received ?? 0;
   int? get activeTotal => _active?.total;
+  double? progressFor(int id) {
+    final job = _active;
+    final total = job?.total;
+    return job?.track.id == id && total != null && total > 0
+        ? (job!.received / total).clamp(0.0, 1.0)
+        : null;
+  }
+
   bool get canRetry => _failed != null;
 
   Future<void> refreshSpace() async {
@@ -119,6 +127,7 @@ class AudioCache extends ChangeNotifier {
 
   String? error;
   final _entries = <int, CachedTrack>{};
+  final _removingFiles = <int>{};
   final _positions = <int, Position>{};
   final _pendingPositions = <int, Position>{};
   final _revisions = <int, int>{};
@@ -576,6 +585,7 @@ class AudioCache extends ChangeNotifier {
 
   Future<Uri?> uriFor(int trackId) async {
     await ready;
+    if (_removingFiles.contains(trackId)) return null;
     final entry = _entries[trackId];
     return entry == null ? null : _storage?.locate(entry.file);
   }
@@ -613,13 +623,18 @@ class AudioCache extends ChangeNotifier {
     }
     final entry = _entries[trackId];
     if (entry != null) {
-      await _storage?.remove(entry.file);
-      _entries.remove(trackId);
-      if (_positions[entry.work.id]?.trackId == trackId) {
-        _positions.remove(entry.work.id);
+      if (!_removingFiles.add(trackId)) return;
+      try {
+        await _storage?.remove(entry.file);
+        _entries.remove(trackId);
+        if (_positions[entry.work.id]?.trackId == trackId) {
+          _positions.remove(entry.work.id);
+        }
+        await _persist();
+        unawaited(refreshSpace());
+      } finally {
+        _removingFiles.remove(trackId);
       }
-      await _persist();
-      unawaited(refreshSpace());
     }
     _changed();
   }

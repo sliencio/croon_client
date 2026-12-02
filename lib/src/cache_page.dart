@@ -25,16 +25,22 @@ class TrackCacheButton extends StatelessWidget {
       if (!cache.available) return const SizedBox.shrink();
       final cached = cache.contains(track.id);
       final downloading = cache.downloading(track.id);
+      final progress = cache.progressFor(track.id);
       return IconButton(
         tooltip: cached
             ? context.croonText("已缓存")
             : downloading
-            ? context.croonText("正在缓存")
+            ? progress == null
+                  ? context.croonText("正在缓存")
+                  : context.croonText("正在缓存 · {0}%", [(progress * 100).round()])
             : context.croonText("缓存音轨"),
         icon: downloading
-            ? const SizedBox.square(
+            ? SizedBox.square(
                 dimension: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  value: progress,
+                ),
               )
             : Icon(cached ? Icons.download_done : Icons.download_outlined),
         onPressed: cached || downloading
@@ -92,6 +98,8 @@ class CachePage extends StatelessWidget {
             child: Text(cache.error ?? context.croonText("此平台不支持音频离线缓存。")),
           );
         }
+        final activeId = cache.activeId;
+        final waiting = cache.pendingCount - (activeId == null ? 0 : 1);
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
@@ -168,30 +176,35 @@ class CachePage extends StatelessWidget {
                     : context.croonText("设备剩余 {0}", [_size(cache.freeBytes!)]),
               ),
             ),
-            if (cache.activeTitle != null)
+            if (activeId != null)
               ListTile(
                 title: Text(
                   context.croonText("正在缓存 · {0}", [cache.activeTitle]),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: LinearProgressIndicator(
-                  value: (cache.activeTotal ?? 0) > 0
-                      ? (cache.activeBytes / cache.activeTotal!).clamp(0.0, 1.0)
-                      : null,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LinearProgressIndicator(value: cache.progressFor(activeId)),
+                    const SizedBox(height: 4),
+                    Text(
+                      (cache.activeTotal ?? 0) > 0
+                          ? '${_size(cache.activeBytes)} / ${_size(cache.activeTotal!)}'
+                          : context.croonText("已下载 {0}", [
+                              _size(cache.activeBytes),
+                            ]),
+                    ),
+                  ],
                 ),
                 trailing: IconButton(
-                  onPressed: () => cache.cancel(cache.activeId!),
+                  onPressed: () => cache.cancel(activeId),
                   tooltip: context.croonText("取消缓存"),
                   icon: const Icon(Icons.close),
                 ),
               ),
-            if (cache.pendingCount > 1)
-              ListTile(
-                title: Text(
-                  context.croonText("{0} 个等待缓存", [cache.pendingCount - 1]),
-                ),
-              ),
+            if (waiting > 0)
+              ListTile(title: Text(context.croonText("{0} 个等待缓存", [waiting]))),
             if (cache.error != null)
               ListTile(
                 title: Text(cache.error!),
@@ -261,11 +274,16 @@ class CachePage extends StatelessWidget {
               tooltip: context.croonText("移除缓存"),
               icon: const Icon(Icons.delete_outline),
               onPressed: () => _perform(context, () async {
-                if (state.currentTrack?.id == entry.track.id &&
-                    !state.playbackEnded) {
-                  throw StateError(context.croonText("请先切换音轨再移除当前缓存"));
+                final id = entry.track.id;
+                if (state.usesCurrentCache(id)) {
+                  final confirmed = await _confirmDelete(
+                    context,
+                    context.croonText("移除当前音轨的缓存？"),
+                    includesCurrent: true,
+                  );
+                  if (!confirmed || !context.mounted) return;
                 }
-                await state.cache.remove(entry.track.id);
+                await state.removeCachedTrack(id);
               }),
             ),
             onTap: () => _perform(context, () => open(entry)),
@@ -282,34 +300,53 @@ class CachePage extends StatelessWidget {
     BuildContext context,
     Iterable<CachedTrack> entries,
   ) async {
-    final ids = entries
-        .map((entry) => entry.track.id)
-        .where((id) => id != state.currentTrack?.id || state.playbackEnded)
-        .toList();
-    if (ids.isEmpty) throw StateError(context.croonText("请先切换音轨再移除当前缓存"));
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(context.croonText("{0} 项已缓存，是否移除？", [ids.length])),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(context.croonText("取消")),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(context.croonText("移除")),
-          ),
-        ],
-      ),
+    final ids = entries.map((entry) => entry.track.id).toSet();
+    final current = ids.where(state.usesCurrentCache).firstOrNull;
+    final confirmed = await _confirmDelete(
+      context,
+      context.croonText("{0} 项已缓存，是否移除？", [ids.length]),
+      includesCurrent: current != null,
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
+    if (current != null && ids.remove(current)) {
+      await state.removeCachedTrack(current);
+    }
     for (final id in ids) {
-      if (id != state.currentTrack?.id || state.playbackEnded) {
-        await state.cache.remove(id);
-      }
+      await state.removeCachedTrack(id);
     }
   }
+
+  Future<bool> _confirmDelete(
+    BuildContext context,
+    String title, {
+    required bool includesCurrent,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(title),
+          content: includesCurrent
+              ? Text(
+                  context.croonText(
+                    state.offline
+                        ? "当前处于离线状态，移除此缓存会停止播放。"
+                        : "将重新加载在线音频，并恢复到当前播放位置。",
+                  ),
+                )
+              : null,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(context.croonText("取消")),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(context.croonText("移除")),
+            ),
+          ],
+        ),
+      ) ==
+      true;
 
   Future<void> _perform(
     BuildContext context,

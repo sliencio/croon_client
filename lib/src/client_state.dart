@@ -797,6 +797,63 @@ class ClientState extends ChangeNotifier {
     }
   }
 
+  final _cacheRemovals = <int>{};
+
+  bool usesCurrentCache(int trackId) =>
+      currentTrack?.id == trackId && !playbackEnded && !_remoteTrack;
+
+  Future<void> removeCachedTrack(int trackId) async {
+    if (!cache.contains(trackId) || !_cacheRemovals.add(trackId)) return;
+    try {
+      if (!usesCurrentCache(trackId)) {
+        await cache.remove(trackId);
+        return;
+      }
+      final offset = _resume?.offset ?? _manualRetryOffset ?? player.position;
+      final wasPlaying = _wantsPlayback || player.playing;
+      final index = trackIndex;
+      final request = _trackRequest + 1;
+      if (offline) {
+        await stopPlayback();
+        if (_disposed || _trackRequest != request) return;
+        await cache.remove(trackId);
+        if (!_disposed && _trackRequest == request) {
+          _localOnly = false;
+          _manualRetryOffset = offset;
+          notifyListeners();
+        }
+        return;
+      }
+
+      try {
+        await _startTrack(
+          index,
+          resume: offset,
+          saveOld: false,
+          recovering: true,
+          remoteOnly: true,
+          playWhenReady: wasPlaying,
+        );
+      } catch (error) {
+        if (!_disposed && _trackRequest == request) {
+          await _startTrack(
+            index,
+            resume: offset,
+            saveOld: false,
+            recovering: true,
+            playWhenReady: wasPlaying,
+          );
+        }
+        throw StateError(croonText("在线音源加载失败，已保留缓存：{0}", [error]));
+      }
+      if (_disposed || _trackRequest != request) return;
+      _localOnly = false;
+      await cache.remove(trackId);
+    } finally {
+      _cacheRemovals.remove(trackId);
+    }
+  }
+
   /// True from the moment a work or song is requested until its player state
   /// is ready to show, so the player page can open before audio finishes loading.
   bool opening = false;
@@ -997,6 +1054,8 @@ class ClientState extends ChangeNotifier {
     required Duration resume,
     required bool saveOld,
     bool recovering = false,
+    bool remoteOnly = false,
+    bool playWhenReady = true,
   }) async {
     if (_disposed || index < 0 || index >= tracks.length) return;
     final request = ++_trackRequest;
@@ -1008,7 +1067,7 @@ class ClientState extends ChangeNotifier {
     _activity?.setPlaying(false);
     if (saveOld) unawaited(saveProgress());
     _openingTrack = request;
-    _wantsPlayback = true;
+    _wantsPlayback = playWhenReady;
     _recoveryAttempted = recovering;
     _manualRetryOffset = null;
     playbackIssue = null;
@@ -1043,12 +1102,14 @@ class ClientState extends ChangeNotifier {
     opening = false;
     notifyListeners();
     try {
-      final local = await cache.uriFor(track.id);
+      final local = remoteOnly ? null : await cache.uriFor(track.id);
       if (_disposed || request != _trackRequest) return;
       if (local != null) {
         await player.setFilePath(local.toFilePath(), initialPosition: resume);
       } else {
-        if (_localOnly) throw StateError(croonText("此音轨未缓存"));
+        if (_localOnly && !remoteOnly) {
+          throw StateError(croonText("此音轨未缓存"));
+        }
         _remoteTrack = true;
         await api.prepareAudioSession();
         if (_disposed || request != _trackRequest) return;
@@ -1076,7 +1137,7 @@ class ClientState extends ChangeNotifier {
       final rate = music ? 1.0 : bookSpeed;
       if (player.speed != rate) await player.setSpeed(rate);
       if (_disposed || request != _trackRequest) return;
-      if (music && !_localOnly) {
+      if (music && (!_localOnly || remoteOnly)) {
         unawaited(_loadLyrics(work, track.id, lyricsRequest));
       }
       if (!recovering || _activity?.trackId != track.id) {
@@ -1093,6 +1154,7 @@ class ClientState extends ChangeNotifier {
       }
     } catch (e) {
       if (_disposed || request != _trackRequest) return;
+      if (remoteOnly) rethrow;
       if (_remoteTrack && _wantsPlayback) {
         _interrupted(error: e, offset: resume);
         return;

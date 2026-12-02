@@ -1607,7 +1607,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
-        if (!offlineOnly && DesktopWindow.instance.supported)
+        if (DesktopWindow.instance.supported)
           settingsGroup(null, [
             entry(
               Icons.picture_in_picture_alt_outlined,

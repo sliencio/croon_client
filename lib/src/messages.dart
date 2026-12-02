@@ -5,6 +5,16 @@ const croonMessages = <String, Map<String, String>>{
     "偏好设置": "Preferences",
     "外观与语言": "Appearance and language",
     "桌面窗口": "Desktop windows",
+    "退出 Croon": "Quit Croon",
+    "正在缓存 · {0}%": "Caching · {0}%",
+    "已下载 {0}": "Downloaded {0}",
+    "移除当前音轨的缓存？": "Remove the current track from cache?",
+    "当前处于离线状态，移除此缓存会停止播放。":
+        "You are offline. Removing this cache will stop playback.",
+    "将重新加载在线音频，并恢复到当前播放位置。":
+        "The online audio will reload and resume at the current position.",
+    "在线音源加载失败，已保留缓存：{0}":
+        "Could not load online audio. The cache was kept: {0}",
     "窗口模式": "Window mode",
     "点击关闭按钮时": "When closing the window",
     "关闭 Croon": "Close Croon",
@@ -2853,6 +2863,13 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "退出 Croon": "結束 Croon",
+    "正在缓存 · {0}%": "正在快取 · {0}%",
+    "已下载 {0}": "已下載 {0}",
+    "移除当前音轨的缓存？": "移除目前音軌的快取？",
+    "当前处于离线状态，移除此缓存会停止播放。": "目前離線，移除此快取會停止播放。",
+    "将重新加载在线音频，并恢复到当前播放位置。": "將重新載入線上音訊，並回到目前的播放位置。",
+    "在线音源加载失败，已保留缓存：{0}": "無法載入線上音訊，已保留快取：{0}",
     "自动缓存后续章节": "自動快取後續章節",
     "允许使用蜂窝网络缓存": "允許使用行動網路快取",
     "Wi-Fi 和有线网络不受此设置限制。": "Wi-Fi 和有線網路不受此設定限制。",

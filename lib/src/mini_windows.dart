@@ -90,6 +90,14 @@ class _DesktopWindowSettingsPageState
             ),
           ],
         ),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton.icon(
+            onPressed: _window.requestExit,
+            icon: const Icon(Icons.logout_rounded),
+            label: Text(context.croonText("退出 Croon")),
+          ),
+        ),
       ],
     ),
   );

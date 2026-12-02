@@ -76,13 +76,10 @@ void main() {
     expect(actions, ['minimize']);
     actions.clear();
 
-    await window.setCloseBehavior(DesktopCloseBehavior.ask);
-    window.confirmClose = () async =>
-        (behavior: DesktopCloseBehavior.exit, remember: false);
     window.beforeExit = () async => actions.add('save');
-    await window.close();
+    await window.requestExit();
     expect(actions, ['save', 'setPreventClose:false', 'close']);
-    expect(prefs.getString(preference), 'ask');
+    expect(prefs.getString(preference), 'minimize');
   });
 
   test('Windows fixed player uses the full native client area', () async {

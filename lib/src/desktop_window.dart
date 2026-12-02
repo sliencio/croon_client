@@ -45,6 +45,7 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
   Future<void> Function()? beforeExit;
   Color? _surface;
   static const _macWindow = MethodChannel('croon/desktop_window');
+  static const _taskbar = MethodChannel('croon/desktop_taskbar');
 
   void updateSurface(Color surface) {
     if (surface == _surface) return;
@@ -62,6 +63,11 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
   Future<void> initialize() async {
     if (!supported) return;
     await windowManager.ensureInitialized();
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      _taskbar.setMethodCallHandler((call) async {
+        if (call.method == 'exit') await requestExit();
+      });
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_closePreference);
@@ -159,11 +165,15 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
   @override
   void onWindowClose() => unawaited(close());
 
-  Future<void> close() async {
+  Future<void> close() => _handleClose();
+
+  Future<void> requestExit() => _handleClose(forceExit: true);
+
+  Future<void> _handleClose({bool forceExit = false}) async {
     if (!supported || _closing) return;
     _closing = true;
     try {
-      var behavior = _closeBehavior;
+      var behavior = forceExit ? DesktopCloseBehavior.exit : _closeBehavior;
       if (behavior == DesktopCloseBehavior.ask) {
         final confirm = confirmClose;
         if (confirm == null) return;
@@ -220,6 +230,9 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
 
   @override
   void dispose() {
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      _taskbar.setMethodCallHandler(null);
+    }
     windowManager.removeListener(this);
     super.dispose();
   }

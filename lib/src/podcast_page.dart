@@ -247,9 +247,12 @@ class _PodcastsPageState extends State<_PodcastsPage> {
             ? IconButton(
                 tooltip: context.croonText("取消"),
                 onPressed: () => cache.cancel(id),
-                icon: const SizedBox.square(
+                icon: SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: cache.progressFor(id),
+                  ),
                 ),
               )
             : PopupMenuButton<String>(

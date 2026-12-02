@@ -1,8 +1,11 @@
 #include "flutter_window.h"
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "taskbar.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +28,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  SetPropW(GetHandle(), kCroonTaskbarWindow, GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -51,6 +55,16 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_DESTROY) {
+    RemovePropW(hwnd, kCroonTaskbarWindow);
+  } else if (flutter_controller_ && message != 0 &&
+             message == TaskbarExitMessage()) {
+    flutter::MethodChannel<flutter::EncodableValue> channel(
+        flutter_controller_->engine()->messenger(), "croon/desktop_taskbar",
+        &flutter::StandardMethodCodec::GetInstance());
+    channel.InvokeMethod("exit", nullptr);
+    return 0;
+  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

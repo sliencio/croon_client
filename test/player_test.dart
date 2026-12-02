@@ -23,6 +23,7 @@ class _Audio extends Fake implements AudioPlayer {
   final _states = StreamController<PlayerState>.broadcast();
   final _positions = StreamController<Duration>.broadcast();
   final loaded = <String>[];
+  bool rejectRemote = false;
 
   @override
   var processingState = ProcessingState.idle;
@@ -54,7 +55,21 @@ class _Audio extends Fake implements AudioPlayer {
     bool preload = true,
     dynamic tag,
   }) async {
+    if (rejectRemote) throw StateError('模拟远端音源不可用');
     loaded.add(Uri.parse(url).path);
+    position = initialPosition ?? Duration.zero;
+    _publish(ProcessingState.ready);
+    return duration;
+  }
+
+  @override
+  Future<Duration?> setFilePath(
+    String filePath, {
+    Duration? initialPosition,
+    bool preload = true,
+    dynamic tag,
+  }) async {
+    loaded.add(filePath);
     position = initialPosition ?? Duration.zero;
     _publish(ProcessingState.ready);
     return duration;
@@ -314,6 +329,34 @@ void main() {
       expect(audio.position, Duration.zero);
     },
   );
+
+  test('移除当前缓存时切到在线音源，保留进度、暂停状态和失败时的缓存', () async {
+    final audio = _Audio();
+    final state = _state(audio, storage: _Storage());
+    addTearDown(state.dispose);
+    final book = _work('audiobook');
+    final chapter = _tracks.first;
+    await state.cache.enqueue(book, chapter);
+    await _until(() => state.cache.contains(chapter.id));
+    await state.openCached(state.cache.entries.single);
+    const offset = Duration(seconds: 39);
+    await audio.seek(offset);
+    expect(audio.playing, isTrue);
+
+    audio.rejectRemote = true;
+    await expectLater(state.removeCachedTrack(chapter.id), throwsStateError);
+    expect(state.cache.contains(chapter.id), isTrue);
+    expect(audio.position, offset);
+    expect(audio.playing, isTrue);
+
+    audio.rejectRemote = false;
+    await state.pausePlayback();
+    await state.removeCachedTrack(chapter.id);
+    expect(state.cache.contains(chapter.id), isFalse);
+    expect(audio.loaded.last, '/tracks/1/audio');
+    expect(audio.position, offset);
+    expect(audio.playing, isFalse);
+  });
 
   testWidgets(
     'podcast plays in place and follows the user back to the library',
