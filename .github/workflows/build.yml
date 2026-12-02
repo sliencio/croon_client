@@ -55,11 +55,14 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release
+      # 按 ABI 拆分：每个包只含一套原生引擎和 AOT 快照，用户按设备下载。
+      - run: flutter build apk --release --split-per-abi
+      - name: 列出拆分产物
+        run: ls -l build/app/outputs/flutter-apk/
       - uses: actions/upload-artifact@v4
         with:
-          name: android-apk-debug-signed
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: android-apks
+          path: build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
 
   ios:
@@ -233,8 +236,13 @@ jobs:
           PLATFORM: ${{ inputs.platform }}
         run: |
           mkdir release
-          if [ -d artifacts/android-apk-debug-signed ]; then
-            cp artifacts/android-apk-debug-signed/app-release.apk release/android-debug-signed.apk
+          if [ -d artifacts/android-apks ]; then
+            for apk in artifacts/android-apks/*.apk; do
+              abi=$(basename "$apk" .apk)
+              abi=${abi#app-}
+              abi=${abi%-release}
+              cp "$apk" "release/croon-client-${abi}.apk"
+            done
           fi
           if [ -d artifacts/ios-unsigned-ipa ]; then
             cp artifacts/ios-unsigned-ipa/ios-unsigned.ipa release/
@@ -261,7 +269,9 @@ jobs:
             done
             test -s release/croon-client_*_amd64.deb
             if [ "$PLATFORM" = all ]; then
-              test -s release/android-debug-signed.apk
+              test -s release/croon-client-arm64-v8a.apk
+              test -s release/croon-client-armeabi-v7a.apk
+              test -s release/croon-client-x86_64.apk
             fi
           fi
       - name: 发布版本
@@ -291,8 +301,8 @@ jobs:
             if [ -n "$RELEASE_NOTES" ]; then
               printf '%s\n\n' "$RELEASE_NOTES" > "$notes"
             fi
-            if [ -f release/android-debug-signed.apk ]; then
-              printf '%s\n' 'Android APK 使用测试签名。' >> "$notes"
+            if ls release/croon-client-*.apk >/dev/null 2>&1; then
+              printf '%s\n' 'Android 按 ABI 拆分：arm64-v8a（绝大多数手机）、armeabi-v7a（老设备）、x86_64（模拟器），请按设备架构下载。APK 使用测试签名。' >> "$notes"
             fi
             if [ -f release/ios-unsigned.ipa ]; then
               printf '%s\n' 'iOS IPA 未签名，需自行签名后安装（可用 Sideloadly、AltStore 等工具注入签名）。' >> "$notes"
