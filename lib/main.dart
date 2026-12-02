@@ -1301,7 +1301,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     final series = s.collections[seriesId];
                     final seriesTitle = series?['title'] as String?;
                     final progress = w.shelfProgress;
-                    final fraction = progress?.fraction(w.totalMs);
+                    final fraction = progress?.fraction(w.trackCount);
                     return InkWell(
                       onTap: seriesId == null || seriesTitle == null
                           ? () => open(w)

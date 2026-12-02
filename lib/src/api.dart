@@ -347,17 +347,15 @@ class ShelfProgress {
   ShelfProgress(Map<String, dynamic> json)
     : ordinal = (json['chapter_ordinal'] as num?)?.toInt() ?? 0,
       offsetMs = (json['offset_ms'] as num?)?.toInt() ?? 0,
-      completedMs = (json['completed_ms'] as num?)?.toInt(),
       finished = json['finished'] == true;
 
   final int ordinal, offsetMs;
-  final int? completedMs;
   final bool finished;
 
-  double? fraction(int totalMs) {
+  double? fraction(int trackCount) {
     if (finished) return 1;
-    if (completedMs == null || totalMs <= 0) return null;
-    return ((completedMs! + offsetMs) / totalMs).clamp(0.0, 1.0);
+    if (ordinal <= 0 || trackCount <= 0) return null;
+    return (ordinal / trackCount).clamp(0.0, 1.0);
   }
 }
 

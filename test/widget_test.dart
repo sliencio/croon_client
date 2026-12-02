@@ -21,6 +21,20 @@ void main() {
     binding.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
   });
   tearDown(binding.platformDispatcher.clearLocalesTestValue);
+
+  test('书架按集数显示进度，不依赖音频时长', () {
+    final work = Work.fromJson({
+      'id': 1,
+      'source_id': 2,
+      'track_count': 20,
+      'shelf_progress': {'chapter_ordinal': 5, 'offset_ms': 90000},
+    });
+    expect(work.totalMs, 0);
+    expect(work.shelfProgress?.fraction(work.trackCount), 0.25);
+    expect(ShelfProgress({'finished': true}).fraction(0), 1);
+    expect(ShelfProgress({'chapter_ordinal': 5}).fraction(0), isNull);
+  });
+
   test('登录后携带鉴权并解析真实作品', () async {
     final calls = <http.Request>[];
     final api = CroonApi(
