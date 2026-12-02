@@ -539,6 +539,8 @@ void main() {
             'token': 'abc',
             'member': {'id': 1, 'handle': 'reader', 'admin': true},
           };
+        case '/me':
+          data = {'id': 1, 'handle': 'reader', 'admin': true};
         case '/collections':
           data = {
             'collections': [

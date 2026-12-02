@@ -934,9 +934,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 : null,
             isExpanded: true,
             decoration: InputDecoration(
+              isDense: true,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 10,
-                vertical: 12,
+                vertical: 8,
               ),
               labelText: context.croonText("媒体源"),
               border: OutlineInputBorder(),
@@ -979,7 +980,16 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _submitSearch(),
             decoration: InputDecoration(
+              isDense: true,
               prefixIcon: const Icon(Icons.search),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 40,
+                minHeight: 40,
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
               hintText: _searchHint,
               hintMaxLines: 1,
               suffixIcon: query.isEmpty
@@ -1040,87 +1050,94 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           work,
     ];
     return LayoutBuilder(
-      builder: (context, c) => RefreshIndicator(
-        onRefresh: () => loadLibrary(reset: true),
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.croonText("媒体库"),
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        typeSwitch(showPodcasts: true),
-                        _libraryFilters(),
-                        if (music) ...[
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            children:
-                                [
-                                      ('songs', context.croonText("歌曲")),
-                                      ('albums', context.croonText("专辑")),
-                                      ('artists', context.croonText("歌手")),
-                                      ('playlists', context.croonText("歌单")),
-                                    ]
-                                    .map(
-                                      (tab) => ChoiceChip(
-                                        label: Text(tab.$2),
-                                        selected: musicView == tab.$1,
-                                        onSelected: (_) {
-                                          setState(() => musicView = tab.$1);
-                                          loadLibrary(reset: true);
-                                        },
-                                      ),
-                                    )
-                                    .toList(),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                        Text(
-                          music
-                              ? switch (musicView) {
-                                  'artists' => context.croonText("全部歌手"),
-                                  'albums' => context.croonText("全部专辑"),
-                                  'playlists' => context.croonText("全部歌单"),
-                                  _ => context.croonText("全部歌曲"),
-                                }
-                              : context.croonText("我的有声书"),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 17,
-                          ),
-                        ),
-                        if (showSongs &&
-                            filteredSongs.isNotEmpty &&
-                            !s.offline) ...[
-                          const SizedBox(height: 10),
-                          _songSelection.actions(
-                            context,
-                            s,
-                            filteredSongs.map((song) => song.id),
-                            setState,
-                            onPlayAll: () =>
-                                _playLibrarySongs(filteredSongs, 0),
-                          ),
-                        ],
-                      ],
-                    ),
+      builder: (context, c) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 固定住页面标题、类型页签与筛选搜索，仅让下方内容滚动。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.croonText("媒体库"),
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-              ),
+                typeSwitch(showPodcasts: true),
+                _libraryFilters(),
+                if (music) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children:
+                        [
+                              ('songs', context.croonText("歌曲")),
+                              ('albums', context.croonText("专辑")),
+                              ('artists', context.croonText("歌手")),
+                              ('playlists', context.croonText("歌单")),
+                            ]
+                            .map(
+                              (tab) => ChoiceChip(
+                                label: Text(tab.$2),
+                                selected: musicView == tab.$1,
+                                onSelected: (_) {
+                                  setState(() => musicView = tab.$1);
+                                  loadLibrary(reset: true);
+                                },
+                              ),
+                            )
+                            .toList(),
+                  ),
+                ],
+              ],
             ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => loadLibrary(reset: true),
+              child: CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            music
+                                ? switch (musicView) {
+                                    'artists' => context.croonText("全部歌手"),
+                                    'albums' => context.croonText("全部专辑"),
+                                    'playlists' => context.croonText("全部歌单"),
+                                    _ => context.croonText("全部歌曲"),
+                                  }
+                                : context.croonText("我的有声书"),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 17,
+                            ),
+                          ),
+                          if (showSongs &&
+                              filteredSongs.isNotEmpty &&
+                              !s.offline) ...[
+                            const SizedBox(height: 10),
+                            _songSelection.actions(
+                              context,
+                              s,
+                              filteredSongs.map((song) => song.id),
+                              setState,
+                              onPlayAll: () =>
+                                  _playLibrarySongs(filteredSongs, 0),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
             if (s.libraryLoading && s.libraryRows.isEmpty)
               const SliverFillRemaining(
                 child: Center(child: CircularProgressIndicator()),
@@ -1401,8 +1418,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-          ],
-        ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1859,6 +1879,22 @@ class _AudioPlaybackBar extends StatelessWidget {
       final trackTitle = state.opening
           ? state.openingTrackTitle
           : state.currentTrack?.title;
+      final music = work.contentType == 'music';
+      final canSkip =
+          !state.opening && !loading && state.tracks.length > 1;
+      final canPrevious = canSkip && state.trackIndex > 0;
+      final canNext = canSkip && state.trackIndex + 1 < state.tracks.length;
+      Future<void> skip(int delta) async {
+        try {
+          await state.startTrack(state.trackIndex + delta);
+        } catch (e) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.croonText("播放失败：{0}", [e]))),
+          );
+        }
+      }
+
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
         child: Material(
@@ -1896,7 +1932,14 @@ class _AudioPlaybackBar extends StatelessWidget {
                           dimension: 48,
                           child: Center(child: _PlaybackSpinner()),
                         )
-                      else
+                      else ...[
+                        IconButton(
+                          tooltip: context.croonText(music ? "上一首" : "上一章"),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: canPrevious ? () => skip(-1) : null,
+                          icon: const Icon(Icons.skip_previous_rounded),
+                          iconSize: 24,
+                        ),
                         IconButton(
                           tooltip: context.croonText(
                             state.player.playing || state.waitingForPlayback
@@ -1925,6 +1968,14 @@ class _AudioPlaybackBar extends StatelessWidget {
                             color: context.colors.primary,
                           ),
                         ),
+                        IconButton(
+                          tooltip: context.croonText(music ? "下一首" : "下一章"),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: canNext ? () => skip(1) : null,
+                          icon: const Icon(Icons.skip_next_rounded),
+                          iconSize: 24,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -2524,6 +2575,18 @@ class _WorkPageState extends State<WorkPage> {
     }
   }
 
+  Future<void> openPlayer() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(state: widget.state),
+      ),
+    );
+    if (!mounted) return;
+    await widget.state.saveProgress();
+    await widget.state.refresh();
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.state,
@@ -2533,12 +2596,13 @@ class _WorkPageState extends State<WorkPage> {
       final selecting = !s.offline && _selection.active;
       final favorite = s.favorites.any((x) => x.id == w.id);
       return Scaffold(
-        bottomNavigationBar: _starting
-            ? SafeArea(
-                top: false,
-                child: _AudioPlaybackBar(state: s, loadingOnly: true),
-              )
-            : null,
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: _AudioPlaybackBar(
+            state: s,
+            onOpen: _starting ? null : () => unawaited(openPlayer()),
+          ),
+        ),
         appBar: AppBar(
           title: Text(bookName(w)),
           actions: [
