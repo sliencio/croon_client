@@ -474,7 +474,7 @@ void main() {
     await tester.tap(history);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Android'), findsOneWidget);
-    expect(find.byTooltip('Croon'), findsOneWidget);
+    expect(find.byTooltip('拾音'), findsOneWidget);
     expect(find.byType(ExpansionTile), findsOneWidget);
 
     await tester.tap(find.widgetWithText(Tab, '音乐'));
@@ -928,7 +928,7 @@ void main() {
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationRail), findsNothing);
-    expect(find.text('Croon'), findsOneWidget);
+    expect(find.text('拾音'), findsOneWidget);
     expect(find.widgetWithText(ListTile, '媒体库'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(tester.takeException(), isNull);
@@ -1023,7 +1023,7 @@ void main() {
     expect(find.text('每次询问'), findsOneWidget);
     final closing = window.close();
     await tester.pumpAndSettle();
-    expect(find.text('关闭 Croon'), findsOneWidget);
+    expect(find.text('关闭 拾音'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     await closing;

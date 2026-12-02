@@ -24,7 +24,7 @@ Future<void> initializeMediaControls() async {
       builder: CroonMediaHandler.new,
       config: AudioServiceConfig(
         androidNotificationChannelId: 'com.croon.croon_client.playback',
-        androidNotificationChannelName: 'Croon · ${croonText("播放")}',
+        androidNotificationChannelName: '拾音 · ${croonText("播放")}',
         androidStopForegroundOnPause: false,
       ),
     );

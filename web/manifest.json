@@ -1,11 +1,11 @@
 {
-    "name": "croon_client",
-    "short_name": "croon_client",
+    "name": "拾音",
+    "short_name": "拾音",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "拾音（Croon）：自托管有声书与音乐客户端。",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

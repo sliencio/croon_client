@@ -720,7 +720,7 @@ class _AccountPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Croon',
+                          '拾音',
                           textAlign: TextAlign.center,
                           style: theme.textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.w700,

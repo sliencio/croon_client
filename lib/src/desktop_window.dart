@@ -85,7 +85,7 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
         size: Size(1100, 720),
         minimumSize: normalMinimum,
         center: true,
-        title: 'Croon',
+        title: '拾音',
       ),
     );
     await windowManager.show();

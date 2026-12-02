@@ -1,61 +1,110 @@
-# Croon 客户端
+# 拾音（Croon）
 
-基于 Flutter 的有声书与音乐客户端，界面参考 Penpot 设计。当前接入 `croon_server` 的基础作品与播放接口。
+自托管的有声书与音乐播放器。客户端负责听，`croon_server` 负责把你的文件、WebDAV 目录和播客源整理成媒体库，两端同步播放进度。
 
-界面按系统的首选语言顺序匹配，均不受支持时使用英语。支持中文（简体和繁体）、英语、西班牙语、印地语、阿拉伯语、法语、葡萄牙语、俄语、日语和德语。语言检测只读取系统已提供的语言设置，无需位置权限。客户端在 API 请求中附带选定的语言。
+图标是一枚 C 形的耳朵——声音进来的地方。
 
-## 已接入
+## 功能
 
-- 登录时可选 HTTP 或 HTTPS，也可直接粘贴完整地址。登入后，客户端安全保存设备会话并在下次启动时恢复；确认退出只清除本机的登录会话，账号的地址、用户名和密码仍保留，之后可一键重新登录；密码失效或会话过期时会用已保存的密码自动重新登录。支持系统密码自动填充；密码与会话一起保存在系统安全存储中（Keychain / Keystore），回到登录页或编辑账号时自动填入。若系统安全存储不可用（例如重新签名的侧载包），账号信息仍会保存在应用私有存储中，离线模式下也能看到并切换账号。长期恢复需要服务端支持设备会话接口。
-- 按有声书 / 音乐区分主页与媒体库；展示作品、歌曲、专辑、歌手、媒体源、作品封面、章节、作品级收藏和最近收听。
-- 音轨在线播放、暂停、进度拖动、章节切换、有声书快退 / 快进、倍速、定时关闭，以及音乐顺序 / 单曲循环 / 随机播放。Android 和 iOS 支持后台播放、锁屏和耳机控制。
-- 音乐播放器展示曲名、曲目封面和歌词；刮削歌词需要 croon_server v0.1.12 或更新版本。
-- 按作品浏览书签并跳转章节，支持书单和音乐歌单编辑、跨专辑按歌单续播和下一首播放。媒体库支持服务端搜索和分页。
-- 播放进度定时、暂停和切换章节时写入服务器；如服务端返回 revision 冲突，停止自动覆盖，提示重新打开作品加载最新进度。
-- 收听历史按有声书和音乐分开分页。书架使用服务端的系列归并，章节按页加载。客户端管理员可新增、编辑、删除和扫描媒体源。
-- 客户端每 30 秒检查服务端连接，连续失败后自动重试。断线期间保持缓冲或本地播放，网络恢复后会尝试从中断的位置续播。收听历史会显示播放平台和系统能提供的设备名，需要服务端支持设备字段。
+**播放**
+- 有声书按集续播，暂停过久后再听会回退一段，避免听丢上下文
+- 自动缓存后续章节，可只在 Wi-Fi 下进行；缓存页显示进度与占用，可单独移除某一集
+- 倍速、定时停止、睡眠定时
+- 网络音源加载失败时保留本地缓存，不丢进度
 
-## 桌面端
+**内容**
+- 书架、专辑、歌单、收听历史与最近播放
+- 书架封面底部显示听书进度，按集数计算
+- 播客页内导航，音乐与有声书共用一套播放队列
 
-- 窗口宽度 ≥ 840 时改为左侧导航栏加宽版内容区，书架网格随宽度增列；播放详情在宽窗口下左右分栏。手机和窄窗口仍是底部导航。
-- macOS / Windows / Linux 支持**小窗模式**和**小小窗模式**：从播放详情右上角的窗口图标，或「设置」里进入。小窗显示封面、书名、第几集、可拖动进度条和上一集 / 播放 / 下一集；小小窗只有圆形集数徽标（点一下在「第 N 集」与「N/总集」之间切换）和播放三键。两种小窗都置顶、无标题栏，空白处可拖动窗口，右上角可放大回主窗口或关闭。
+**桌面端**
+- 正常窗口、迷你窗、微缩三种窗口模式
+- 自定义关闭行为：每次询问、直接退出、最小化到任务栏
+- 任务栏菜单直接退出或切歌
 
-## 音频缓存
+**其它**
+- 10 种界面语言：简体中文、繁体中文、英语、西班牙语、印地语、阿拉伯语、法语、葡萄牙语、俄语、日语、德语
+- 播放设备来源区分显示（拾音客户端 / VS Code / JetBrains / 未知识别）
+- 账号切换与多服务器
 
-- 在章节、歌曲或播放器里点击下载图标。通过「设置 → 缓存管理」查看、播放和移除已缓存的音轨。文件保存在设备上，按服务器和账号隔离。在原生端登录过后，断网重启可从登录页点「继续上次会话」打开缓存。离线模式只保留「媒体库」和「设置」两个页签：媒体库按有声书 / 音乐显示已缓存内容，设置里只有「切换账号」，可从那里重新登录。恢复连接后自动同步待上传的有声书进度。
-- 「缓存管理」可开启 Wi-Fi 自动缓存有声书后续章节，默认关闭。开启后默认缓存接下来的 3 集，可设为 1–20 集。应用运行期间会随播放章节调整下载队列，离开 Wi-Fi 时停止自动下载。听完已缓存的一集后自动删除该集文件。默认自动缓存容量上限为 1 GB，可调整。缓存管理显示下载进度、占用空间，支持取消、重试和分类批量移除。
-- 歌曲手动缓存后会保留，可重复播放或在缓存管理中手动删除。
+## 支持的平台
 
-## 当前限制
+Android、iOS、macOS、Windows、Linux、Web，以及 HarmonyOS（通过 Flutter OHOS 构建）。
 
-- 个人累计收听时长和真实收听趋势尚需服务端支持，相关需求见服务端仓库 `CLIENT_DESIGN_TODO.md`。
-- 离线进度同步遇到修订冲突时保留服务器进度。尚未接入 SSE 即时更新和跨设备播放队列。
-- 播放使用 `just_audio`。Linux 使用 libmpv，鸿蒙使用系统 AVPlayer。各原生平台支持的音频格式以设备解码器为准。
-- Android 允许 HTTP 以便连接局域网服务；明文连接会暴露凭据和音频，公网建议使用 HTTPS。iOS 允许本地网络访问，其他 HTTP 地址可能受系统传输安全策略限制。
-- Web 提供界面预览，不支持音频离线缓存。独立域名下使用浏览器登录和播放需要服务端提供跨源 CORS。
+## 下载
 
-## 运行
+在 [Releases](https://github.com/sliencio/croon_client/releases) 里按平台取用。
 
-```sh
+Android 安装包按 ABI 拆分，请按设备架构选择：
+
+| 文件 | 适用 |
+|---|---|
+| `croon-client-arm64-v8a.apk` | 绝大多数手机 |
+| `croon-client-armeabi-v7a.apk` | 较老的 32 位设备 |
+| `croon-client-x86_64.apk` | 模拟器与少数平板 |
+
+> APK 使用测试签名；iOS 的 IPA 未签名，需要自行签名后安装；macOS 应用未公证，首次打开请右键选择「打开」；HarmonyOS 的 HAP 未签名，需在 DevEco Studio 中做设备签名。
+
+## 连接服务端
+
+首次启动填写服务端地址与账号密码。服务端可以是自建的 `croon_server`，也可以是别人分享给你的实例。地址支持带路径前缀，例如 `https://example.com/croon`。
+
+## 从源码构建
+
+```bash
 flutter pub get
-flutter run
 ```
 
-输入服务端地址及账号密码。Android 需要 Android SDK 命令行工具和许可；iOS 构建需要 macOS、Xcode 和签名。Linux 和 HarmonyOS NEXT 的构建要求见下文。
+```bash
+# Android，按 ABI 拆分
+flutter build apk --release --split-per-abi
 
-## 验证
+# 其余平台
+flutter build ios --release --no-codesign
+flutter build macos --release
+flutter build windows --release
+flutter build linux --release
+flutter build web --release
+```
 
-```sh
+构建全部平台的发布包由 `.github/workflows/build.yml` 完成，也可以在 Actions 里手动触发并选择单个平台。
+
+## 开发
+
+```bash
 flutter analyze
 flutter test
 ```
-## GitHub Actions 打包
 
-在仓库的 Actions → “构建客户端” → Run workflow 中选择平台。`all` 并行构建 Android、iOS、macOS、Windows、Linux、Web 和鸿蒙，`without-android` 只跳过 Android。所有选中平台构建成功后才会创建 GitHub Release。也可按平台单独构建。同一版本允许补充同一提交的其他平台；更换提交后请使用新版本标签。
+`test/` 覆盖播放状态、缓存、会话恢复、窗口行为和主要界面流程。接入真实服务端的联调测试通过 `CROON_SERVER` 环境变量指定地址。
 
-Android APK 使用调试签名。iOS 产物为未签名 IPA，安装前需重新签名。Web 独立域名使用时仍需服务端支持 CORS。
+## 项目结构
 
-### Linux 与 HarmonyOS NEXT
+```
+lib/
+  main.dart              应用入口与主界面
+  src/
+    api.dart             服务端接口
+    client_state.dart    播放与账号状态
+    audio_cache.dart     音频缓存与预取
+    media_controls.dart  系统媒体控制与通知
+    desktop_window.dart  桌面窗口模式与关闭行为
+    mini_windows.dart    桌面迷你窗
+    library_pages.dart   书架、专辑、歌单
+    podcast_page.dart    播客
+    cache_page.dart      缓存管理
+    session_pages.dart   登录与账号
+    appearance.dart      主题与外观
+    localization.dart    语言解析
+    messages.dart        界面文案与翻译
+```
 
-- Linux x86_64 发布提供 `.deb` 和便携压缩包。Debian/Ubuntu 可用 `sudo apt install ./croon-client_*_amd64.deb` 安装。便携包依赖 GTK 3、libmpv 2 和 libsecret，解压后运行 `./croon_client`。保存的账号使用桌面密钥环时，需要运行 Secret Service（例如 GNOME Keyring）。
-- HarmonyOS NEXT 使用 Flutter OHOS 3.47.9 和 HarmonyOS SDK。CI 的 Flutter 与插件使用固定提交。开发机配置好同一套工具后，用 `scripts/build_harmonyos.sh` 生成 ARM64 HAP。Flutter OHOS 的 macOS 预编译 AOT 工具是 x86_64，Apple 芯片可使用 Rosetta，或在 Linux 构建环境中生成 HAP。发布的 HAP 为未签名包，需要在 DevEco Studio 配置自己的设备签名后安装。
+## 相关仓库
+
+- [`croon_server`](https://github.com/sliencio/croon_server) — 自托管服务端，含 Web 界面
+- [`croon_scraper`](https://github.com/sliencio/croon_scraper) — 媒体元数据插件
+- [`croon_vscode`](https://github.com/sliencio/croon_vscode) — VS Code 客户端
+
+## 命名
+
+拾音，取自录音行业的「拾音器」——把声音收进来。英文名 Croon 是低声吟唱，一个负责收，一个负责唱。
