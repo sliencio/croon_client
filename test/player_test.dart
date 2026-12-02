@@ -99,7 +99,7 @@ class _Audio extends Fake implements AudioPlayer {
 class _Network implements Connectivity {
   @override
   Future<List<ConnectivityResult>> checkConnectivity() async => [
-    ConnectivityResult.mobile,
+    ConnectivityResult.wifi,
   ];
   @override
   Stream<List<ConnectivityResult>> get onConnectivityChanged =>
@@ -351,6 +351,10 @@ void main() {
       final dispatcher = tester.binding.platformDispatcher;
       dispatcher.localesTestValue = const [Locale('zh', 'CN')];
       addTearDown(dispatcher.clearLocalesTestValue);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 700);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       await tester.binding.setSurfaceSize(const Size(1100, 700));
       await tester.pumpWidget(const CroonApp());
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
@@ -364,8 +368,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('媒体库').last);
       await tester.pumpAndSettle();
+      final route = ModalRoute.of(tester.element(find.text('播客')));
       await tester.tap(find.text('播客'));
       await tester.pumpAndSettle();
+      expect(ModalRoute.of(tester.element(find.text('最新节目'))), same(route));
       await tester.tap(find.text('测试播客节目'));
       await tester.pumpAndSettle();
 
@@ -379,16 +385,18 @@ void main() {
       await tester.tap(find.byTooltip('前进 30 秒'));
       await tester.pumpAndSettle();
       expect(podcast.position, const Duration(seconds: 30));
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(find.text('有声书'));
       await tester.pumpAndSettle();
 
       expect(podcast.playing, isTrue);
       expect(find.text('测试播客节目'), findsOneWidget);
       expect(find.byType(Slider), findsNothing);
+      tester.view.physicalSize = const Size(320, 568);
       await tester.binding.setSurfaceSize(const Size(320, 568));
       await tester.pumpAndSettle();
       await tester.tap(find.text('测试播客节目'));
       await tester.pumpAndSettle();
+      expect(ModalRoute.of(tester.element(find.text('最新节目'))), same(route));
       expect(find.text('继续收听'), findsOneWidget);
       await tester.tap(find.text('测试播客节目').last);
       await tester.pumpAndSettle();

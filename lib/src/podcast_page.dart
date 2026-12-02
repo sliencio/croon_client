@@ -1,8 +1,9 @@
 part of '../main.dart';
 
 class _PodcastsPage extends StatefulWidget {
-  const _PodcastsPage({required this.state});
+  const _PodcastsPage({required this.state, required this.navigation});
   final ClientState state;
+  final Widget navigation;
 
   @override
   State<_PodcastsPage> createState() => _PodcastsPageState();
@@ -305,84 +306,97 @@ class _PodcastsPageState extends State<_PodcastsPage> {
   Widget _buildPage(BuildContext context) {
     final current = widget.state.currentPodcastPlayback;
     final playback = current?.episode == null ? null : current;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.croonText("播客")),
-        actions: [
-          if (!offline)
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sidePanel = playback != null && constraints.maxWidth >= 740;
+        return Column(
+          children: [
             Padding(
-              padding: const EdgeInsetsDirectional.only(end: 16),
-              child: Tooltip(
-                message: context.croonText("订阅"),
-                child: FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _subscribe,
-                  icon: const Icon(Icons.add),
-                  label: Text(context.croonText("订阅")),
-                ),
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          context.croonText(offline ? "离线缓存" : "我的媒体库"),
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (!offline)
+                        Tooltip(
+                          message: context.croonText("订阅"),
+                          child: FilledButton.tonalIcon(
+                            onPressed: _busy ? null : _subscribe,
+                            icon: const Icon(Icons.add),
+                            label: Text(context.croonText("订阅")),
+                          ),
+                        ),
+                    ],
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: widget.navigation,
+                  ),
+                ],
               ),
             ),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final sidePanel = playback != null && constraints.maxWidth >= 900;
-          return Column(
-            children: [
-              if (_busy) const LinearProgressIndicator(),
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: sidePanel ? 1180 : 860,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: _episodeList(context)),
-                        if (sidePanel)
-                          SizedBox(
-                            width: 320,
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsetsDirectional.fromSTEB(
-                                0,
-                                16,
-                                24,
-                                24,
-                              ),
-                              child: _PodcastTransport(playback: playback),
+            if (_busy) const LinearProgressIndicator(),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: sidePanel ? 1180 : 860),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _episodeList(context)),
+                      if (sidePanel)
+                        SizedBox(
+                          width: 320,
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsetsDirectional.fromSTEB(
+                              0,
+                              16,
+                              24,
+                              24,
                             ),
+                            child: _PodcastTransport(playback: playback),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              if (playback != null && !sidePanel)
-                SafeArea(
-                  top: false,
-                  child: _playerExpanded
-                      ? ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: constraints.maxHeight * .65,
-                          ),
-                          child: SingleChildScrollView(
-                            child: _PodcastTransport(
-                              playback: playback,
-                              onOpen: () =>
-                                  setState(() => _playerExpanded = false),
-                            ),
-                          ),
-                        )
-                      : _PodcastTransport(
-                          playback: playback,
-                          compact: true,
-                          onOpen: () => setState(() => _playerExpanded = true),
+            ),
+            if (playback != null && !sidePanel)
+              SafeArea(
+                top: false,
+                child: _playerExpanded
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: constraints.maxHeight * .65,
                         ),
-                ),
-            ],
-          );
-        },
-      ),
+                        child: SingleChildScrollView(
+                          child: _PodcastTransport(
+                            playback: playback,
+                            onOpen: () =>
+                                setState(() => _playerExpanded = false),
+                          ),
+                        ),
+                      )
+                    : _PodcastTransport(
+                        playback: playback,
+                        compact: true,
+                        onOpen: () => setState(() => _playerExpanded = true),
+                      ),
+              ),
+          ],
+        );
+      },
     );
   }
 

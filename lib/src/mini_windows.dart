@@ -54,6 +54,7 @@ class _DesktopWindowSettingsPageState
                 listenable: _window,
                 builder: (context, _) => DropdownButtonHideUnderline(
                   child: DropdownButton<DesktopCloseBehavior>(
+                    focusColor: Colors.transparent,
                     value: _window.closeBehavior,
                     onChanged: _saving ? null : _save,
                     items: [

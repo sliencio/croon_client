@@ -97,19 +97,28 @@ class CachePage extends StatelessWidget {
           children: [
             ListTile(title: Text(context.croonText("有声书缓存策略"))),
             SwitchListTile(
-              title: Text(context.croonText("Wi-Fi 下自动缓存后续章节")),
+              title: Text(context.croonText("自动缓存后续章节")),
               subtitle: Text(context.croonText("听完一集后自动清理这一集的缓存。")),
               value: cache.autoEnabled,
               onChanged: (value) =>
                   _perform(context, () => cache.setPolicy(enabled: value)),
             ),
+            SwitchListTile(
+              title: Text(context.croonText("允许使用蜂窝网络缓存")),
+              subtitle: Text(context.croonText("Wi-Fi 和有线网络不受此设置限制。")),
+              value: cache.allowCellular,
+              onChanged: (value) => _perform(context, () async {
+                await Future.wait([
+                  cache.setPolicy(allowCellular: value),
+                  state.podcastCache.setPolicy(allowCellular: value),
+                ]);
+              }),
+            ),
             ListTile(
               title: Text(context.croonText("自动缓存集数")),
-              subtitle: Text(
-                cache.onWifi
-                    ? context.croonText("当前已连接 Wi-Fi")
-                    : context.croonText("连接 Wi-Fi 后开始自动缓存"),
-              ),
+              subtitle: cache.cellularBlocked
+                  ? Text(context.croonText("蜂窝网络缓存已关闭"))
+                  : null,
               trailing: DropdownButton<int>(
                 value: cache.episodeCount,
                 items: List.generate(

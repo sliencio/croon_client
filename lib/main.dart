@@ -334,6 +334,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               if (v != 1) _searchFocus.unfocus();
               setState(() => tab = v);
               if (v == 1 &&
+                  !_showPodcasts &&
                   !s.libraryMatches(contentType, musicView, query, source)) {
                 loadLibrary();
               }
@@ -483,17 +484,31 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     );
   }
 
+  bool _showPodcasts = false;
+
   void _openPodcasts() {
     _searchFocus.unfocus();
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => _PodcastsPage(state: s)),
-    );
+    _searchDebounce?.cancel();
+    setState(() {
+      _showPodcasts = true;
+      _musicDetailRequest++;
+      _musicDetail = null;
+      _songSelection.clear();
+      if (s.showOfflineLibrary) {
+        offlineTab = 0;
+      } else {
+        tab = 1;
+      }
+    });
   }
 
   Widget _playbackBar() {
     final podcast = s.currentPodcastPlayback;
     if (podcast != null && podcast.episode != null) {
+      if (_showPodcasts &&
+          (s.showOfflineLibrary ? offlineTab == 0 : tab == 1)) {
+        return const SizedBox.shrink();
+      }
       return _PodcastTransport(
         playback: podcast,
         compact: true,
@@ -516,13 +531,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         if (showPodcasts)
           ButtonSegment(value: 'podcast', label: Text(context.croonText("播客"))),
       ],
-      selected: {contentType},
+      selected: {showPodcasts && _showPodcasts ? 'podcast' : contentType},
       onSelectionChanged: (value) {
         if (value.single == 'podcast') {
           _openPodcasts();
           return;
         }
         setState(() {
+          _showPodcasts = false;
           contentType = value.first;
           source = null;
           query = '';
@@ -561,7 +577,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         icon: const Icon(Icons.search),
         label: Text(_searchHint),
         onPressed: () {
-          setState(() => tab = 1);
+          setState(() {
+            tab = 1;
+            _showPodcasts = false;
+          });
           if (!s.libraryMatches(contentType, musicView, query, source)) {
             unawaited(loadLibrary());
           }
@@ -948,6 +967,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   );
 
   Widget library() {
+    if (_showPodcasts) {
+      return _PodcastsPage(
+        state: s,
+        navigation: typeSwitch(showPodcasts: true),
+      );
+    }
     final music = contentType == 'music';
     if (music && _musicDetail != null) return _musicDetail!;
     final showSongs = music && musicView == 'songs';
@@ -1045,7 +1070,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             fontSize: 17,
                           ),
                         ),
-                        if (showSongs && filteredSongs.isNotEmpty && !s.offline)
+                        if (showSongs &&
+                            filteredSongs.isNotEmpty &&
+                            !s.offline) ...[
+                          const SizedBox(height: 10),
                           _songSelection.actions(
                             context,
                             s,
@@ -1054,6 +1082,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             onPlayAll: () =>
                                 _playLibrarySongs(filteredSongs, 0),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -1358,6 +1387,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   );
 
   Widget offlineLibrary() {
+    if (_showPodcasts) {
+      return _PodcastsPage(
+        state: s,
+        navigation: typeSwitch(showPodcasts: true),
+      );
+    }
     final cache = s.cache;
     final music = contentType == 'music';
     final needle = query.toLowerCase();

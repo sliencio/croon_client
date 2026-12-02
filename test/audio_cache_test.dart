@@ -63,7 +63,7 @@ Future<void> _settle(AudioCache cache) async {
 }
 
 void main() {
-  test('Wi-Fi 后续集数、听完仅清理有声书、账号隔离与重启读取', () async {
+  test('有线网络自动缓存、听完仅清理有声书、账号隔离与重启读取', () async {
     final dir = await Directory.systemTemp.createTemp('croon-cache-test');
     addTearDown(() => dir.delete(recursive: true));
     final network = _Network();
@@ -106,7 +106,7 @@ void main() {
     await cache.setPolicy(enabled: true, count: 2);
     expect(requests, isEmpty);
 
-    network.change(ConnectivityResult.wifi);
+    network.change(ConnectivityResult.ethernet);
     await _settle(cache);
     expect(requests, ['/croon/tracks/11/audio', '/croon/tracks/12/audio']);
     expect(cache.entries.map((entry) => entry.track.id), [11, 12]);
@@ -172,10 +172,120 @@ void main() {
     expect(podcastCache.contains(episode.id), isTrue);
   });
 
+  test('蜂窝缓存权限可单独设置，关闭自动缓存时仍可手动缓存', () async {
+    final dir = await Directory.systemTemp.createTemp('croon-cellular-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final network = _Network();
+    addTearDown(network.updates.close);
+    final api = CroonApi(Uri.parse('https://example.com'))..member = {'id': 1};
+    addTearDown(api.close);
+    final cache = AudioCache(
+      api,
+      connectivity: network,
+      openStorage: (_) async => NativeCacheStorage(dir),
+      client: MockClient(
+        (_) async => http.Response.bytes(
+          [1, 2, 3],
+          200,
+          headers: {'content-type': 'audio/mpeg'},
+        ),
+      ),
+    );
+    addTearDown(cache.dispose);
+    await cache.ready;
+    final book = _work(1, 'audiobook');
+    cache.updatePlayback(book, [_track(20), _track(21, 2)], 0);
+    await expectLater(cache.enqueue(book, _track(20)), throwsStateError);
+    await cache.setPolicy(allowCellular: true);
+    await cache.enqueue(book, _track(20));
+    await _settle(cache);
+    expect(cache.contains(20), isTrue);
+    expect(cache.contains(21), isFalse);
+    await cache.setPolicy(enabled: true);
+    await _settle(cache);
+    expect(cache.contains(21), isTrue);
+    expect(
+      (await File('${dir.path}/index.json').readAsString()),
+      contains('"allow_cellular":true'),
+    );
+  });
+
+  test('STRM 直传完整响应，分段和播放列表改下载完整转码音频', () async {
+    final dir = await Directory.systemTemp.createTemp('croon-strm-cache-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final network = _Network()..result = ConnectivityResult.ethernet;
+    addTearDown(network.updates.close);
+    final api = CroonApi(Uri.parse('https://example.com/croon'))
+      ..token = 'token'
+      ..member = {'id': 1};
+    addTearDown(api.close);
+    final requests = <String>[];
+    final cache = AudioCache(
+      api,
+      connectivity: network,
+      openStorage: (_) async => NativeCacheStorage(dir),
+      client: MockClient((request) async {
+        expect(request.headers['authorization'], 'Bearer token');
+        requests.add(request.url.path);
+        if (request.url.path.endsWith('/transcode')) {
+          expect(request.url.queryParameters['format'], 'mp3');
+          return http.Response.bytes(
+            [1, 2, 3],
+            200,
+            headers: {'content-type': 'audio/mpeg'},
+          );
+        }
+        return switch (request.url.pathSegments[2]) {
+          '1' => http.Response.bytes(
+            [1, 2, 3],
+            206,
+            headers: {
+              'content-type': 'audio/mpeg',
+              'content-range': 'bytes 0-2/3',
+            },
+          ),
+          '2' => http.Response.bytes(
+            [1],
+            206,
+            headers: {
+              'content-type': 'audio/mpeg',
+              'content-range': 'bytes 0-0/3',
+            },
+          ),
+          '3' => http.Response(
+            '#EXTM3U',
+            200,
+            headers: {'content-type': 'application/vnd.apple.mpegurl'},
+          ),
+          _ => http.Response(
+            '<html>',
+            200,
+            headers: {'content-type': 'text/html'},
+          ),
+        };
+      }),
+    );
+    addTearDown(cache.dispose);
+    await cache.ready;
+    for (final id in [1, 2, 3, 4]) {
+      await cache.enqueue(_work(1, 'audiobook'), _track(id));
+      await _settle(cache);
+    }
+    expect(cache.entries.map((entry) => entry.track.id), [1, 2, 3]);
+    expect(requests, [
+      '/croon/tracks/1/audio',
+      '/croon/tracks/2/audio',
+      '/croon/tracks/2/transcode',
+      '/croon/tracks/3/audio',
+      '/croon/tracks/3/transcode',
+      '/croon/tracks/4/audio',
+    ]);
+  });
+
   test('短响应不会变成可播放缓存', () async {
     final dir = await Directory.systemTemp.createTemp('croon-partial-test');
     addTearDown(() => dir.delete(recursive: true));
-    final network = _Network();
+    final network = _Network()..result = ConnectivityResult.ethernet;
     addTearDown(network.updates.close);
     final api = CroonApi(Uri.parse('https://example.com'))..member = {'id': 1};
     addTearDown(api.close);

@@ -73,8 +73,10 @@ class AudioCache extends ChangeNotifier {
   late final Future<void> ready;
   CacheStorage? _storage;
   StreamSubscription<List<ConnectivityResult>>? _network;
-  bool _closed = false, _wifi = false, _initialized = false;
+  bool _closed = false, _initialized = false;
+  bool _connected = false, _cellular = false;
   bool autoEnabled = false;
+  bool allowCellular = false;
   int episodeCount = 3;
   int autoLimitMiB = 1024;
   int? freeBytes;
@@ -130,7 +132,7 @@ class AudioCache extends ChangeNotifier {
   bool get supported => platform.supported;
   bool get available => _storage != null;
   bool get initialized => _initialized;
-  bool get onWifi => _wifi;
+  bool get cellularBlocked => _cellular && !allowCellular;
   List<CachedTrack> get entries => _entries.values.toList(growable: false);
   int get pendingCount => _pending.length + (_active == null ? 0 : 1);
   bool contains(int id) => _entries.containsKey(id);
@@ -199,6 +201,7 @@ class AudioCache extends ChangeNotifier {
       if (raw != null) {
         final data = jsonDecode(raw) as Map<String, dynamic>;
         autoEnabled = data['enabled'] == true;
+        allowCellular = data['allow_cellular'] == true;
         episodeCount = ((data['count'] as int?) ?? 3).clamp(1, 20);
         autoLimitMiB = (data['auto_limit_mib'] as int?) ?? 1024;
         if (![128, 256, 512, 1024, 2048, 4096, 8192].contains(autoLimitMiB)) {
@@ -237,9 +240,7 @@ class AudioCache extends ChangeNotifier {
       unawaited(refreshSpace());
       if (_closed) return;
       try {
-        _wifi = (await _connectivity.checkConnectivity()).contains(
-          ConnectivityResult.wifi,
-        );
+        _updateNetwork(await _connectivity.checkConnectivity());
         if (!_closed) {
           _network = _connectivity.onConnectivityChanged.listen(
             _updateNetwork,
@@ -247,7 +248,7 @@ class AudioCache extends ChangeNotifier {
           );
         }
       } catch (_) {
-        // 手动缓存不依赖网络类型检测。
+        // 网络类型检测不可用时，仍允许手动请求。
       }
     } catch (_) {
       _storage = null;
@@ -268,6 +269,7 @@ class AudioCache extends ChangeNotifier {
     if (storage == null) return Future.value();
     final snapshot = jsonEncode({
       'enabled': autoEnabled,
+      'allow_cellular': allowCellular,
       'count': episodeCount,
       'auto_limit_mib': autoLimitMiB,
       'entries': _entries.values.map((entry) => entry.toJson()).toList(),
@@ -284,10 +286,16 @@ class AudioCache extends ChangeNotifier {
     return write;
   }
 
-  Future<void> setPolicy({bool? enabled, int? count, int? limitMiB}) async {
+  Future<void> setPolicy({
+    bool? enabled,
+    bool? allowCellular,
+    int? count,
+    int? limitMiB,
+  }) async {
     await ready;
     if (!available || _closed) return;
     autoEnabled = enabled ?? autoEnabled;
+    this.allowCellular = allowCellular ?? this.allowCellular;
     episodeCount = (count ?? episodeCount).clamp(1, 20);
     autoLimitMiB = (limitMiB ?? autoLimitMiB).clamp(128, 8192);
     _skipped.clear();
@@ -307,9 +315,16 @@ class AudioCache extends ChangeNotifier {
   }
 
   void _updateNetwork(List<ConnectivityResult> results) {
-    final wifi = results.contains(ConnectivityResult.wifi);
-    if (wifi == _wifi) return;
-    _wifi = wifi;
+    final connected = results.any(
+      (result) => result != ConnectivityResult.none,
+    );
+    final cellular =
+        results.contains(ConnectivityResult.mobile) &&
+        !results.contains(ConnectivityResult.wifi) &&
+        !results.contains(ConnectivityResult.ethernet);
+    if (connected == _connected && cellular == _cellular) return;
+    _connected = connected;
+    _cellular = cellular;
     _scheduleAutomatic();
     _changed();
   }
@@ -325,7 +340,11 @@ class AudioCache extends ChangeNotifier {
     if (!available || _closed) return;
     final work = _playingWork;
     final desired =
-        autoEnabled && _wifi && work?.contentType == 'audiobook' && _index >= 0
+        autoEnabled &&
+            _connected &&
+            !cellularBlocked &&
+            work?.contentType == 'audiobook' &&
+            _index >= 0
         ? _tracks.skip(_index + 1).take(episodeCount).toList()
         : <Track>[];
     final ids = desired.map((track) => track.id).toSet();
@@ -333,8 +352,15 @@ class AudioCache extends ChangeNotifier {
       if (job.automatic && !ids.contains(job.track.id)) _cancel(job);
     }
     final active = _active;
-    if (active != null && active.automatic && !ids.contains(active.track.id)) {
-      _cancel(active);
+    if (active != null && !active.abort.isCompleted) {
+      if (active.automatic && !ids.contains(active.track.id)) {
+        _cancel(active);
+      } else if (!active.automatic && cellularBlocked) {
+        _cancel(active);
+        _pending.addFirst(
+          _Download(active.work, active.track, automatic: false),
+        );
+      }
     }
     for (final track in desired) {
       if (!contains(track.id) &&
@@ -355,6 +381,7 @@ class AudioCache extends ChangeNotifier {
     await ready;
     if (!available || _closed) throw StateError(croonText("当前无法使用本地缓存"));
     if (contains(track.id)) return;
+    if (cellularBlocked) throw StateError(croonText("蜂窝网络缓存已关闭"));
     error = null;
     _failed = null;
     _skipped.remove(track.id);
@@ -373,12 +400,73 @@ class AudioCache extends ChangeNotifier {
   }
 
   void _drain() {
-    if (!_closed && _active == null && _pending.isNotEmpty) {
+    if (!_closed &&
+        !cellularBlocked &&
+        _active == null &&
+        _pending.isNotEmpty) {
       final job = _pending.removeFirst();
       _active = job;
       unawaited(_download(job));
     }
     _changed();
+  }
+
+  Future<http.StreamedResponse> _requestAudio(
+    _Download job, {
+    bool transcode = false,
+  }) {
+    final id = job.track.id;
+    final uri = podcasts
+        ? api.uri('/podcast-episodes/$id/audio')
+        : transcode
+        ? api.uri('/tracks/$id/transcode', {'format': 'mp3'})
+        : api.audioUri(id);
+    final request = http.AbortableRequest(
+      'GET',
+      uri,
+      abortTrigger: job.abort.future,
+    )..headers.addAll(api.authorization);
+    return _client
+        .send(request)
+        .timeout(
+          Duration(seconds: transcode ? 120 : 15),
+          onTimeout: () {
+            _cancel(job);
+            throw TimeoutException(croonText("缓存请求超时"));
+          },
+        );
+  }
+
+  String? _mime(http.StreamedResponse response) =>
+      response.headers['content-type']?.split(';').first.trim().toLowerCase();
+
+  bool _playlistMime(String? mime) => const {
+    'application/vnd.apple.mpegurl',
+    'application/x-mpegurl',
+    'audio/mpegurl',
+    'audio/x-mpegurl',
+    'application/dash+xml',
+  }.contains(mime);
+
+  bool _audioMime(String? mime) =>
+      mime == null ||
+      (mime.startsWith('audio/') && !_playlistMime(mime)) ||
+      const {
+        'application/ogg',
+        'application/octet-stream',
+        'application/x-download',
+        'application/force-download',
+        'binary/octet-stream',
+      }.contains(mime);
+
+  int? _completeRangeLength(http.StreamedResponse response) {
+    final range = RegExp(
+      r'^bytes 0-(\d+)/(\d+)$',
+    ).firstMatch(response.headers['content-range']?.trim() ?? '');
+    if (range == null) return null;
+    final end = int.tryParse(range[1]!);
+    final total = int.tryParse(range[2]!);
+    return total != null && end == total - 1 ? total : null;
   }
 
   Future<void> _download(_Download job) async {
@@ -387,33 +475,33 @@ class AudioCache extends ChangeNotifier {
     try {
       await api.prepareAudioSession();
       if (job.abort.isCompleted) return;
-      final request = http.AbortableRequest(
-        'GET',
-        podcasts
-            ? api.uri('/podcast-episodes/${job.track.id}/audio')
-            : api.audioUri(job.track.id),
-        abortTrigger: job.abort.future,
-      );
-      request.headers.addAll(api.authorization);
-      final response = await _client
-          .send(request)
-          .timeout(
-            const Duration(seconds: 15),
-            onTimeout: () {
-              _cancel(job);
-              throw TimeoutException(croonText("缓存请求超时"));
-            },
-          );
-      final mime = response.headers['content-type']?.split(';').first.trim();
-      if (response.statusCode != 200 ||
-          (mime != null &&
-              !mime.startsWith('audio/') &&
-              mime != 'application/ogg' &&
-              mime != 'application/octet-stream')) {
+      var response = await _requestAudio(job);
+      var mime = _mime(response);
+      var rangeLength = response.statusCode == 206
+          ? _completeRangeLength(response)
+          : null;
+      final transcode =
+          !podcasts &&
+          ((response.statusCode == 206 && rangeLength == null) ||
+              (response.statusCode == 200 &&
+                  (_playlistMime(mime) || mime?.startsWith('video/') == true)));
+      if (transcode) {
+        await response.stream.listen(null).cancel();
+        if (job.abort.isCompleted) return;
+        response = await _requestAudio(job, transcode: true);
+        mime = _mime(response);
+        rangeLength = response.statusCode == 206
+            ? _completeRangeLength(response)
+            : null;
+      }
+      if ((response.statusCode != 200 && rangeLength == null) ||
+          !_audioMime(mime)) {
         _cancel(job);
         throw ApiException(
           response.statusCode,
-          croonText("无法下载音轨（{0}）", [response.statusCode]),
+          croonText(transcode ? "音轨转码缓存失败（{0}）" : "无法下载音轨（{0}）", [
+            response.statusCode,
+          ]),
         );
       }
       const extensions = {
@@ -433,7 +521,7 @@ class AudioCache extends ChangeNotifier {
         'audio/aiff': 'aiff',
       };
       file = '${job.track.id}.${extensions[mime] ?? 'audio'}';
-      job.total = response.contentLength;
+      job.total = rangeLength ?? response.contentLength;
       final bookBytes = _entries.values
           .where((entry) => entry.work.contentType == 'audiobook')
           .fold<int>(0, (sum, entry) => sum + entry.bytes);
@@ -457,7 +545,7 @@ class AudioCache extends ChangeNotifier {
           }
           return chunk;
         }),
-        response.contentLength,
+        job.total,
       );
       if (job.abort.isCompleted || _closed) return;
       _entries[job.track.id] = CachedTrack(job.work, job.track, file, count);
