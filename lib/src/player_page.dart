@@ -387,6 +387,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _transport(bool music, Track? track) {
+    final loading = s.loadingPlayback;
     final playing =
         (s.player.playing || s.waitingForPlayback) && !s.playbackEnded;
 
@@ -404,11 +405,21 @@ class _PlayerPageState extends State<PlayerPage> {
         SizedBox.square(
           dimension: 68,
           child: IconButton.filled(
-            tooltip: context.croonText(playing ? "暂停" : "播放"),
-            onPressed: track == null ? null : () => _run(s.togglePlayback),
-            icon: Icon(
-              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            tooltip: context.croonText(
+              loading
+                  ? "正在加载…"
+                  : playing
+                  ? "暂停"
+                  : "播放",
             ),
+            onPressed: track == null || loading
+                ? null
+                : () => _run(s.togglePlayback),
+            icon: loading
+                ? const _PlaybackSpinner(size: 25)
+                : Icon(
+                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  ),
             iconSize: 42,
           ),
         ),
@@ -502,7 +513,10 @@ class _PlayerPageState extends State<PlayerPage> {
       if (s.opening) {
         return Scaffold(
           appBar: AppBar(),
-          body: const Center(child: CircularProgressIndicator()),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: _AudioPlaybackBar(state: s, loadingOnly: true),
+          ),
         );
       }
       if (work == null) {

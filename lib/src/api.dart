@@ -298,6 +298,11 @@ class CroonApi {
 
   Uri audioUri(int trackId, {bool includeToken = false}) =>
       uri('/tracks/$trackId/audio', includeToken ? {'token': token!} : null);
+  Uri transcodedAudioUri(int trackId, {bool includeToken = false}) => uri(
+    '/tracks/$trackId/transcode',
+    {'format': 'mp3', if (includeToken && token != null) 'token': token!},
+  );
+
   String get cacheIdentity => cacheServerId == null
       ? "$cacheAddress|${member?['id']}|${member?['handle'] ?? ''}"
       : "server:$cacheServerId|${member?['id']}";
@@ -394,6 +399,7 @@ class Song {
       albumArtist = (json['album_artist'] ?? '').toString(),
       albumKey = (json['album_key'] ?? '').toString(),
       artist = (json['artist'] ?? '').toString(),
+      audioFormat = json['audio_format'] as String? ?? '',
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
       trackCover = json['track_cover'] == true,
@@ -415,8 +421,9 @@ class Song {
     'ordinal': ordinal,
     'duration_ms': durationMs,
     'track_cover': trackCover,
+    'audio_format': audioFormat,
   });
-  final String title, album, artist, albumArtist, albumKey;
+  final String title, album, artist, albumArtist, albumKey, audioFormat;
 }
 
 class MusicAlbum {
@@ -453,9 +460,10 @@ class Track {
       title = (json['title'] ?? '').toString(),
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
-      cover = json['track_cover'] == true;
+      cover = json['track_cover'] == true,
+      audioFormat = json['audio_format'] as String? ?? '';
   final int id, ordinal, durationMs;
-  final String title;
+  final String title, audioFormat;
   final bool cover;
   Map<String, Object?> toJson() => {
     'id': id,
@@ -463,6 +471,7 @@ class Track {
     'ordinal': ordinal,
     'duration_ms': durationMs,
     if (cover) 'track_cover': true,
+    if (audioFormat.isNotEmpty) 'audio_format': audioFormat,
   };
 }
 

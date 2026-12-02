@@ -275,17 +275,20 @@ class _PodcastTransportState extends State<_PodcastTransport> {
   );
 
   Widget _playButton(BuildContext context) {
+    final loading = playback.loading || playback.buffering;
     final playing = playback.player.playing && playback.ready;
     final retry = playback.error != null;
     return IconButton.filled(
       tooltip: context.croonText(
-        retry
+        loading
+            ? "正在加载…"
+            : retry
             ? "重试"
             : playing
             ? "暂停"
             : "播放",
       ),
-      onPressed: playback.loading
+      onPressed: loading
           ? null
           : retry
           ? playback.retry
@@ -293,13 +296,15 @@ class _PodcastTransportState extends State<_PodcastTransport> {
           ? playback.toggle
           : null,
       iconSize: widget.compact ? 24 : 32,
-      icon: Icon(
-        retry
-            ? Icons.refresh
-            : playing
-            ? Icons.pause_rounded
-            : Icons.play_arrow_rounded,
-      ),
+      icon: loading
+          ? const _PlaybackSpinner()
+          : Icon(
+              retry
+                  ? Icons.refresh
+                  : playing
+                  ? Icons.pause_rounded
+                  : Icons.play_arrow_rounded,
+            ),
     );
   }
 

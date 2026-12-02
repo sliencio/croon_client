@@ -311,7 +311,10 @@ class _PodcastsPageState extends State<_PodcastsPage> {
     final playback = current?.episode == null ? null : current;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final sidePanel = playback != null && constraints.maxWidth >= 740;
+        final sidePanel =
+            playback != null &&
+            !playback.loading &&
+            constraints.maxWidth >= 740;
         return Column(
           children: [
             Padding(
@@ -323,7 +326,7 @@ class _PodcastsPageState extends State<_PodcastsPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          context.croonText(offline ? "离线缓存" : "我的媒体库"),
+                          context.croonText(offline ? "离线缓存" : "媒体库"),
                           style: const TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
@@ -378,7 +381,7 @@ class _PodcastsPageState extends State<_PodcastsPage> {
             if (playback != null && !sidePanel)
               SafeArea(
                 top: false,
-                child: _playerExpanded
+                child: _playerExpanded && !playback.loading
                     ? ConstrainedBox(
                         constraints: BoxConstraints(
                           maxHeight: constraints.maxHeight * .65,

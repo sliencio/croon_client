@@ -517,6 +517,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   }
 
   Widget _playbackBar() {
+    if (s.opening) return _AudioPlaybackBar(state: s, onOpen: showPlayer);
     final podcast = s.currentPodcastPlayback;
     if (podcast != null && podcast.episode != null) {
       if (_showPodcasts &&
@@ -529,7 +530,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         onOpen: _openPodcasts,
       );
     }
-    return s.currentWork == null ? const SizedBox.shrink() : mini();
+    return _AudioPlaybackBar(state: s, onOpen: showPlayer);
   }
 
   Widget typeSwitch({bool showPodcasts = false}) => Padding(
@@ -1054,17 +1055,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          context.croonText("我的媒体库"),
+                          context.croonText("媒体库"),
                           style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          context.croonText("收藏的声音，都在这里。"),
-                          style: TextStyle(
-                            color: context.colors.onSurfaceVariant,
                           ),
                         ),
                         typeSwitch(showPodcasts: true),
@@ -1827,67 +1821,123 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     String? subtitle,
   }) =>
       _SettingsRow(icon: icon, title: name, subtitle: subtitle, onTap: action);
+}
 
-  Widget mini() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-    child: Material(
-      color: context.colors.secondaryContainer,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: showPlayer,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Row(
-                children: [
-                  WorkCover(
-                    api: s.api,
-                    work: s.currentWork!,
-                    size: 44,
-                    trackCoverId: s.musicCoverId,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      s.currentWork!.contentType == 'music'
-                          ? s.currentTrack?.title ?? s.currentWork!.title
-                          : bookName(s.currentWork!),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: s.player.playing || s.waitingForPlayback
-                        ? context.croonText("暂停")
-                        : context.croonText("播放"),
-                    onPressed: () async {
-                      try {
-                        await s.togglePlayback();
-                      } catch (e) {
-                        if (!mounted) return;
-                        tell(context.croonText("播放失败：{0}", [e]));
-                      }
-                    },
-                    icon: Icon(
-                      s.player.playing || s.waitingForPlayback
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 30,
-                      color: context.colors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            _MiniProgress(state: s),
-          ],
-        ),
-      ),
+class _PlaybackSpinner extends StatelessWidget {
+  const _PlaybackSpinner({this.size = 20});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CircularProgressIndicator(
+      strokeWidth: 2,
+      semanticsLabel: context.croonText("正在加载…"),
     ),
+  );
+}
+
+class _AudioPlaybackBar extends StatelessWidget {
+  const _AudioPlaybackBar({
+    required this.state,
+    this.onOpen,
+    this.loadingOnly = false,
+  });
+  final ClientState state;
+  final VoidCallback? onOpen;
+  final bool loadingOnly;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: state,
+    builder: (context, _) {
+      final work = state.openingWork ?? state.currentWork;
+      final loading = state.loadingPlayback;
+      if (work == null || (loadingOnly && !loading)) {
+        return const SizedBox.shrink();
+      }
+      final trackTitle = state.opening
+          ? state.openingTrackTitle
+          : state.currentTrack?.title;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+        child: Material(
+          color: context.colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: loadingOnly ? null : onOpen,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      WorkCover(
+                        api: state.api,
+                        work: work,
+                        size: 44,
+                        trackCoverId: state.opening ? null : state.musicCoverId,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          work.contentType == 'music'
+                              ? trackTitle ?? work.title
+                              : bookName(work),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (loading)
+                        const SizedBox.square(
+                          dimension: 48,
+                          child: Center(child: _PlaybackSpinner()),
+                        )
+                      else
+                        IconButton(
+                          tooltip: context.croonText(
+                            state.player.playing || state.waitingForPlayback
+                                ? "暂停"
+                                : "播放",
+                          ),
+                          onPressed: () async {
+                            try {
+                              await state.togglePlayback();
+                            } catch (e) {
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    context.croonText("播放失败：{0}", [e]),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: Icon(
+                            state.player.playing || state.waitingForPlayback
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 30,
+                            color: context.colors.primary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (loading)
+                  const SizedBox(height: 3)
+                else
+                  _MiniProgress(state: state),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -2483,6 +2533,12 @@ class _WorkPageState extends State<WorkPage> {
       final selecting = !s.offline && _selection.active;
       final favorite = s.favorites.any((x) => x.id == w.id);
       return Scaffold(
+        bottomNavigationBar: _starting
+            ? SafeArea(
+                top: false,
+                child: _AudioPlaybackBar(state: s, loadingOnly: true),
+              )
+            : null,
         appBar: AppBar(
           title: Text(bookName(w)),
           actions: [
@@ -2549,12 +2605,15 @@ class _WorkPageState extends State<WorkPage> {
                         icon: const Icon(Icons.play_arrow),
                         label: Text(context.croonText(book ? "继续收听" : "继续播放")),
                       ),
-                      if (w.contentType == 'audiobook' && !s.offline)
+                      if (book && !s.offline) ...[
+                        if (DesktopWindow.instance.supported)
+                          const SizedBox(height: 8),
                         OutlinedButton.icon(
                           onPressed: addToPlaylist,
                           icon: const Icon(Icons.playlist_add),
                           label: Text(context.croonText("加入书单")),
                         ),
+                      ],
                       if (!s.offline)
                         for (final book in _ebooks.where(
                           (item) => item['format'] == 'epub',
@@ -3265,6 +3324,10 @@ class _SongListPageState extends State<SongListPage> {
       return Scaffold(
         appBar: AppBar(title: Text(widget.title), actions: actions),
         body: body,
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: _AudioPlaybackBar(state: state, loadingOnly: true),
+        ),
       );
     }
     final album = widget.album;

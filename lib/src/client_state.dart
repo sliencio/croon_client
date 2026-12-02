@@ -128,6 +128,10 @@ class ClientState extends ChangeNotifier {
       _wantsPlayback &&
       (_resume != null || (_openingTrack != null && _recoveryAttempted));
   bool get switchingTrack => _openingTrack != null && !_trackReady;
+  bool get loadingPlayback =>
+      opening ||
+      switchingTrack ||
+      (player.playing && player.processingState == ProcessingState.buffering);
   bool get intendsToPlay => _wantsPlayback;
   Duration? _manualRetryOffset;
   Duration _lastTrackPosition = Duration.zero;
@@ -883,13 +887,14 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> openCached(CachedTrack entry) async {
-    await cache.ready;
-    final local = cache.tracksFor(entry.work.id);
-    if (!local.any((track) => track.id == entry.track.id)) {
-      throw StateError(croonText("本地缓存已移除"));
-    }
-    final ticket = _beginOpening();
+    final ticket = _beginOpening(entry.work, trackTitle: entry.track.title);
     try {
+      await cache.ready;
+      if (ticket != _openTicket || _disposed) return;
+      final local = cache.tracksFor(entry.work.id);
+      if (!local.any((track) => track.id == entry.track.id)) {
+        throw StateError(croonText("本地缓存已移除"));
+      }
       await stopPlayback();
       if (ticket != _openTicket) return;
       _queueWorks.clear();
@@ -966,20 +971,24 @@ class ClientState extends ChangeNotifier {
 
   /// True from the moment a work or song is requested until its player state
   /// is ready to show, so the player page can open before audio finishes loading.
-  bool opening = false;
+  Work? openingWork;
+  String? openingTrackTitle;
+  bool get opening => openingWork != null;
   int _openTicket = 0;
 
-  int _beginOpening() {
-    opening = true;
+  int _beginOpening(Work work, {String? trackTitle}) {
+    final ticket = ++_openTicket;
+    openingWork = work;
+    openingTrackTitle = trackTitle;
     notifyListeners();
-    return ++_openTicket;
+    return ticket;
   }
 
-  void _endOpening(int ticket) {
-    if (ticket == _openTicket && opening) {
-      opening = false;
-      notifyListeners();
-    }
+  void _endOpening(int ticket, {bool notify = true}) {
+    if (ticket != _openTicket || !opening) return;
+    openingWork = null;
+    openingTrackTitle = null;
+    if (notify) notifyListeners();
   }
 
   Future<void> openWork(
@@ -988,7 +997,7 @@ class ClientState extends ChangeNotifier {
     Duration? requestedOffset,
     List<Track>? knownTracks,
   }) async {
-    final ticket = _beginOpening();
+    final ticket = _beginOpening(work);
     try {
       await stopPlayback();
       if (ticket != _openTicket) return;
@@ -1059,10 +1068,11 @@ class ClientState extends ChangeNotifier {
 
   Future<Work> resolveAlbum(Song song) async {
     try {
-      return await _albums.putIfAbsent(
-        song.workId,
-        () async => Work.fromJson(await api.get('/works/${song.workId}')),
-      );
+      return await _albums.putIfAbsent(song.workId, () async {
+        final data = await api.get('/works/${song.workId}');
+        final work = data['work'];
+        return Work.fromJson(work is Map<String, dynamic> ? work : data);
+      });
     } catch (_) {
       _albums.remove(song.workId);
       rethrow;
@@ -1076,7 +1086,7 @@ class ClientState extends ChangeNotifier {
   }) async {
     final selected = songs[index];
     final work = selected.albumWork;
-    final ticket = _beginOpening();
+    final ticket = _beginOpening(work, trackTitle: selected.title);
     try {
       await stopPlayback();
       if (ticket != _openTicket) return;
@@ -1283,7 +1293,7 @@ class ClientState extends ChangeNotifier {
       work.title,
     ].where((value) => value.isNotEmpty).join(' · ');
     final lyricsRequest = ++_lyricsRequest;
-    opening = false;
+    _endOpening(_openTicket, notify: false);
     notifyListeners();
     try {
       final local = remoteOnly ? null : await cache.uriFor(track.id);
@@ -1297,14 +1307,7 @@ class ClientState extends ChangeNotifier {
         _remoteTrack = true;
         await api.prepareAudioSession();
         if (_disposed || request != _trackRequest) return;
-        final target = api.audioUri(track.id, includeToken: kIsWeb);
-        await player
-            .setUrl(
-              target.toString(),
-              headers: kIsWeb ? null : api.authorization,
-              initialPosition: resume,
-            )
-            .timeout(const Duration(seconds: 20));
+        await _loadRemoteTrack(track, resume, request);
       }
       if (_disposed || request != _trackRequest) return;
       final music = work.contentType == 'music';
@@ -1349,7 +1352,45 @@ class ClientState extends ChangeNotifier {
       notifyListeners();
       rethrow;
     } finally {
-      if (_openingTrack == request) _openingTrack = null;
+      if (_openingTrack == request) {
+        _openingTrack = null;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> _loadRemoteTrack(
+    Track track,
+    Duration resume,
+    int request,
+  ) async {
+    final headers = kIsWeb ? null : api.authorization;
+    final prefersMp3 =
+        !kIsWeb &&
+        {
+          TargetPlatform.iOS,
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+        }.contains(defaultTargetPlatform) &&
+        {'ogg', 'opus'}.contains(track.audioFormat);
+    Future<void> load({required bool transcode}) => player
+        .setUrl(
+          (transcode
+                  ? api.transcodedAudioUri(track.id, includeToken: kIsWeb)
+                  : api.audioUri(track.id, includeToken: kIsWeb))
+              .toString(),
+          headers: headers,
+          initialPosition: resume,
+        )
+        .timeout(Duration(seconds: transcode ? 90 : 20));
+
+    try {
+      await load(transcode: prefersMp3);
+    } catch (failure) {
+      if (failure is! PlayerException && failure is! TimeoutException) rethrow;
+      if (_disposed || request != _trackRequest) return;
+      // Older servers and STRM files with no format hint can still fall back.
+      await load(transcode: !prefersMp3);
     }
   }
 

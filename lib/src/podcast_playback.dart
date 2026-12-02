@@ -148,11 +148,13 @@ class PodcastPlayback extends ChangeNotifier {
                   saved?.offsetMs ??
                   ((selected['offset_seconds'] as int? ?? 0) * 1000),
             );
-      final duration = await player.setUrl(
-        target.toString(),
-        headers: local != null || kIsWeb ? null : api.authorization,
-        initialPosition: initial,
-      );
+      final duration = await player
+          .setUrl(
+            target.toString(),
+            headers: local != null || kIsWeb ? null : api.authorization,
+            initialPosition: initial,
+          )
+          .timeout(const Duration(seconds: 30));
       if (_disposed || request != _request) return;
       if (duration != null && initial >= duration) {
         await player.seek(Duration.zero);

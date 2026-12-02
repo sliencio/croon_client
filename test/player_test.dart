@@ -12,6 +12,7 @@ import 'package:croon_client/src/client_state.dart';
 import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
 import 'package:croon_client/src/media_controls.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,8 @@ class _Audio extends Fake implements AudioPlayer {
   final _positions = StreamController<Duration>.broadcast();
   final loaded = <String>[];
   bool rejectRemote = false;
+  bool rejectDirectFormat = false;
+  Completer<void>? sourceLoading;
   int stops = 0;
 
   @override
@@ -60,7 +63,12 @@ class _Audio extends Fake implements AudioPlayer {
     dynamic tag,
   }) async {
     if (rejectRemote) throw StateError('模拟远端音源不可用');
-    loaded.add(Uri.parse(url).path);
+    final uri = Uri.parse(url);
+    loaded.add(uri.path);
+    if (rejectDirectFormat && uri.path.endsWith('/audio')) {
+      throw PlayerException(-11828, 'Unsupported audio format');
+    }
+    await sourceLoading?.future;
     position = initialPosition ?? Duration.zero;
     _publish(ProcessingState.ready);
     return duration;
@@ -268,6 +276,104 @@ class _PlayerFixtureState extends State<_PlayerFixture> {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('music source filter reads wrapped and legacy work responses', () async {
+    final state = _state(
+      _Audio(),
+      payload: (url) => switch (url.path) {
+        '/music/songs' => {
+          'songs': [
+            {'id': 1, 'work_id': 20, 'title': 'From selected source'},
+            {'id': 2, 'work_id': 21, 'title': 'From a different source'},
+          ],
+        },
+        '/works/20' => {'work': _work('music', 20).toJson()},
+        '/works/21' => {..._work('music', 21).toJson(), 'source_id': 2},
+        _ => {},
+      },
+    );
+    addTearDown(state.dispose);
+    await state.browseLibrary('music', 'songs', '', 1);
+    expect(state.libraryError, isNull);
+    expect(state.librarySongs.map((song) => song.id), [1]);
+  });
+
+  test(
+    'unsupported remote audio falls back to seekable MP3 at the saved offset',
+    () async {
+      final audio = _Audio()..rejectDirectFormat = true;
+      final state = _state(audio);
+      addTearDown(state.dispose);
+      const offset = Duration(seconds: 25);
+      await state.openWork(
+        _work('audiobook'),
+        knownTracks: _tracks,
+        requestedOffset: offset,
+      );
+      expect(audio.loaded, ['/tracks/1/audio', '/tracks/1/transcode']);
+      expect(audio.position, offset);
+      expect(audio.playing, isTrue);
+      expect(state.loadingPlayback, isFalse);
+    },
+  );
+
+  test('known Ogg source starts with compatibility audio on macOS', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final audio = _Audio();
+    final state = _state(audio);
+    addTearDown(state.dispose);
+    final track = Track.fromJson({
+      ..._tracks.first.toJson(),
+      'audio_format': 'ogg',
+    });
+    await state.openWork(_work('audiobook'), knownTracks: [track]);
+    expect(audio.loaded, ['/tracks/1/transcode']);
+    expect(audio.playing, isTrue);
+  });
+
+  testWidgets(
+    'work detail shows the playback bar before remote audio is ready',
+    (tester) async {
+      final gate = Completer<void>();
+      final audio = _Audio()..sourceLoading = gate;
+      final book = _work('audiobook');
+      final state = _state(
+        audio,
+        payload: (url) => switch (url.path) {
+          '/works/1/tracks' => {
+            'tracks': [for (final track in _tracks) track.toJson()],
+          },
+          _ => {},
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: croonLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: WorkPage(state: state, work: book),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('继续收听'));
+      await tester.pump();
+      expect(state.loadingPlayback, isTrue);
+      final spinner = find.byWidgetPredicate(
+        (widget) =>
+            widget is CircularProgressIndicator &&
+            widget.semanticsLabel == '正在加载…',
+      );
+      expect(spinner, findsOneWidget);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(state.loadingPlayback, isFalse);
+      expect(find.byType(PlayerPage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    },
+  );
 
   test(
     'system media metadata includes authenticated book and song covers',
