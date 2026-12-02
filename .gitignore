@@ -50,3 +50,6 @@ app.*.map.json
 # iOS 未签名 ipa 打包产物
 /Payload/
 /ios-unsigned.ipa
+
+# 本地打包产物
+/dist/
