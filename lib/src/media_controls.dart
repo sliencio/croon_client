@@ -9,14 +9,19 @@ import 'chapter_label.dart';
 import 'client_state.dart';
 import 'harmonyos.dart';
 import 'localization.dart';
+import 'web_media_controls_stub.dart'
+    if (dart.library.js_interop) 'web_media_controls.dart';
 
 CroonMediaHandler? mediaHandler;
 
 Future<void> initializeMediaControls() async {
-  if (kIsWeb ||
-      (!isHarmonyOS &&
-          defaultTargetPlatform != TargetPlatform.android &&
-          defaultTargetPlatform != TargetPlatform.iOS)) {
+  if (kIsWeb) {
+    mediaHandler = CroonMediaHandler();
+    return;
+  }
+  if (!isHarmonyOS &&
+      defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
     return;
   }
   try {
@@ -52,41 +57,75 @@ class CroonMediaHandler extends BaseAudioHandler {
     _client = null;
     _trackId = null;
     mediaItem.add(null);
+    publishWebMedia(null, null, null, null);
     playbackState.add(PlaybackState());
   }
 
   void _publish() {
     final client = _client;
+    if (kIsWeb && client?.currentPodcastPlayback?.episode != null) {
+      if (mediaItem.value != null) {
+        mediaItem.add(null);
+        publishWebMedia(null, null, null, null);
+      }
+      return;
+    }
     final track = client?.currentTrack;
     final work = client?.currentWork;
     if (client == null || track == null || work == null) return;
     final player = client.player;
     final item = mediaItem.value;
+    final cover = client.musicCoverId != null
+        ? '/tracks/${client.musicCoverId}/cover'
+        : work.cover
+        ? '/works/${work.id}/cover'
+        : null;
+    final artwork = cover == null
+        ? null
+        : client.api.uri(
+            cover,
+            kIsWeb ? {'token': client.api.token ?? ''} : null,
+          );
     final duration =
         player.duration ??
         (track.durationMs > 0
             ? Duration(milliseconds: track.durationMs)
             : null);
-    if (_trackId != track.id || item?.duration != duration) {
+    if (_trackId != track.id ||
+        item?.duration != duration ||
+        item?.artUri != artwork) {
       _trackId = track.id;
       final book = work.contentType == 'audiobook';
-      mediaItem.add(
-        MediaItem(
-          id: '${track.id}',
-          title: book ? work.title : track.title,
-          album: book
-              ? formatChapterLabel(trackNumber(track, client.trackIndex))
-              : work.title,
-          artist: work.author,
-          duration: duration,
-        ),
+      final metadata = MediaItem(
+        id: '${track.id}',
+        title: book ? work.title : track.title,
+        album: book
+            ? formatChapterLabel(trackNumber(track, client.trackIndex))
+            : work.title,
+        artist: work.author,
+        duration: duration,
+        artUri: artwork,
+        artHeaders: artwork == null || kIsWeb ? null : client.api.authorization,
       );
+      mediaItem.add(metadata);
+      if (kIsWeb) {
+        publishWebMedia(
+          metadata.title,
+          metadata.artist,
+          metadata.album,
+          artwork,
+        );
+      }
     }
+    if (kIsWeb) return;
+    final playing = client.switchingTrack
+        ? client.intendsToPlay
+        : player.playing;
     playbackState.add(
       PlaybackState(
         controls: [
           MediaControl.skipToPrevious,
-          player.playing || client.waitingForPlayback
+          playing || client.waitingForPlayback
               ? MediaControl.pause
               : MediaControl.play,
           MediaControl.skipToNext,
@@ -94,14 +133,18 @@ class CroonMediaHandler extends BaseAudioHandler {
         ],
         systemActions: const {MediaAction.seek},
         androidCompactActionIndices: const [0, 1, 2],
-        processingState: switch (player.processingState) {
-          audio.ProcessingState.idle => AudioProcessingState.idle,
-          audio.ProcessingState.loading => AudioProcessingState.loading,
-          audio.ProcessingState.buffering => AudioProcessingState.buffering,
-          audio.ProcessingState.ready => AudioProcessingState.ready,
-          audio.ProcessingState.completed => AudioProcessingState.completed,
-        },
-        playing: player.playing,
+        processingState: client.switchingTrack
+            ? AudioProcessingState.buffering
+            : switch (player.processingState) {
+                audio.ProcessingState.idle => AudioProcessingState.idle,
+                audio.ProcessingState.loading => AudioProcessingState.loading,
+                audio.ProcessingState.buffering =>
+                  AudioProcessingState.buffering,
+                audio.ProcessingState.ready => AudioProcessingState.ready,
+                audio.ProcessingState.completed =>
+                  AudioProcessingState.completed,
+              },
+        playing: playing,
         updatePosition: player.position,
         bufferedPosition: player.bufferedPosition,
         speed: player.speed,
@@ -114,7 +157,7 @@ class CroonMediaHandler extends BaseAudioHandler {
   Future<void> play() async {
     final client = _client;
     if (client != null &&
-        !client.player.playing &&
+        !playbackState.value.playing &&
         !client.waitingForPlayback) {
       unawaited(client.togglePlayback().catchError((Object _) {}));
     }

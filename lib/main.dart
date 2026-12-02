@@ -263,6 +263,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _search.addListener(_searchEdited);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activeClient.value = s;
     });
@@ -819,6 +820,38 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       ? context.croonText("搜索歌曲、歌手、专辑")
       : context.croonText("搜索作品、作者、演播者");
 
+  void _searchEdited() {
+    if (!_searchFocus.hasFocus ||
+        (s.showOfflineLibrary ? offlineTab != 0 : tab != 1)) {
+      return;
+    }
+    final value = _search.value;
+    if (value.isComposingRangeValid && !value.composing.isCollapsed) {
+      _searchDebounce?.cancel();
+      return;
+    }
+    final next = value.text.trim();
+    if (next == query) {
+      _searchDebounce?.cancel();
+      return;
+    }
+    if (s.showOfflineLibrary) {
+      setState(() => query = next);
+      return;
+    }
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (_searchFocus.hasFocus) _submitSearch();
+    });
+  }
+
+  void _submitSearch() {
+    final value = _search.value;
+    if (value.isComposingRangeValid && !value.composing.isCollapsed) return;
+    setState(() => query = value.text.trim());
+    if (!s.showOfflineLibrary) unawaited(loadLibrary(reset: true));
+  }
+
   Future<void> loadLibrary({bool reset = false}) {
     _searchDebounce?.cancel();
     if (reset) {
@@ -943,20 +976,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             controller: _search,
             focusNode: _searchFocus,
             textInputAction: TextInputAction.search,
-            onSubmitted: (_) => loadLibrary(reset: true),
-            onChanged: (v) {
-              setState(() => query = v.trim());
-              _searchDebounce?.cancel();
-              _searchDebounce = Timer(
-                const Duration(milliseconds: 300),
-                () => loadLibrary(reset: true),
-              );
-            },
+            onSubmitted: (_) => _submitSearch(),
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
               hintText: _searchHint,
               hintMaxLines: 1,
-              suffixIcon: _search.text.isEmpty
+              suffixIcon: query.isEmpty
                   ? null
                   : IconButton(
                       tooltip: context.croonText("清除搜索"),
@@ -1601,7 +1626,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       controller: _search,
                       focusNode: _searchFocus,
                       textInputAction: TextInputAction.search,
-                      onChanged: (v) => setState(() => query = v.trim()),
+                      onSubmitted: (_) => _submitSearch(),
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
                         hintText: _searchHint,
@@ -2061,8 +2086,10 @@ class WorkPage extends StatefulWidget {
 class _WorkPageState extends State<WorkPage> {
   final _tracks = <Track>[];
   final _selection = _SongSelection();
+  final _readMarks = <int>{};
+  late Work _work = widget.work;
   bool _tracksLoading = false, _hasMoreTracks = true, _remoteTracks = false;
-  bool _starting = false;
+  bool _starting = false, _editingMetadata = false;
   Object? _trackError;
   List<Map<String, dynamic>> _ebooks = [];
 
@@ -2085,6 +2112,258 @@ class _WorkPageState extends State<WorkPage> {
     super.initState();
     unawaited(_loadMoreTracks());
     unawaited(_loadEbooks());
+    unawaited(_loadReadMarks());
+  }
+
+  Future<void> _loadReadMarks() async {
+    final s = widget.state;
+    if (s.offline || _work.contentType != 'audiobook') return;
+    try {
+      final marks = await s.loadReadMarks(_work);
+      if (!mounted || _selection.busy) return;
+      setState(() => _readMarks.addAll(marks));
+    } catch (_) {
+      // Older servers may not expose read marks.
+    }
+  }
+
+  void _showWorkMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _editMetadata() async {
+    final work = _work;
+    final fields = {
+      'title': work.title,
+      'author': work.author,
+      'narrator': work.narrator,
+      'summary': work.summary,
+    };
+    final form = GlobalKey<FormState>();
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(dialog.croonText("编辑资料")),
+        content: Form(
+          key: form,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (key, label) in [
+                  ('title', '标题'),
+                  ('author', '作者'),
+                  ('narrator', '演播'),
+                  ('summary', '简介'),
+                ])
+                  TextFormField(
+                    initialValue: fields[key],
+                    decoration: InputDecoration(
+                      labelText: dialog.croonText(label),
+                    ),
+                    maxLines: key == 'summary' ? 4 : 1,
+                    validator: key != 'title'
+                        ? null
+                        : (value) => value == null || value.trim().isEmpty
+                              ? dialog.croonText("请输入标题")
+                              : null,
+                    onSaved: (value) => fields[key] = value!.trim(),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(dialog.croonText("取消")),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (!form.currentState!.validate()) return;
+              form.currentState!.save();
+              Navigator.pop(dialog, true);
+            },
+            child: Text(dialog.croonText("保存")),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || submitted != true) return;
+    setState(() => _editingMetadata = true);
+    try {
+      final saved = await widget.state.api.request(
+        'PATCH',
+        '/works/${work.id}',
+        body: fields,
+      );
+      if (!mounted) return;
+      setState(() => _work = Work.fromJson(saved as Map<String, dynamic>));
+      _showWorkMessage(context.croonText("资料已保存"));
+      unawaited(widget.state.refresh());
+    } catch (e) {
+      if (mounted) _showWorkMessage(context.croonText("保存失败：{0}", [e]));
+    } finally {
+      if (mounted) setState(() => _editingMetadata = false);
+    }
+  }
+
+  Future<void> _markThrough() async {
+    final count = await showDialog<int>(
+      context: context,
+      builder: (dialog) {
+        final form = GlobalKey<FormState>();
+        var count = 0;
+        return AlertDialog(
+          title: Text(dialog.croonText("按集数标记已读")),
+          content: Form(
+            key: form,
+            child: TextFormField(
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: dialog.croonText("集数（包含该集）"),
+              ),
+              validator: (value) {
+                count = int.tryParse(value?.trim() ?? '') ?? 0;
+                return count > 0 ? null : dialog.croonText("请输入大于 0 的集数");
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(dialog.croonText("取消")),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (form.currentState!.validate()) Navigator.pop(dialog, count);
+              },
+              child: Text(dialog.croonText("标记已读")),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || count == null) return;
+    await _runChapterAction(() async {
+      final tracks = _remoteTracks && !_hasMoreTracks
+          ? _tracks
+          : await widget.state.loadTracks(_work);
+      final through = [
+        for (final (index, track) in tracks.indexed)
+          if (trackNumber(track, index) <= count) track.id,
+      ];
+      await _markRead(through);
+    });
+  }
+
+  Future<void> _runChapterAction(Future<void> Function() action) async {
+    if (_selection.busy) return;
+    setState(() => _selection.busy = true);
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) _showWorkMessage(context.croonText("操作失败：{0}", [e]));
+    } finally {
+      if (mounted) setState(() => _selection.busy = false);
+    }
+  }
+
+  Future<void> _markRead(Iterable<int> ids) async {
+    final api = widget.state.api;
+    final path = '/works/${_work.id}/read-marks';
+    final pending = ids.where((id) => !_readMarks.contains(id)).toList();
+    var count = 0;
+    for (var offset = 0; offset < pending.length; offset += 6) {
+      final applied = await Future.wait(
+        pending.skip(offset).take(6).map((id) async {
+          try {
+            await api.request('PUT', '$path/$id');
+            return id;
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      final successes = applied.whereType<int>();
+      if (mounted) setState(() => _readMarks.addAll(successes));
+      count += successes.length;
+    }
+    if (!mounted) return;
+    final failed = pending.length - count;
+    _showWorkMessage(
+      failed == 0
+          ? context.croonText("已标记 {0} 章为已读", [count])
+          : context.croonText("已标记 {0} 章，{1} 章失败", [count, failed]),
+    );
+  }
+
+  Widget _chapterActions() {
+    final cache = widget.state.cache;
+    final enabled = !_selection.busy;
+    final selected = _tracks.where(
+      (track) => _selection.ids.contains(track.id),
+    );
+    final allSelected = _selection.ids.length == _tracks.length;
+    return Wrap(
+      spacing: 8,
+      children: [
+        TextButton(
+          onPressed: !enabled
+              ? null
+              : () => setState(() {
+                  if (_selection.active) {
+                    _selection.clear();
+                  } else {
+                    _selection.active = true;
+                  }
+                }),
+          child: Text(context.croonText(_selection.active ? "完成" : "选择")),
+        ),
+        if (_selection.active) ...[
+          TextButton(
+            onPressed: !enabled
+                ? null
+                : () => setState(() {
+                    if (allSelected) {
+                      _selection.ids.clear();
+                    } else {
+                      _selection.ids.addAll(_tracks.map((track) => track.id));
+                    }
+                  }),
+            child: Text(context.croonText(allSelected ? "取消全选" : "全选")),
+          ),
+          FilledButton(
+            onPressed: !enabled || selected.isEmpty
+                ? null
+                : () => _runChapterAction(
+                    () => _markRead(selected.map((track) => track.id)),
+                  ),
+            child: Text(context.croonText("标记已读")),
+          ),
+          if (cache.available)
+            OutlinedButton.icon(
+              onPressed: !enabled || selected.isEmpty
+                  ? null
+                  : () => _runChapterAction(() async {
+                      for (final track in selected.toList().reversed) {
+                        await cache.enqueue(_work, track);
+                      }
+                    }),
+              icon: const Icon(Icons.download_outlined),
+              label: Text(context.croonText("下载所选")),
+            ),
+        ] else
+          TextButton(
+            onPressed: enabled ? _markThrough : null,
+            child: Text(context.croonText("按集数标记已读")),
+          ),
+      ],
+    );
   }
 
   Future<void> _loadMoreTracks() async {
@@ -2094,10 +2373,7 @@ class _WorkPageState extends State<WorkPage> {
       _trackError = null;
     });
     try {
-      final page = await widget.state.loadTrackPage(
-        widget.work,
-        _tracks.length,
-      );
+      final page = await widget.state.loadTrackPage(_work, _tracks.length);
       if (!mounted) return;
       setState(() {
         _tracks.addAll(page.items);
@@ -2120,7 +2396,7 @@ class _WorkPageState extends State<WorkPage> {
     setState(() => _starting = true);
     try {
       await widget.state.openWork(
-        widget.work,
+        _work,
         requestedTrack: id,
         knownTracks: !_hasMoreTracks && _remoteTracks ? List.of(_tracks) : null,
       );
@@ -2202,12 +2478,20 @@ class _WorkPageState extends State<WorkPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.state,
     builder: (context, _) {
-      final s = widget.state, w = widget.work;
+      final s = widget.state, w = _work;
+      final book = w.contentType == 'audiobook';
+      final selecting = !s.offline && _selection.active;
       final favorite = s.favorites.any((x) => x.id == w.id);
       return Scaffold(
         appBar: AppBar(
           title: Text(bookName(w)),
           actions: [
+            if (book && !s.offline && s.api.member?['admin'] == true)
+              IconButton(
+                tooltip: context.croonText("编辑资料"),
+                onPressed: _editingMetadata ? null : _editMetadata,
+                icon: const Icon(Icons.edit_outlined),
+              ),
             if (!s.offline)
               IconButton(
                 tooltip: favorite
@@ -2260,12 +2544,10 @@ class _WorkPageState extends State<WorkPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      if (w.summary.isNotEmpty) Text(w.summary),
-                      const SizedBox(height: 16),
                       FilledButton.icon(
                         onPressed: _starting ? null : () => play(),
                         icon: const Icon(Icons.play_arrow),
-                        label: Text(context.croonText("继续播放")),
+                        label: Text(context.croonText(book ? "继续收听" : "继续播放")),
                       ),
                       if (w.contentType == 'audiobook' && !s.offline)
                         OutlinedButton.icon(
@@ -2294,6 +2576,10 @@ class _WorkPageState extends State<WorkPage> {
                             ),
                           ),
                       const SizedBox(height: 24),
+                      if (w.summary.isNotEmpty) ...[
+                        Text(w.summary),
+                        const SizedBox(height: 24),
+                      ],
                       Text(
                         '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${!_remoteTracks && !_tracksLoading && _tracks.isNotEmpty ? _tracks.length : w.trackCount}',
                         style: const TextStyle(
@@ -2311,6 +2597,8 @@ class _WorkPageState extends State<WorkPage> {
                           setState,
                           onPlayAll: () => play(_tracks.first.id),
                         ),
+                      if (book && _tracks.isNotEmpty && !s.offline)
+                        _chapterActions(),
                     ],
                   ),
                 ),
@@ -2325,7 +2613,7 @@ class _WorkPageState extends State<WorkPage> {
                     final track = _tracks[i];
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: _selection.active
+                      leading: selecting
                           ? _selection.checkbox(
                               context,
                               track.id,
@@ -2333,16 +2621,19 @@ class _WorkPageState extends State<WorkPage> {
                               setState,
                             )
                           : null,
-                      selected: _selection.ids.contains(track.id),
+                      selected: selecting && _selection.ids.contains(track.id),
                       title: Text(
                         w.contentType == 'music'
                             ? track.title
                             : chapterLabel(context, trackNumber(track, i)),
                       ),
-                      trailing: _selection.active
+                      subtitle: book && _readMarks.contains(track.id)
+                          ? Text(context.croonText("已读"))
+                          : null,
+                      trailing: selecting
                           ? null
                           : TrackCacheButton(state: s, work: w, track: track),
-                      onTap: _selection.active
+                      onTap: selecting
                           ? () => setState(() => _selection.toggle(track.id))
                           : _starting
                           ? null

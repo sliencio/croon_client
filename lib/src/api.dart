@@ -414,6 +414,7 @@ class Song {
     'title': title,
     'ordinal': ordinal,
     'duration_ms': durationMs,
+    'track_cover': trackCover,
   });
   final String title, album, artist, albumArtist, albumKey;
 }
@@ -451,14 +452,17 @@ class Track {
     : id = json['id'] as int,
       title = (json['title'] ?? '').toString(),
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
-      durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0;
+      durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
+      cover = json['track_cover'] == true;
   final int id, ordinal, durationMs;
   final String title;
+  final bool cover;
   Map<String, Object?> toJson() => {
     'id': id,
     'title': title,
     'ordinal': ordinal,
     'duration_ms': durationMs,
+    if (cover) 'track_cover': true,
   };
 }
 

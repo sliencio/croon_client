@@ -64,7 +64,8 @@ class ClientState extends ChangeNotifier {
           );
         }
         _watchBuffering(state);
-        if (state.processingState == ProcessingState.completed) {
+        if (state.processingState == ProcessingState.completed &&
+            player.processingState == ProcessingState.completed) {
           _finishCurrentTrack();
         }
         notifyListeners();
@@ -126,6 +127,8 @@ class ClientState extends ChangeNotifier {
       !sessionExpired &&
       _wantsPlayback &&
       (_resume != null || (_openingTrack != null && _recoveryAttempted));
+  bool get switchingTrack => _openingTrack != null && !_trackReady;
+  bool get intendsToPlay => _wantsPlayback;
   Duration? _manualRetryOffset;
   Duration _lastTrackPosition = Duration.zero;
   String? playbackIssue;
@@ -866,6 +869,19 @@ class ClientState extends ChangeNotifier {
     'tracks',
   )).map(Track.fromJson).toList();
 
+  Future<Set<int>> loadReadMarks(Work work) async {
+    final data = await api.get('/works/${work.id}/read-marks');
+    return (data['track_ids'] as List? ?? const []).whereType<int>().toSet();
+  }
+
+  Future<Set<int>> _resumeReadMarks(Work work) async {
+    try {
+      return await loadReadMarks(work);
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<void> openCached(CachedTrack entry) async {
     await cache.ready;
     final local = cache.tracksFor(entry.work.id);
@@ -985,6 +1001,7 @@ class ClientState extends ChangeNotifier {
       _queueWorks.clear();
       List<Track> newTracks = const [];
       var pos = Position();
+      Set<int> readMarks = {};
       Object? failure;
       StackTrace? failureStack;
       if (!offline) {
@@ -992,9 +1009,12 @@ class ClientState extends ChangeNotifier {
           final values = await Future.wait([
             knownTracks == null ? loadTracks(work) : Future.value(knownTracks),
             api.get('/works/${work.id}/position'),
+            if (work.contentType == 'audiobook' && requestedTrack == null)
+              _resumeReadMarks(work),
           ]);
           newTracks = values[0] as List<Track>;
           pos = Position.fromJson(values[1] as Map<String, dynamic>);
+          if (values.length > 2) readMarks = values[2] as Set<int>;
           await cache.ready;
           cache.rememberRevision(work.id, pos.revision);
           final pending = cache.pendingPositions[work.id];
@@ -1030,6 +1050,7 @@ class ClientState extends ChangeNotifier {
         requestedOffset: requestedOffset,
         localOnly: localOnly,
         resumeRequested: !pos.finished,
+        readMarks: localOnly ? const {} : readMarks,
       );
     } finally {
       _endOpening(ticket);
@@ -1147,6 +1168,7 @@ class ClientState extends ChangeNotifier {
     required bool localOnly,
     bool resumeRequested = false,
     Duration? requestedOffset,
+    Set<int> readMarks = const {},
   }) async {
     final request = _trackRequest;
     final skips = work.contentType == 'audiobook'
@@ -1173,6 +1195,21 @@ class ClientState extends ChangeNotifier {
     var index = tracks.indexWhere(
       (t) => t.id == (requestedTrack ?? pos.trackId),
     );
+    final atEnd =
+        index >= 0 &&
+        tracks[index].durationMs > 0 &&
+        pos.offsetMs >= tracks[index].durationMs;
+    if (requestedTrack == null && work.contentType == 'audiobook') {
+      if (pos.finished) index = -1;
+      final start = atEnd && index >= 0 ? index + 1 : max(0, index);
+      final after = tracks.indexWhere(
+        (track) => !readMarks.contains(track.id),
+        start,
+      );
+      index = after >= 0
+          ? after
+          : tracks.indexWhere((track) => !readMarks.contains(track.id));
+    }
     if (index < 0) index = 0;
     await startTrack(
       index,
@@ -1180,6 +1217,7 @@ class ClientState extends ChangeNotifier {
           requestedOffset ??
           ((requestedTrack == null || resumeRequested) &&
                   !pos.finished &&
+                  (requestedTrack != null || !atEnd) &&
                   tracks[index].id == pos.trackId
               ? Duration(milliseconds: pos.offsetMs)
               : Duration.zero),
@@ -1200,6 +1238,7 @@ class ClientState extends ChangeNotifier {
     bool recovering = false,
     bool remoteOnly = false,
     bool playWhenReady = true,
+    bool seamless = false,
   }) async {
     if (_disposed || index < 0 || index >= tracks.length) return;
     _pauseClock = null;
@@ -1222,7 +1261,7 @@ class ClientState extends ChangeNotifier {
     _bufferTimeout?.cancel();
     _trackReady = false;
     try {
-      await player.stop();
+      if (!seamless) await player.pause();
     } catch (_) {
       if (_openingTrack == request) _openingTrack = null;
       rethrow;
@@ -1238,7 +1277,7 @@ class ClientState extends ChangeNotifier {
     }
     currentWork = work;
     lyrics = null;
-    musicCoverId = null;
+    musicCoverId = track.cover ? track.id : null;
     musicCaption = [
       work.author,
       work.title,
@@ -1289,14 +1328,16 @@ class ClientState extends ChangeNotifier {
         _activity = ListeningActivity(work.id, track.id);
       }
       _trackReady = true;
+      _openingTrack = null;
       cache.updatePlayback(work, tracks, index);
-      if (_wantsPlayback) {
+      if (_wantsPlayback && !player.playing) {
         unawaited(
           player.play().catchError((Object e) {
             if (request == _trackRequest) _interrupted(error: e);
           }),
         );
       }
+      notifyListeners();
     } catch (e) {
       if (_disposed || request != _trackRequest) return;
       if (remoteOnly) rethrow;
@@ -1549,7 +1590,7 @@ class ClientState extends ChangeNotifier {
     final remaining = music ? null : sleepChapters;
     final shouldStop = remaining == 1;
     final canAdvance = !last && !gap;
-    final next = shouldStop && canAdvance ? trackIndex + 1 : null;
+    final next = !music && canAdvance ? trackIndex + 1 : null;
     if (remaining != null) {
       sleepChapters = canAdvance && !shouldStop ? remaining - 1 : null;
     }
@@ -1560,15 +1601,23 @@ class ClientState extends ChangeNotifier {
     );
     unawaited(saved);
     try {
+      int? advanceTo;
       if (music && playbackMode == 1) {
-        await startTrack(trackIndex, saveOld: false);
+        advanceTo = trackIndex;
       } else if (music && playbackMode == 2 && tracks.length > 1) {
-        final next =
+        advanceTo =
             (trackIndex + 1 + Random().nextInt(tracks.length - 1)) %
             tracks.length;
-        await startTrack(next, saveOld: false);
       } else if (canAdvance && !shouldStop) {
-        await startTrack(trackIndex + 1, saveOld: false);
+        advanceTo = trackIndex + 1;
+      }
+      if (advanceTo != null) {
+        await _startTrack(
+          advanceTo,
+          resume: Duration.zero,
+          saveOld: false,
+          seamless: player.processingState == ProcessingState.completed,
+        );
       } else {
         _trackReady = false;
         _wantsPlayback = false;

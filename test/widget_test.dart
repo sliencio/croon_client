@@ -579,6 +579,19 @@ void main() {
           };
         case '/works/7/bookmarks':
           data = {'bookmarks': []};
+        case '/works/7':
+          expect(request.method, 'PATCH');
+          data = {
+            'id': 7,
+            'source_id': 2,
+            'track_count': 1,
+            ...jsonDecode(request.body) as Map<String, dynamic>,
+          };
+        case '/works/7/read-marks':
+          data = {'track_ids': []};
+        case '/works/7/read-marks/9':
+          expect(request.method, 'PUT');
+          return http.Response('', 204);
         case '/works/7/tracks':
           expect(request.url.queryParameters['limit'], '60');
           data = {
@@ -706,6 +719,37 @@ void main() {
     }
 
     expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+    final priorSearches = requests
+        .where((entry) => entry == 'GET /works')
+        .length;
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'zhong',
+        selection: TextSelection.collapsed(offset: 5),
+        composing: TextRange(start: 0, end: 5),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      requests.where((entry) => entry == 'GET /works'),
+      hasLength(priorSearches),
+    );
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '中文',
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(
+      requests.where((entry) => entry == 'GET /works'),
+      hasLength(priorSearches + 1),
+    );
+    expect(tester.widget<TextField>(search).controller!.text, '中文');
+    expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
     await tester.binding.setSurfaceSize(const Size(320, 844));
     await tester.pumpAndSettle();
     expectFiltersOnOneRow();
@@ -780,6 +824,27 @@ void main() {
     expect(find.text('第 1 集'), findsOneWidget);
     expect(requests, contains('GET /works/7/tracks'));
     expect(requests, contains('GET /works'));
+    expect(find.text('继续收听'), findsOneWidget);
+    await tester.tap(find.byTooltip('编辑资料'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, '新作品名');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('新作品名'), findsWidgets);
+    expect(requests, contains('PATCH /works/7'));
+    final markThrough = find.text('按集数标记已读');
+    await tester.ensureVisible(markThrough);
+    await tester.tap(markThrough);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '1');
+    await tester.tap(find.text('标记已读'));
+    await tester.pumpAndSettle();
+    expect(find.text('已读'), findsOneWidget);
+    expect(requests, contains('PUT /works/7/read-marks/9'));
+    ScaffoldMessenger.of(
+      tester.element(find.byType(WorkPage)),
+    ).clearSnackBars();
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     final series = find.text('测试系列');

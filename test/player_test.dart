@@ -11,6 +11,7 @@ import 'package:croon_client/src/chapter_playback.dart';
 import 'package:croon_client/src/client_state.dart';
 import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
+import 'package:croon_client/src/media_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,7 @@ class _Audio extends Fake implements AudioPlayer {
   final _positions = StreamController<Duration>.broadcast();
   final loaded = <String>[];
   bool rejectRemote = false;
+  int stops = 0;
 
   @override
   var processingState = ProcessingState.idle;
@@ -35,6 +37,8 @@ class _Audio extends Fake implements AudioPlayer {
   var speed = 1.0;
   @override
   Duration get duration => const Duration(minutes: 2);
+  @override
+  Duration get bufferedPosition => position;
   @override
   Stream<PlayerState> get playerStateStream => _states.stream;
   @override
@@ -89,6 +93,7 @@ class _Audio extends Fake implements AudioPlayer {
 
   @override
   Future<void> stop() async {
+    stops++;
     playing = false;
     _publish(ProcessingState.idle);
   }
@@ -263,6 +268,93 @@ class _PlayerFixtureState extends State<_PlayerFixture> {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'system media metadata includes authenticated book and song covers',
+    () async {
+      final audio = _Audio();
+      final state = _state(audio);
+      final handler = CroonMediaHandler()..attach(state);
+      addTearDown(state.dispose);
+      addTearDown(() => handler.detach(state));
+      final book = Work.fromJson({
+        ..._work('audiobook').toJson(),
+        'cover_path': 'cover',
+      });
+      await state.openWork(book, knownTracks: _tracks);
+      final bookItem = handler.mediaItem.value!;
+      expect(bookItem.artUri?.path, '/works/1/cover');
+      expect(bookItem.artUri?.hasQuery, isFalse);
+      expect(bookItem.artHeaders, {'Authorization': 'Bearer token'});
+
+      final song = Song.fromJson({
+        'id': 10,
+        'work_id': 2,
+        'title': 'Song',
+        'album_title': 'Album',
+        'track_cover': true,
+      });
+      await state.openSongs([song], 0, offset: Duration.zero);
+      expect(handler.mediaItem.value?.artUri?.path, '/tracks/10/cover');
+    },
+  );
+
+  test(
+    'a completed book chapter advances to a downloaded chapter without stopping the player',
+    () async {
+      final audio = _Audio();
+      final saved = <Position>[];
+      final state = _state(audio, saved: saved, storage: _Storage());
+      addTearDown(state.dispose);
+      final book = _work('audiobook');
+      await state.cache.enqueue(book, _tracks[1]);
+      await _until(() => state.cache.contains(_tracks[1].id));
+      await state.openWork(book, knownTracks: _tracks.take(2).toList());
+      final initialStops = audio.stops;
+
+      audio.end();
+
+      await _until(() => audio.loaded.length == 2 && audio.playing);
+      expect(state.currentTrack?.id, _tracks[1].id);
+      expect(audio.loaded.last, startsWith('/tmp/'));
+      expect(audio.position, Duration.zero);
+      expect(audio.stops, initialStops);
+      await _until(
+        () => saved.any(
+          (position) =>
+              position.trackId == _tracks[1].id &&
+              position.offsetMs == 0 &&
+              !position.finished,
+        ),
+      );
+    },
+  );
+
+  test(
+    'book resume skips read chapters and preserves explicit chapter playback',
+    () async {
+      final audio = _Audio();
+      final state = _state(
+        audio,
+        payload: (uri) => switch (uri.path) {
+          '/works/1/position' => {'track_id': 2, 'offset_ms': 25000},
+          '/works/1/read-marks' => {
+            'track_ids': [1, 2, 3],
+          },
+          _ => {},
+        },
+      );
+      addTearDown(state.dispose);
+      final book = _work('audiobook');
+      await state.openWork(book, knownTracks: _tracks);
+      expect(state.currentTrack?.id, 4);
+      expect(audio.position, Duration.zero);
+
+      await state.openWork(book, knownTracks: _tracks, requestedTrack: 2);
+      expect(state.currentTrack?.id, 2);
+      expect(audio.position, const Duration(seconds: 25));
+    },
+  );
 
   test(
     'skip settings preserve progress and leave very short tracks playable',
