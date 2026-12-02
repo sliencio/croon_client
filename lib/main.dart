@@ -1300,7 +1300,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     final seriesId = music ? null : w.collectionId;
                     final series = s.collections[seriesId];
                     final seriesTitle = series?['title'] as String?;
-                    final progress = w.shelfProgress;
+                    final progress = s.shelfProgressFor(w);
                     final fraction = progress?.fraction(w.trackCount);
                     return InkWell(
                       onTap: seriesId == null || seriesTitle == null
@@ -1938,6 +1938,7 @@ class WorkCover extends StatelessWidget {
   final double? progress;
   @override
   Widget build(BuildContext context) {
+    final fraction = progress;
     final artwork = offline
         ? _placeholder()
         : trackCoverId == null
@@ -1955,7 +1956,7 @@ class WorkCover extends StatelessWidget {
         color: context.colors.primaryContainer,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: progress == null
+      child: fraction == null
           ? artwork
           : Stack(
               fit: StackFit.expand,
@@ -1965,14 +1966,52 @@ class WorkCover extends StatelessWidget {
                   start: 0,
                   end: 0,
                   bottom: 0,
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.zero,
-                    trackGap: 0,
-                    stopIndicatorRadius: 0,
-                    backgroundColor: Colors.black54,
-                    color: context.colors.primaryFixedDim,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Color(0xbf000000)],
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: EdgeInsetsDirectional.fromSTEB(
+                              size != null && size! <= 52 ? 4 : 8,
+                              10,
+                              4,
+                              4,
+                            ),
+                            child: Text(
+                              fraction > 0 && fraction < .01
+                                  ? '<1%'
+                                  : '${(fraction * 100).floor()}%',
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: size != null && size! <= 52 ? 10 : 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          ExcludeSemantics(
+                            child: LinearProgressIndicator(
+                              value: fraction,
+                              minHeight: 4,
+                              borderRadius: BorderRadius.zero,
+                              trackGap: 0,
+                              stopIndicatorRadius: 0,
+                              backgroundColor: Colors.white24,
+                              color: context.colors.primaryFixedDim,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],

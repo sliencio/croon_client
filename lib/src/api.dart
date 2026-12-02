@@ -349,6 +349,8 @@ class ShelfProgress {
       offsetMs = (json['offset_ms'] as num?)?.toInt() ?? 0,
       finished = json['finished'] == true;
 
+  const ShelfProgress.playing(this.ordinal, this.offsetMs) : finished = false;
+
   final int ordinal, offsetMs;
   final bool finished;
 

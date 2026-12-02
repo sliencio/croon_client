@@ -463,18 +463,28 @@ class _SeriesPageState extends State<_SeriesPage> {
     body: _PagedLibraryList<Work>(
       load: _load,
       itemBuilder: (context, work) => ListTile(
-        leading: WorkCover(api: widget.state.api, work: work, size: 48),
+        leading: WorkCover(
+          api: widget.state.api,
+          work: work,
+          size: 48,
+          progress: widget.state
+              .shelfProgressFor(work)
+              ?.fraction(work.trackCount),
+        ),
         title: Text(
           bookName(work),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: Text(context.croonText("{0} 集", [work.trackCount])),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => WorkPage(state: widget.state, work: work),
-          ),
-        ),
+        onTap: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WorkPage(state: widget.state, work: work),
+            ),
+          );
+          if (context.mounted) await _PagedLibraryList.reload<Work>(context);
+        },
       ),
     ),
   );

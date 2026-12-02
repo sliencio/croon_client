@@ -51,6 +51,7 @@ void main() {
     final bar = tester.getRect(indicator);
     expect(bar.bottom, cover.bottom);
     expect(bar.width, cover.width);
+    expect(tester.getRect(find.text('25%')).bottom, lessThan(bar.top));
     expect(tester.widget<LinearProgressIndicator>(indicator).value, 0.25);
   });
 

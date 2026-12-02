@@ -389,6 +389,20 @@ class ClientState extends ChangeNotifier {
       _libraryFilter == (type: type, view: view, query: query, source: source);
   ({String type, String view, String query, int? source})? _libraryFilter;
 
+  ShelfProgress? shelfProgressFor(Work work) {
+    final track = currentTrack;
+    if (work.contentType == 'audiobook' &&
+        currentWork?.id == work.id &&
+        _trackReady &&
+        track != null) {
+      return ShelfProgress.playing(
+        track.ordinal > 0 ? track.ordinal : trackIndex + 1,
+        player.position.inMilliseconds,
+      );
+    }
+    return work.shelfProgress;
+  }
+
   void invalidateLibrary() {
     _libraryFilter = null;
     _libraryGeneration++;
