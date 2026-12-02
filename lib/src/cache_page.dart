@@ -112,6 +112,13 @@ class CachePage extends StatelessWidget {
                   _perform(context, () => cache.setPolicy(enabled: value)),
             ),
             SwitchListTile(
+              title: Text(context.croonText("加载完成后预缓存下一集")),
+              subtitle: Text(context.croonText("关闭自动缓存后续章节时，只预缓存下一集。")),
+              value: cache.prefetchNext,
+              onChanged: (value) =>
+                  _perform(context, () => cache.setPolicy(prefetchNext: value)),
+            ),
+            SwitchListTile(
               title: Text(context.croonText("允许使用蜂窝网络缓存")),
               subtitle: Text(context.croonText("Wi-Fi 和有线网络不受此设置限制。")),
               value: cache.allowCellular,

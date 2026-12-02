@@ -282,6 +282,43 @@ void main() {
     ]);
   });
 
+  test('仅预缓存下一集与多集自动缓存共用队列', () async {
+    final dir = await Directory.systemTemp.createTemp('croon-next-cache-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final network = _Network()..result = ConnectivityResult.ethernet;
+    addTearDown(network.updates.close);
+    final api = CroonApi(Uri.parse('https://example.com'))..member = {'id': 1};
+    addTearDown(api.close);
+    final requests = <String>[];
+    final cache = AudioCache(
+      api,
+      connectivity: network,
+      openStorage: (_) async => NativeCacheStorage(dir),
+      client: MockClient((request) async {
+        requests.add(request.url.path);
+        return http.Response.bytes(
+          [1, 2, 3],
+          200,
+          headers: {'content-type': 'audio/mpeg'},
+        );
+      }),
+    );
+    addTearDown(cache.dispose);
+    await cache.ready;
+    final chapters = [_track(1), _track(2, 2), _track(3, 3), _track(4, 4)];
+    await cache.setPolicy(prefetchNext: true);
+    cache.updatePlayback(_work(1, 'audiobook'), chapters, 0);
+    await _settle(cache);
+    expect(requests, ['/tracks/2/audio']);
+    await cache.setPolicy(enabled: true, count: 2);
+    await _settle(cache);
+    expect(requests, ['/tracks/2/audio', '/tracks/3/audio']);
+    await cache.setPolicy(enabled: false);
+    cache.updatePlayback(_work(1, 'audiobook'), chapters, 1);
+    await _settle(cache);
+    expect(requests, ['/tracks/2/audio', '/tracks/3/audio']);
+  });
+
   test('短响应不会变成可播放缓存', () async {
     final dir = await Directory.systemTemp.createTemp('croon-partial-test');
     addTearDown(() => dir.delete(recursive: true));

@@ -133,6 +133,7 @@ class _HistoryPage extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 isThreeLine: true,
+                trailing: _historyPosition(context, item),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -163,6 +164,32 @@ class _HistoryPage extends StatelessWidget {
 
 String _historyChapter(BuildContext context, RecentItem item) =>
     chapterLabel(context, item.chapterOrdinal);
+
+Widget? _historyPosition(BuildContext context, RecentItem item) {
+  if (item.position.trackId == null) return null;
+  final offset = item.position.offsetMs;
+  final duration = item.trackDurationMs ?? item.song?.durationMs ?? 0;
+  final label = context.croonText(
+    item.position.finished || (duration > 0 && offset >= duration)
+        ? "结尾位置"
+        : offset <= 0
+        ? "开头位置"
+        : duration > 0
+        ? "中途位置"
+        : "记录位置",
+  );
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.labelSmall),
+      Text(
+        formatDuration(Duration(milliseconds: offset)),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ],
+  );
+}
 
 IconData _deviceIcon(PlaybackDevice device) {
   final platform = device.platform.toLowerCase();
@@ -341,6 +368,7 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: _historyDetails(context, meta, item.position.device),
+      trailing: _historyPosition(context, item),
       onTap: () async {
         await _openRecent(context, widget.state, item, fromHistory: true);
         if (!context.mounted) return;

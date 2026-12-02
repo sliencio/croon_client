@@ -446,7 +446,7 @@ class _MiniSeekState extends State<_MiniSeek> {
                       : null,
                   onChangeEnd: (next) async {
                     setState(() => _drag = null);
-                    await s.player.seek(
+                    await s.seekTo(
                       Duration(milliseconds: (total * next).round()),
                     );
                     await s.saveProgress();

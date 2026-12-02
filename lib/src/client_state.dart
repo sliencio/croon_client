@@ -267,18 +267,42 @@ class ClientState extends ChangeNotifier {
   ChapterSkips chapterSkips = const ChapterSkips();
 
   int rewindSeconds = 30, forwardSeconds = 30;
+  int resumeAfterSeconds = 60, resumeRewindSeconds = 15;
+  Stopwatch? _pauseClock;
   static const _seekStepsKey = 'croon.seek_steps';
+  static const _resumeRewindKey = 'croon.resume_rewind';
 
   Future<void> _loadSeekSteps() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final resume = prefs.getStringList(_resumeRewindKey);
+      if (resume != null && resume.length == 2) {
+        resumeAfterSeconds = (int.tryParse(resume[0]) ?? 60).clamp(1, 3600);
+        resumeRewindSeconds = (int.tryParse(resume[1]) ?? 15).clamp(0, 120);
+      }
       final values = prefs.getStringList(_seekStepsKey);
       if (values != null && values.length == 2) {
         rewindSeconds = (int.tryParse(values[0]) ?? 30).clamp(1, 9999);
         forwardSeconds = (int.tryParse(values[1]) ?? 30).clamp(1, 9999);
-        notifyListeners();
       }
+      if (!_disposed) notifyListeners();
     } catch (_) {}
+  }
+
+  Future<void> setResumeRewind(int after, int rewind) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setStringList(_resumeRewindKey, ['$after', '$rewind'])) {
+      throw StateError(croonText("无法保存播放设置"));
+    }
+    if (_disposed) return;
+    resumeAfterSeconds = after;
+    resumeRewindSeconds = rewind;
+    notifyListeners();
+  }
+
+  Future<void> seekTo(Duration position) {
+    _pauseClock = null;
+    return player.seek(position);
   }
 
   Future<void> setSeekSteps(int rewind, int forward) async {
@@ -445,6 +469,7 @@ class ClientState extends ChangeNotifier {
           'offset': '$_libraryOffset',
           if (query.isNotEmpty) 'q': query,
           if (!artists) 'content_type': type,
+          if (type == 'audiobook') 'sort': 'recent',
           if (!artists && source != null) 'source_id': '$source',
         },
       );
@@ -478,13 +503,67 @@ class ClientState extends ChangeNotifier {
         );
         visible = counts.where((row) => row['track_count'] != 0).toList();
       }
+      final legacyShelf = type == 'audiobook' && result['sort'] != 'recent';
+      if (legacyShelf) {
+        bool isCurrent() => generation == _libraryGeneration && !_disposed;
+        if (!isCurrent()) return;
+        if ((result['total'] as num? ?? page.length) > page.length) {
+          visible =
+              (await api.listAll(
+                    '/works',
+                    'works',
+                    query: {
+                      'content_type': type,
+                      if (query.isNotEmpty) 'q': query,
+                      if (source != null) 'source_id': '$source',
+                    },
+                    isCurrent: isCurrent,
+                  ))
+                  .where(
+                    (row) =>
+                        (row['content_type'] ?? 'audiobook') == type &&
+                        (source == null || row['source_id'] == source),
+                  )
+                  .toList();
+        }
+        try {
+          final recent = await api.listAll(
+            '/recent',
+            'items',
+            pageSize: 100,
+            query: {'content_type': type},
+            isCurrent: isCurrent,
+          );
+          final remaining = {for (final row in visible) row['id']: row};
+          final ordered = <Map<String, dynamic>>[];
+          for (final item in recent) {
+            final work = item['work'];
+            final pos = item['position'];
+            if (work is! Map || pos is! Map) continue;
+            final row = remaining.remove(work['id']);
+            if (row != null) {
+              ordered.add({
+                ...row,
+                'shelf_progress': {
+                  ...pos,
+                  'chapter_ordinal': item['chapter_ordinal'],
+                },
+              });
+            }
+          }
+          visible = [...ordered, ...remaining.values];
+        } catch (_) {
+          // 旧服务端的收听记录暂时不可用时仍展示书架。
+        }
+      }
       if (generation != _libraryGeneration || _disposed) return;
       if (collectionRows != null) {
         collections = {for (final row in collectionRows) row['id'] as int: row};
       }
       _libraryOffset += page.length;
       libraryTotal = (result['total'] as num?)?.toInt() ?? _libraryOffset;
-      libraryHasMore = page.isNotEmpty && _libraryOffset < libraryTotal;
+      libraryHasMore =
+          !legacyShelf && page.isNotEmpty && _libraryOffset < libraryTotal;
       libraryRows = [...libraryRows, ...visible];
     } catch (e) {
       if (generation == _libraryGeneration) {
@@ -552,6 +631,7 @@ class ClientState extends ChangeNotifier {
   List<Track> tracks = [];
   final _queueWorks = <int, Work>{};
   final _musicPositions = <int, Position>{};
+  final _songOffsets = <int, int>{};
   int trackIndex = -1;
   Position position = Position();
   String? error;
@@ -935,6 +1015,7 @@ class ClientState extends ChangeNotifier {
         requestedTrack: requestedTrack,
         requestedOffset: requestedOffset,
         localOnly: localOnly,
+        resumeRequested: !pos.finished,
       );
     } finally {
       _endOpening(ticket);
@@ -964,6 +1045,8 @@ class ClientState extends ChangeNotifier {
     try {
       await stopPlayback();
       if (ticket != _openTicket) return;
+      final resume = offset ?? await _rememberedSongOffset(selected.track);
+      if (ticket != _openTicket || _disposed) return;
       _queueWorks
         ..clear()
         ..[selected.id] = work;
@@ -975,11 +1058,57 @@ class ClientState extends ChangeNotifier {
         songs.map((song) => song.track).toList(),
         Position(),
         requestedTrack: selected.id,
-        requestedOffset: offset,
+        requestedOffset: resume,
         localOnly: false,
       );
     } finally {
       _endOpening(ticket);
+    }
+  }
+
+  Future<Duration> _rememberedSongOffset(Track track) async {
+    var saved = _songOffsets[track.id];
+    if (saved == null && !offline) {
+      try {
+        final data = await api.list(
+          '/recent',
+          'items',
+          query: {
+            'content_type': 'music',
+            'track_id': '${track.id}',
+            'limit': '100',
+          },
+        );
+        for (final row in data) {
+          final position = row['position'];
+          if (position is Map && position['track_id'] == track.id) {
+            saved = (position['offset_ms'] as num?)?.toInt();
+            break;
+          }
+        }
+      } catch (_) {
+        // 读取历史失败时仍允许开始播放。
+      }
+    }
+    if (saved == null ||
+        saved <= 0 ||
+        (track.durationMs > 0 && saved >= track.durationMs)) {
+      return Duration.zero;
+    }
+    return Duration(milliseconds: saved);
+  }
+
+  Future<void> selectTrack(int index) async {
+    if (index < 0 || index >= tracks.length) return;
+    final chosen = tracks[index];
+    final request = _trackRequest;
+    final offset = currentWork?.contentType == 'music'
+        ? await _rememberedSongOffset(chosen)
+        : position.trackId == chosen.id && !position.finished
+        ? Duration(milliseconds: position.offsetMs)
+        : Duration.zero;
+    if (!_disposed && request == _trackRequest) {
+      await startTrack(index, resume: offset);
     }
   }
 
@@ -1036,6 +1165,7 @@ class ClientState extends ChangeNotifier {
       resume:
           requestedOffset ??
           ((requestedTrack == null || resumeRequested) &&
+                  !pos.finished &&
                   tracks[index].id == pos.trackId
               ? Duration(milliseconds: pos.offsetMs)
               : Duration.zero),
@@ -1058,6 +1188,7 @@ class ClientState extends ChangeNotifier {
     bool playWhenReady = true,
   }) async {
     if (_disposed || index < 0 || index >= tracks.length) return;
+    _pauseClock = null;
     final request = ++_trackRequest;
     if (_podcastPlayback?.episode != null) {
       await _podcastPlayback!.close();
@@ -1268,6 +1399,12 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> pausePlayback({bool waitForProgress = true}) async {
+    if (_trackReady &&
+        player.playing &&
+        player.processingState == ProcessingState.ready &&
+        currentWork?.contentType == 'audiobook') {
+      _pauseClock = Stopwatch()..start();
+    }
     _wantsPlayback = false;
     _bufferTimeout?.cancel();
     _bufferTimeout = null;
@@ -1282,6 +1419,7 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> stopPlayback() async {
+    _pauseClock = null;
     final saved = saveProgress();
     _wantsPlayback = false;
     ++_trackRequest;
@@ -1346,6 +1484,22 @@ class ClientState extends ChangeNotifier {
         saveOld: false,
       );
     } else {
+      final request = _trackRequest;
+      final paused = _pauseClock;
+      _pauseClock = null;
+      if (paused != null &&
+          resumeRewindSeconds > 0 &&
+          paused.elapsed >= Duration(seconds: resumeAfterSeconds)) {
+        final current = player.position;
+        final intro = chapterSkips.startAt(
+          Duration.zero,
+          player.duration ??
+              Duration(milliseconds: currentTrack?.durationMs ?? 0),
+        );
+        final target = current - Duration(seconds: resumeRewindSeconds);
+        if (current > intro) await player.seek(target < intro ? intro : target);
+      }
+      if (_disposed || request != _trackRequest) return;
       _wantsPlayback = true;
       await player.play();
     }
@@ -1449,6 +1603,7 @@ class ClientState extends ChangeNotifier {
       ),
     );
     if (_queueWorks.isNotEmpty) {
+      _songOffsets[track.id] = finished ? 0 : offset;
       if (offline || _localOnly) return _saveQueue;
       _saveQueue = _saveQueue.then((_) async {
         if (_disposed) return;

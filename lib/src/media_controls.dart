@@ -131,7 +131,7 @@ class CroonMediaHandler extends BaseAudioHandler {
   Future<void> seek(Duration position) async {
     final client = _client;
     if (client == null) return;
-    await client.player.seek(position);
+    await client.seekTo(position);
     await client.saveProgress();
   }
 

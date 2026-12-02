@@ -76,6 +76,7 @@ class AudioCache extends ChangeNotifier {
   bool _closed = false, _initialized = false;
   bool _connected = false, _cellular = false;
   bool autoEnabled = false;
+  bool prefetchNext = false;
   bool allowCellular = false;
   int episodeCount = 3;
   int autoLimitMiB = 1024;
@@ -210,6 +211,7 @@ class AudioCache extends ChangeNotifier {
       if (raw != null) {
         final data = jsonDecode(raw) as Map<String, dynamic>;
         autoEnabled = data['enabled'] == true;
+        prefetchNext = data['prefetch_next'] == true;
         allowCellular = data['allow_cellular'] == true;
         episodeCount = ((data['count'] as int?) ?? 3).clamp(1, 20);
         autoLimitMiB = (data['auto_limit_mib'] as int?) ?? 1024;
@@ -278,6 +280,7 @@ class AudioCache extends ChangeNotifier {
     if (storage == null) return Future.value();
     final snapshot = jsonEncode({
       'enabled': autoEnabled,
+      'prefetch_next': prefetchNext,
       'allow_cellular': allowCellular,
       'count': episodeCount,
       'auto_limit_mib': autoLimitMiB,
@@ -297,6 +300,7 @@ class AudioCache extends ChangeNotifier {
 
   Future<void> setPolicy({
     bool? enabled,
+    bool? prefetchNext,
     bool? allowCellular,
     int? count,
     int? limitMiB,
@@ -304,6 +308,7 @@ class AudioCache extends ChangeNotifier {
     await ready;
     if (!available || _closed) return;
     autoEnabled = enabled ?? autoEnabled;
+    this.prefetchNext = prefetchNext ?? this.prefetchNext;
     this.allowCellular = allowCellular ?? this.allowCellular;
     episodeCount = (count ?? episodeCount).clamp(1, 20);
     autoLimitMiB = (limitMiB ?? autoLimitMiB).clamp(128, 8192);
@@ -349,12 +354,12 @@ class AudioCache extends ChangeNotifier {
     if (!available || _closed) return;
     final work = _playingWork;
     final desired =
-        autoEnabled &&
+        (autoEnabled || prefetchNext) &&
             _connected &&
             !cellularBlocked &&
             work?.contentType == 'audiobook' &&
             _index >= 0
-        ? _tracks.skip(_index + 1).take(episodeCount).toList()
+        ? _tracks.skip(_index + 1).take(autoEnabled ? episodeCount : 1).toList()
         : <Track>[];
     final ids = desired.map((track) => track.id).toSet();
     for (final job in _pending.toList()) {

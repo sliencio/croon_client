@@ -246,6 +246,87 @@ class _PreferencesPage extends StatelessWidget {
   );
 }
 
+class _PlaybackPreferencesPage extends StatelessWidget {
+  const _PlaybackPreferencesPage({required this.state});
+
+  final ClientState state;
+
+  Future<void> _save(BuildContext context, int delay, int rewind) async {
+    try {
+      await state.setResumeRewind(delay, rewind);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("保存失败：{0}", [error]))),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(context.croonText("播放偏好"))),
+    body: ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => _SettingsList(
+        children: [
+          _SettingsGroup(
+            title: "有声书续播回退",
+            children: [
+              ListTile(
+                title: Text(context.croonText("暂停达到")),
+                trailing: _seconds(context, state.resumeAfterSeconds, [
+                  15,
+                  30,
+                  60,
+                  120,
+                  300,
+                ], (value) => _save(context, value, state.resumeRewindSeconds)),
+              ),
+              ListTile(
+                title: Text(context.croonText("续播时回退")),
+                trailing: _seconds(context, state.resumeRewindSeconds, [
+                  0,
+                  5,
+                  10,
+                  15,
+                  20,
+                  30,
+                  60,
+                ], (value) => _save(context, state.resumeAfterSeconds, value)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _seconds(
+    BuildContext context,
+    int current,
+    List<int> choices,
+    ValueChanged<int> change,
+  ) => DropdownButtonHideUnderline(
+    child: DropdownButton<int>(
+      value: current,
+      focusColor: Colors.transparent,
+      onChanged: (value) {
+        if (value != null) change(value);
+      },
+      items: [
+        for (final seconds in ({...choices, current}.toList()..sort()))
+          DropdownMenuItem(
+            value: seconds,
+            child: Text(
+              context.croonText(seconds == 0 ? "关闭" : "{0} 秒", [seconds]),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 class _AppearanceScope extends InheritedWidget {
   const _AppearanceScope({
     required this.mode,

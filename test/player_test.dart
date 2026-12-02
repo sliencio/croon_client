@@ -330,6 +330,67 @@ void main() {
     },
   );
 
+  test('续播按具体曲目读取进度，已播完的曲目从头播放', () async {
+    final audio = _Audio();
+    final queries = <String?>[];
+    final state = _state(
+      audio,
+      payload: (uri) {
+        if (uri.path == '/recent') {
+          final id = uri.queryParameters['track_id'];
+          queries.add(id);
+          return {
+            'items': [
+              {
+                'position': {
+                  'track_id': int.parse(id!),
+                  'offset_ms': id == '10' ? 67000 : 120000,
+                },
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    );
+    addTearDown(state.dispose);
+    final songs = [
+      for (final id in [10, 11])
+        Song.fromJson({
+          'id': id,
+          'work_id': 2,
+          'title': '歌曲 $id',
+          'duration_ms': 120000,
+        }),
+    ];
+    await state.openSongs(songs, 0);
+    expect(audio.position, const Duration(seconds: 67));
+    await state.openSongs(songs, 1);
+    expect(audio.position, Duration.zero);
+    expect(queries, ['10', '11']);
+  });
+
+  test('只有有声书实际暂停达到阈值时才回退，手动跳转后保留位置', () async {
+    final audio = _Audio();
+    final state = _state(audio);
+    addTearDown(state.dispose);
+    await state.setResumeRewind(1, 15);
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    await state.seekTo(const Duration(seconds: 45));
+    await state.pausePlayback();
+    await Future<void>.delayed(const Duration(milliseconds: 1050));
+    await state.togglePlayback();
+    expect(audio.position, const Duration(seconds: 30));
+
+    await state.pausePlayback();
+    await Future<void>.delayed(const Duration(milliseconds: 1050));
+    await state.seekTo(const Duration(seconds: 55));
+    await state.togglePlayback();
+    expect(audio.position, const Duration(seconds: 55));
+    await state.startTrack(1, resume: const Duration(seconds: 40));
+    expect(audio.position, const Duration(seconds: 40));
+  });
+
   test('移除当前缓存时切到在线音源，保留进度、暂停状态和失败时的缓存', () async {
     final audio = _Audio();
     final state = _state(audio, storage: _Storage());

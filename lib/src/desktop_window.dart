@@ -15,7 +15,7 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
   DesktopWindow._();
   static final instance = DesktopWindow._();
 
-  static const normalMinimum = Size(760, 520);
+  static const normalMinimum = Size(360, 520);
   static const miniSize = Size(560, 150);
   static const microSize = Size(300, 88);
   static const _closePreference = 'croon.desktopCloseBehavior';

@@ -307,6 +307,13 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           builder: (_) => WorkPage(state: s, work: work),
         ),
       );
+      if (mounted &&
+          tab == 1 &&
+          !_showPodcasts &&
+          contentType == 'audiobook' &&
+          !s.offline) {
+        unawaited(loadLibrary(reset: true));
+      }
     } catch (e) {
       if (mounted) tell(context.croonText("打开失败：{0}", [e]));
     }
@@ -335,8 +342,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               setState(() => tab = v);
               if (v == 1 &&
                   !_showPodcasts &&
-                  !s.libraryMatches(contentType, musicView, query, source)) {
-                loadLibrary();
+                  (contentType == 'audiobook' ||
+                      !s.libraryMatches(
+                        contentType,
+                        musicView,
+                        query,
+                        source,
+                      ))) {
+                loadLibrary(reset: contentType == 'audiobook');
               }
             },
             items: [
@@ -1287,6 +1300,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     final seriesId = music ? null : w.collectionId;
                     final series = s.collections[seriesId];
                     final seriesTitle = series?['title'] as String?;
+                    final progress = w.shelfProgress;
+                    final fraction = progress?.fraction(w.totalMs);
                     return InkWell(
                       onTap: seriesId == null || seriesTitle == null
                           ? () => open(w)
@@ -1324,6 +1339,30 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                               fontSize: 11,
                             ),
                           ),
+                          if (progress != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              progress.finished
+                                  ? context.croonText("已听完")
+                                  : [
+                                      if (progress.ordinal > 0)
+                                        chapterLabel(context, progress.ordinal),
+                                      formatDuration(
+                                        Duration(
+                                          milliseconds: progress.offsetMs,
+                                        ),
+                                      ),
+                                    ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (fraction != null)
+                              LinearProgressIndicator(
+                                value: fraction,
+                                minHeight: 3,
+                              ),
+                          ],
                         ],
                       ),
                     );
@@ -1621,6 +1660,16 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             ),
           ]),
         settingsGroup("偏好设置", [
+          entry(
+            Icons.play_circle_outline_rounded,
+            context.croonText("播放偏好"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => _PlaybackPreferencesPage(state: s),
+              ),
+            ),
+          ),
           entry(
             Icons.tune_rounded,
             context.croonText("外观与语言"),

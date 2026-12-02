@@ -109,7 +109,7 @@ class _PlayerPageState extends State<PlayerPage> {
             : null,
         onTap: () {
           Navigator.pop(sheet);
-          if (!selected) unawaited(_run(() => s.startTrack(i)));
+          if (!selected) unawaited(_run(() => s.selectTrack(i)));
         },
       );
     },
@@ -146,7 +146,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       saveOld: false,
                     );
                   } else {
-                    await s.player.seek(chapter.start);
+                    await s.seekTo(chapter.start);
                     await s.saveProgress();
                   }
                 }),
@@ -321,7 +321,7 @@ class _PlayerPageState extends State<PlayerPage> {
               if (id != s.currentTrack?.id || total <= 0) return;
               unawaited(
                 _run(() async {
-                  await s.player.seek(
+                  await s.seekTo(
                     Duration(milliseconds: (total * value).round()),
                   );
                   await s.saveProgress();
@@ -371,7 +371,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 0,
                 total,
               );
-              await s.player.seek(Duration(milliseconds: offset));
+              await s.seekTo(Duration(milliseconds: offset));
               await s.saveProgress();
             }),
       icon: seconds == 5 || seconds == 10 || seconds == 30
@@ -483,7 +483,7 @@ class _PlayerPageState extends State<PlayerPage> {
             key: ValueKey(track?.id),
             lyrics: s.lyrics,
             position: _position.value,
-            onSeek: (duration) => _run(() => s.player.seek(duration)),
+            onSeek: (duration) => _run(() => s.seekTo(duration)),
           )
         : WorkCover(
             api: s.api,

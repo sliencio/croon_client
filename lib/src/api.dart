@@ -317,11 +317,17 @@ class Work {
       contentType = (json['content_type'] ?? 'audiobook').toString(),
       cover = json['cover_path'] != null,
       trackCount = (json['track_count'] as num?)?.toInt() ?? 0,
-      totalMs = (json['total_ms'] as num?)?.toInt() ?? 0;
+      totalMs = (json['total_ms'] as num?)?.toInt() ?? 0,
+      shelfProgress = json['shelf_progress'] is Map
+          ? ShelfProgress(
+              Map<String, dynamic>.from(json['shelf_progress'] as Map),
+            )
+          : null;
   final int id, sourceId, trackCount, totalMs;
   final int? collectionId;
   final String title, author, narrator, summary, contentType;
   final bool cover;
+  final ShelfProgress? shelfProgress;
   Map<String, Object?> toJson() => {
     'id': id,
     'source_id': sourceId,
@@ -337,11 +343,30 @@ class Work {
   };
 }
 
+class ShelfProgress {
+  ShelfProgress(Map<String, dynamic> json)
+    : ordinal = (json['chapter_ordinal'] as num?)?.toInt() ?? 0,
+      offsetMs = (json['offset_ms'] as num?)?.toInt() ?? 0,
+      completedMs = (json['completed_ms'] as num?)?.toInt(),
+      finished = json['finished'] == true;
+
+  final int ordinal, offsetMs;
+  final int? completedMs;
+  final bool finished;
+
+  double? fraction(int totalMs) {
+    if (finished) return 1;
+    if (completedMs == null || totalMs <= 0) return null;
+    return ((completedMs! + offsetMs) / totalMs).clamp(0.0, 1.0);
+  }
+}
+
 class RecentItem {
   RecentItem.fromJson(
     Map<String, dynamic> json, {
     this.canLoadBookHistory = false,
   }) : chapter = (json['chapter'] as String?) ?? '',
+       trackDurationMs = (json['track_duration_ms'] as num?)?.toInt(),
        chapterOrdinal = (json['chapter_ordinal'] as num?)?.toInt(),
        work = Work.fromJson(Map<String, dynamic>.from(json['work'] as Map)),
        position = Position.fromJson(
@@ -356,6 +381,7 @@ class RecentItem {
   final Song? song;
   final String chapter;
   final int? chapterOrdinal;
+  final int? trackDurationMs;
   final bool canLoadBookHistory;
 }
 
