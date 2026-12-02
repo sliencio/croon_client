@@ -35,6 +35,25 @@ void main() {
     expect(ShelfProgress({'chapter_ordinal': 5}).fraction(0), isNull);
   });
 
+  testWidgets('书架进度条与封面底边重叠', (tester) async {
+    final api = CroonApi(Uri.parse('https://example.com'));
+    addTearDown(api.close);
+    final work = Work.fromJson({'id': 1, 'source_id': 2});
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: WorkCover(api: api, work: work, size: 120, progress: 0.25),
+        ),
+      ),
+    );
+    final cover = tester.getRect(find.byType(WorkCover));
+    final indicator = find.byType(LinearProgressIndicator);
+    final bar = tester.getRect(indicator);
+    expect(bar.bottom, cover.bottom);
+    expect(bar.width, cover.width);
+    expect(tester.widget<LinearProgressIndicator>(indicator).value, 0.25);
+  });
+
   test('登录后携带鉴权并解析真实作品', () async {
     final calls = <http.Request>[];
     final api = CroonApi(

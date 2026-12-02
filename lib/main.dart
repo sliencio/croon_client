@@ -1319,7 +1319,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: WorkCover(api: s.api, work: w),
+                            child: WorkCover(
+                              api: s.api,
+                              work: w,
+                              progress: fraction,
+                            ),
                           ),
                           const SizedBox(height: 7),
                           Text(
@@ -1357,11 +1361,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                            if (fraction != null)
-                              LinearProgressIndicator(
-                                value: fraction,
-                                minHeight: 3,
-                              ),
                           ],
                         ],
                       ),
@@ -1929,22 +1928,17 @@ class WorkCover extends StatelessWidget {
     this.size,
     this.trackCoverId,
     this.offline = false,
+    this.progress,
   });
   final CroonApi api;
   final Work work;
   final double? size;
   final int? trackCoverId;
   final bool offline;
+  final double? progress;
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      color: context.colors.primaryContainer,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: offline
+  Widget build(BuildContext context) {
+    final artwork = offline
         ? _placeholder()
         : trackCoverId == null
         ? _workArtwork(context)
@@ -1952,8 +1946,40 @@ class WorkCover extends StatelessWidget {
             context,
             '/tracks/$trackCoverId/cover',
             () => _workArtwork(context),
-          ),
-  );
+          );
+    return Container(
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: context.colors.primaryContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: progress == null
+          ? artwork
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                artwork,
+                PositionedDirectional(
+                  start: 0,
+                  end: 0,
+                  bottom: 0,
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    borderRadius: BorderRadius.zero,
+                    trackGap: 0,
+                    stopIndicatorRadius: 0,
+                    backgroundColor: Colors.black54,
+                    color: context.colors.primaryFixedDim,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
   Widget _image(
     BuildContext context,
     String path,
