@@ -211,6 +211,37 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  Future<void> _volume() => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (_) => AnimatedBuilder(
+      animation: s,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: context.croonText(s.volume > 0 ? "静音" : "取消静音"),
+              onPressed: () => unawaited(s.toggleMute()),
+              icon: Icon(
+                s.volume == 0
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+              ),
+            ),
+            Expanded(
+              child: Slider(
+                value: s.volume,
+                onChanged: s.applyVolume,
+                onChangeEnd: (value) => unawaited(s.setVolume(value)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _speed() => PopupMenuButton<double>(
     tooltip: context.croonText("播放倍速"),
     initialValue: s.bookSpeed,
@@ -266,6 +297,11 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         ] else
           _speed(),
+        _playerTool(
+          Icons.volume_up_outlined,
+          context.croonText("音量"),
+          _volume,
+        ),
         _playerTool(
           Icons.bedtime_outlined,
           !music && sleep != null

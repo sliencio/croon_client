@@ -2046,63 +2046,43 @@ class _VolumeControl extends StatelessWidget {
       ? Icons.volume_down_rounded
       : Icons.volume_up_rounded;
 
-  Future<void> _openSheet(BuildContext context) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (_) => ListenableBuilder(
-      listenable: state,
-      builder: (context, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-        child: Row(
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    menuChildren: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
               tooltip: context.croonText(state.volume > 0 ? "静音" : "取消静音"),
               onPressed: () => unawaited(state.toggleMute()),
               icon: Icon(_iconFor(state.volume)),
             ),
-            Expanded(
-              child: Slider(
-                value: state.volume,
-                onChanged: state.applyVolume,
-                onChangeEnd: (value) => unawaited(state.setVolume(value)),
+            // 竖向滑杆，窄屏弹出时也不占横向空间。
+            RotatedBox(
+              quarterTurns: 3,
+              child: SizedBox(
+                width: 132,
+                child: Slider(
+                  value: state.volume,
+                  onChanged: state.applyVolume,
+                  onChangeEnd: (value) => unawaited(state.setVolume(value)),
+                ),
               ),
             ),
           ],
         ),
       ),
+    ],
+    builder: (context, controller, _) => IconButton(
+      tooltip: context.croonText("音量"),
+      visualDensity: VisualDensity.compact,
+      onPressed: () =>
+          controller.isOpen ? controller.close() : controller.open(),
+      icon: Icon(_iconFor(state.volume), size: 22),
     ),
   );
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.sizeOf(context).width < 840) {
-      return IconButton(
-        tooltip: context.croonText("音量"),
-        visualDensity: VisualDensity.compact,
-        onPressed: () => unawaited(_openSheet(context)),
-        icon: Icon(_iconFor(state.volume), size: 22),
-      );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: context.croonText(state.volume > 0 ? "静音" : "取消静音"),
-          visualDensity: VisualDensity.compact,
-          onPressed: () => unawaited(state.toggleMute()),
-          icon: Icon(_iconFor(state.volume), size: 22),
-        ),
-        SizedBox(
-          width: 92,
-          child: Slider(
-            value: state.volume,
-            onChanged: state.applyVolume,
-            onChangeEnd: (value) => unawaited(state.setVolume(value)),
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 /// Thin playback progress along the bottom edge of the mini player.
