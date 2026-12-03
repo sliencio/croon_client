@@ -19,6 +19,7 @@ import 'src/media_controls.dart';
 import 'src/playback_device.dart';
 import 'src/podcast_playback.dart';
 import 'src/scrape_pages.dart';
+import 'src/scroll_top_title.dart';
 import 'src/saved_session.dart';
 import 'src/localization.dart';
 
@@ -260,6 +261,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   Timer? _searchDebounce;
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
+  final _libraryScroll = ScrollController();
   ClientState get s => widget.state;
   @override
   void initState() {
@@ -291,6 +293,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     _searchDebounce?.cancel();
     _search.dispose();
     _searchFocus.dispose();
+    _libraryScroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     s.dispose();
     super.dispose();
@@ -1063,9 +1066,13 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                ScrollTopTitle(
                   context.croonText("媒体库"),
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                  controller: _libraryScroll,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 typeSwitch(showPodcasts: true),
                 _libraryFilters(),
@@ -1101,6 +1108,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             child: RefreshIndicator(
               onRefresh: () => loadLibrary(reset: true),
               child: CustomScrollView(
+                controller: _libraryScroll,
                 slivers: [
                   SliverToBoxAdapter(
                     child: Padding(
@@ -2233,6 +2241,13 @@ class _WorkPageState extends State<WorkPage> {
   bool _starting = false, _editingMetadata = false;
   Object? _trackError;
   List<Map<String, dynamic>> _ebooks = [];
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   Future<void> _loadEbooks() async {
     final state = widget.state;
@@ -2683,7 +2698,7 @@ class _WorkPageState extends State<WorkPage> {
           ),
         ),
         appBar: AppBar(
-          title: Text(bookName(w)),
+          title: ScrollTopTitle(bookName(w), controller: _scroll),
           actions: [
             if (book && !s.offline && s.api.member?['admin'] == true)
               IconButton(
@@ -2880,7 +2895,10 @@ class _WorkPageState extends State<WorkPage> {
                 ),
               ),
             ];
-            return CustomScrollView(slivers: [...header, ...list]);
+            return CustomScrollView(
+              controller: _scroll,
+              slivers: [...header, ...list],
+            );
           },
         ),
       );
@@ -2914,6 +2932,13 @@ class _WorkListPageState extends State<WorkListPage> {
   late final works = [...widget.works];
   ClientState get state => widget.state;
   final removing = <int>{};
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   Future<void> remove(Work work) async {
     setState(() => removing.add(work.id));
@@ -2933,7 +2958,9 @@ class _WorkListPageState extends State<WorkListPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: AppBar(
+      title: ScrollTopTitle(widget.title, controller: _scroll),
+    ),
     body: works.isEmpty
         ? Center(
             child: Text(
@@ -2942,6 +2969,7 @@ class _WorkListPageState extends State<WorkListPage> {
             ),
           )
         : ListView.builder(
+            controller: _scroll,
             itemCount: works.length,
             itemBuilder: (context, i) {
               final work = works[i];
@@ -2980,6 +3008,13 @@ class BookmarksPage extends StatefulWidget {
 
 class _BookmarksPageState extends State<BookmarksPage> {
   late Future<List<Map<String, dynamic>>> future;
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
   void load() {
     final work = widget.work;
     future = work == null
@@ -2999,7 +3034,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.croonText("书签"))),
+    appBar: AppBar(
+      title: ScrollTopTitle(context.croonText("书签"), controller: _scroll),
+    ),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: future,
       builder: (context, snap) {
@@ -3020,6 +3057,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
             return Center(child: Text(context.croonText("暂无有声书")));
           }
           return ListView.builder(
+            controller: _scroll,
             itemCount: works.length,
             itemBuilder: (context, i) {
               final work = works[i];
@@ -3041,6 +3079,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
           return Center(child: Text(context.croonText("暂无书签")));
         }
         return ListView(
+          controller: _scroll,
           children: snap.data!
               .map(
                 (b) => ListTile(
@@ -3311,7 +3350,14 @@ class _SongListPageState extends State<SongListPage> {
   late final songs = [...widget.songs];
   bool editing = false, saving = false;
   final _selection = _SongSelection();
+  final _scroll = ScrollController();
   ClientState get state => widget.state;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   Future<void> change(Future<void> Function() action) async {
     if (saving) return;
@@ -3463,6 +3509,7 @@ class _SongListPageState extends State<SongListPage> {
                 ),
               Expanded(
                 child: ListView.builder(
+                  controller: _scroll,
                   itemCount: songs.length,
                   itemBuilder: (_, i) => row(i),
                 ),
@@ -3472,7 +3519,10 @@ class _SongListPageState extends State<SongListPage> {
     final onBack = widget.onBack;
     if (onBack == null) {
       return Scaffold(
-        appBar: AppBar(title: Text(widget.title), actions: actions),
+        appBar: AppBar(
+          title: ScrollTopTitle(widget.title, controller: _scroll),
+          actions: actions,
+        ),
         body: body,
         bottomNavigationBar: SafeArea(
           top: false,
@@ -3605,6 +3655,13 @@ Future<String?> _playlistTitle(
 
 class _PlaylistsPageState extends State<PlaylistsPage> {
   bool get music => widget.contentType == 'music';
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
   Future<void> create([Map<String, dynamic>? playlist]) async {
     final editing = playlist != null;
     final title = await _playlistTitle(
@@ -3785,7 +3842,10 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
       }
       return Scaffold(
         appBar: AppBar(
-          title: Text(context.croonText(music ? "歌单" : "书单")),
+          title: ScrollTopTitle(
+            context.croonText(music ? "歌单" : "书单"),
+            controller: _scroll,
+          ),
           actions: [
             IconButton(
               tooltip: context.croonText(music ? "新建歌单" : "新建书单"),
@@ -3794,7 +3854,9 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
             ),
           ],
         ),
-        body: tiles.isEmpty ? empty : ListView(children: tiles),
+        body: tiles.isEmpty
+            ? empty
+            : ListView(controller: _scroll, children: tiles),
       );
     },
   );
