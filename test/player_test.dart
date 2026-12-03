@@ -422,7 +422,10 @@ void main() {
 
       await _until(() => audio.loaded.length == 2 && audio.playing);
       expect(state.currentTrack?.id, _tracks[1].id);
-      expect(audio.loaded.last, startsWith('/tmp/'));
+      expect(
+        audio.loaded.last,
+        Uri.file('/tmp/${_tracks[1].id}.mp3').toFilePath(),
+      );
       expect(audio.position, Duration.zero);
       expect(audio.stops, initialStops);
       await _until(
@@ -880,6 +883,44 @@ void main() {
       expect(find.textContaining('.mp3'), findsNothing);
     },
   );
+
+  testWidgets('窄屏播放器在封面下方保留进度与章节入口', (tester) async {
+    final state = _state(_Audio())
+      ..currentWork = _work('audiobook')
+      ..tracks = _tracks
+      ..trackIndex = 0;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final size in [const Size(390, 844), const Size(360, 520)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(_PlayerFixture(state));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final immersive = find.byKey(const ValueKey('immersive-player'));
+      final cover = find.descendant(
+        of: immersive,
+        matching: find.byType(WorkCover),
+      );
+      expect(tester.getSize(cover).width, size.width);
+      final timeline = tester.getRect(find.byType(Slider));
+      final next = tester.getRect(find.byTooltip('下一章'));
+      expect(timeline.bottom, lessThan(next.top));
+      expect(next.bottom, lessThanOrEqualTo(size.height));
+      expect(find.text('章节目录').hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.text('章节目录'));
+    await tester.pumpAndSettle();
+    expect(find.text('第 2 集'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(720, 600);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('immersive-player')), findsNothing);
+    expect(find.byType(Slider), findsOneWidget);
+  });
 
   testWidgets('small desktop windows fit their sizes and show the chapter', (
     tester,

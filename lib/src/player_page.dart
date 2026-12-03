@@ -11,8 +11,17 @@ class PlayerPage extends StatefulWidget {
 enum _PlayerAction { settings }
 
 class _PlayerPageState extends State<PlayerPage> {
+  static const _immersiveSurface = Color(0xff14231f);
   bool _showLyrics = false;
   ClientState get s => widget.state;
+  bool get _immersive {
+    final size = MediaQuery.sizeOf(context);
+    return size.width < 720 ||
+        (!kIsWeb &&
+            !DesktopWindow.instance.supported &&
+            size.shortestSide < 600);
+  }
+
   late final _position = ValueNotifier(s.player.position);
   late final Listenable _changes = Listenable.merge([s, _position]);
   late final StreamSubscription<Duration> _positions;
@@ -259,12 +268,15 @@ class _PlayerPageState extends State<PlayerPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: context.colors.primary),
+          Icon(icon, color: _immersive ? Colors.white : context.colors.primary),
           const SizedBox(height: 4),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.colors.onSurface, fontSize: 12),
+            style: TextStyle(
+              color: _immersive ? Colors.white70 : context.colors.onSurface,
+              fontSize: 12,
+            ),
           ),
         ],
       ),
@@ -297,11 +309,7 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         ] else
           _speed(),
-        _playerTool(
-          Icons.volume_up_outlined,
-          context.croonText("音量"),
-          _volume,
-        ),
+        _playerTool(Icons.volume_up_outlined, context.croonText("音量"), _volume),
         _playerTool(
           Icons.bedtime_outlined,
           !music && sleep != null
@@ -338,12 +346,14 @@ class _PlayerPageState extends State<PlayerPage> {
     final remaining = Text(formatDuration(duration));
     return Column(
       children: [
-        // The track spans the full width so the buttons below line up with it.
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
             trackShape: const RoundedRectSliderTrackShape(),
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
             overlayShape: SliderComponentShape.noOverlay,
+            activeTrackColor: _immersive ? Colors.white : null,
+            inactiveTrackColor: _immersive ? Colors.white24 : null,
+            thumbColor: _immersive ? Colors.white : null,
           ),
           child: Slider(
             key: ValueKey(id),
@@ -473,27 +483,37 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Widget _controls(Work work, Track? track, bool music) {
     final details = music ? s.musicCaption : s.currentChapterLabel(context);
+    final immersive = _immersive;
+    final alignment = immersive ? TextAlign.start : TextAlign.center;
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: immersive
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
       children: [
         Text(
           music ? track?.title ?? work.title : bookLine(work),
-          textAlign: TextAlign.center,
+          textAlign: alignment,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: immersive ? Colors.white : null,
+          ),
         ),
         if (details.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               details,
-              textAlign: TextAlign.center,
+              textAlign: alignment,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: context.colors.onSurfaceVariant),
+              style: TextStyle(
+                color: immersive
+                    ? Colors.white70
+                    : context.colors.onSurfaceVariant,
+              ),
             ),
           ),
         if (s.waitingForPlayback)
@@ -508,7 +528,9 @@ class _PlayerPageState extends State<PlayerPage> {
           Text(
             issue,
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.colors.error),
+            style: TextStyle(
+              color: immersive ? const Color(0xffffb4ab) : context.colors.error,
+            ),
           ),
         const SizedBox(height: 8),
         _tools(music),
@@ -542,6 +564,84 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
   );
 
+  Widget _immersiveBody(Work work, Track? track, bool music) => LayoutBuilder(
+    key: const ValueKey('immersive-player'),
+    builder: (context, constraints) {
+      final height = constraints.maxHeight;
+      final showLyrics = music && _showLyrics;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!showLyrics)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: min(constraints.maxWidth * 1.24, height * .91),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ExcludeSemantics(
+                    child: WorkCover(
+                      api: s.api,
+                      work: work,
+                      size: constraints.maxWidth,
+                      offline: s.offline,
+                      trackCoverId: music ? s.musicCoverId : null,
+                      coverHash: music ? s.musicCoverHash : null,
+                      edgeToEdge: true,
+                    ),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x9906110e),
+                          Color(0x0006110e),
+                          _immersiveSurface,
+                        ],
+                        stops: [0, .27, 1],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showLyrics)
+                    Expanded(
+                      child: LyricsView(
+                        key: ValueKey(track?.id),
+                        lyrics: s.lyrics,
+                        position: _position.value,
+                        onSeek: (duration) => _run(() => s.seekTo(duration)),
+                      ),
+                    ),
+                  Flexible(
+                    flex: showLyrics ? 2 : 1,
+                    child: SingleChildScrollView(
+                      reverse: true,
+                      child: _controls(work, track, music),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _changes,
@@ -563,9 +663,25 @@ class _PlayerPageState extends State<PlayerPage> {
       }
       final track = s.currentTrack;
       final music = work.contentType == 'music';
-      return Scaffold(
+      final immersive = _immersive;
+      final page = Scaffold(
+        extendBodyBehindAppBar: immersive,
+        backgroundColor: immersive ? _immersiveSurface : null,
         appBar: AppBar(
-          title: Text(context.croonText(music ? "正在播放" : "正在听书")),
+          backgroundColor: immersive ? Colors.transparent : null,
+          foregroundColor: immersive ? Colors.white : null,
+          scrolledUnderElevation: immersive ? 0 : null,
+          systemOverlayStyle: immersive ? SystemUiOverlayStyle.light : null,
+          leading: immersive && Navigator.canPop(context)
+              ? IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  onPressed: () => Navigator.maybePop(context),
+                )
+              : null,
+          title: immersive
+              ? null
+              : Text(context.croonText(music ? "正在播放" : "正在听书")),
           actions: [
             if (DesktopWindow.instance.supported)
               PopupMenuButton<DesktopWindowMode>(
@@ -606,8 +722,6 @@ class _PlayerPageState extends State<PlayerPage> {
               constraints: const BoxConstraints(maxWidth: 520),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                // The progress bar sits right above the transport keys, so the
-                // two read as one control.
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -625,61 +739,70 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
         ),
-        body: SafeArea(
-          bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 640;
-                  final inset = constraints.maxWidth < 380 ? 12.0 : 24.0;
-                  final width = constraints.maxWidth - inset * 2;
-                  final height = constraints.maxHeight;
-                  final availableHeight = (height - 28).clamp(
-                    0.0,
-                    double.infinity,
-                  );
-                  final artRatio = !music && height < 600 ? .30 : .42;
-                  final artwork = wide
-                      ? min(width * .42, availableHeight.clamp(96.0, 330.0))
-                      : min(width, (height * artRatio).clamp(100.0, 320.0));
-                  final controls = _controls(work, track, music);
-                  final visual = _artwork(
-                    work,
-                    track,
-                    !wide && music && _showLyrics ? width : artwork,
-                    music ? artwork : artwork * 1.08,
-                    music,
-                  );
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(inset, 12, inset, 16),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: availableHeight),
-                      child: wide
-                          ? Row(
+        body: immersive
+            ? _immersiveBody(work, track, music)
+            : SafeArea(
+                bottom: false,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        const inset = 24.0;
+                        final width = constraints.maxWidth - inset * 2;
+                        final height = constraints.maxHeight;
+                        final availableHeight = (height - 28).clamp(
+                          0.0,
+                          double.infinity,
+                        );
+                        final artwork = min(
+                          width * .42,
+                          availableHeight.clamp(96.0, 330.0),
+                        );
+                        final controls = _controls(work, track, music);
+                        final visual = _artwork(
+                          work,
+                          track,
+                          artwork,
+                          music ? artwork : artwork * 1.08,
+                          music,
+                        );
+                        return SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(inset, 12, inset, 16),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: availableHeight,
+                            ),
+                            child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 visual,
                                 const SizedBox(width: 32),
                                 Expanded(child: controls),
                               ],
-                            )
-                          : Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                visual,
-                                SizedBox(height: height < 600 ? 14 : 22),
-                                controls,
-                              ],
                             ),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
+                  ),
+                ),
               ),
-            ),
+      );
+      if (!immersive) return page;
+      return Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: Color(0xffb1e1cc),
+            onPrimary: Color(0xff14231f),
+            surface: _immersiveSurface,
+          ),
+          textTheme: Theme.of(context).textTheme.apply(
+            bodyColor: Colors.white,
+            displayColor: Colors.white,
           ),
         ),
+        child: page,
       );
     },
   );

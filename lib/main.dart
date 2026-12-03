@@ -2149,6 +2149,7 @@ class WorkCover extends StatelessWidget {
     this.coverHash,
     this.offline = false,
     this.progress,
+    this.edgeToEdge = false,
   });
   final CroonApi api;
   final Work work;
@@ -2159,6 +2160,7 @@ class WorkCover extends StatelessWidget {
   final String? coverHash;
   final bool offline;
   final double? progress;
+  final bool edgeToEdge;
   @override
   Widget build(BuildContext context) {
     final fraction = progress;
@@ -2178,7 +2180,9 @@ class WorkCover extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: context.colors.primaryContainer,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: edgeToEdge
+            ? BorderRadius.zero
+            : BorderRadius.circular(10),
       ),
       child: fraction == null
           ? artwork
@@ -2269,7 +2273,11 @@ class WorkCover extends StatelessWidget {
         work.contentType == 'music'
             ? Icons.music_note
             : Icons.menu_book_outlined,
-        size: size == null ? 40 : size! * .48,
+        size: edgeToEdge
+            ? 74
+            : size == null
+            ? 40
+            : size! * .48,
         color: context.colors.onPrimaryContainer,
       ),
     ),
