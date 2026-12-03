@@ -425,6 +425,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         bottomNavigationBar: NavigationBar(
           selectedIndex: index,
           onDestinationSelected: onSelect,
+          // 底部页签贴近屏幕下沿，高度收窄，避免底部空出一大块。
+          height: 58,
+          labelPadding: const EdgeInsets.only(top: 2),
           backgroundColor: context.colors.surfaceContainerLow,
           indicatorColor: context.colors.secondaryContainer,
           destinations: [
@@ -1061,10 +1064,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               children: [
                 Text(
                   context.croonText("媒体库"),
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
                 ),
                 typeSwitch(showPodcasts: true),
                 _libraryFilters(),
@@ -1138,286 +1138,306 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-            if (s.libraryLoading && s.libraryRows.isEmpty)
-              const SliverFillRemaining(
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (s.libraryError != null && s.libraryRows.isEmpty)
-              const SliverToBoxAdapter()
-            else if (showPlaylists)
-              SliverToBoxAdapter(
-                child: PlaylistsPage(
-                  state: s,
-                  contentType: 'music',
-                  query: query,
-                  onOpen: (playlist) => _openMusicDetail(
-                    '${playlist['title']}',
-                    () async => (await s.api.list(
-                      '/playlists/${playlist['id']}',
-                      'songs',
-                    )).map(Song.fromJson).toList(),
-                    playlistId: playlist['id'] as int,
-                  ),
-                ),
-              )
-            else if (showSongs)
-              filteredSongs.isEmpty
-                  ? SliverToBoxAdapter(
-                      child: Center(
-                        child: Text(
-                          context.croonText("暂无歌曲"),
-                          style: TextStyle(
-                            color: context.colors.onSurfaceVariant,
-                          ),
+                  if (s.libraryLoading && s.libraryRows.isEmpty)
+                    const SliverFillRemaining(
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (s.libraryError != null && s.libraryRows.isEmpty)
+                    const SliverToBoxAdapter()
+                  else if (showPlaylists)
+                    SliverToBoxAdapter(
+                      child: PlaylistsPage(
+                        state: s,
+                        contentType: 'music',
+                        query: query,
+                        onOpen: (playlist) => _openMusicDetail(
+                          '${playlist['title']}',
+                          () async => (await s.api.list(
+                            '/playlists/${playlist['id']}',
+                            'songs',
+                          )).map(Song.fromJson).toList(),
+                          playlistId: playlist['id'] as int,
                         ),
                       ),
                     )
-                  : SliverList.builder(
-                      itemCount: filteredSongs.length,
-                      itemBuilder: (context, i) {
-                        final song = filteredSongs[i], album = song.albumWork;
-                        return ListTile(
-                          selected: _songSelection.ids.contains(song.id),
-                          leading: _songSelection.active
-                              ? _songSelection.checkbox(
-                                  context,
-                                  song.id,
-                                  song.title,
-                                  setState,
-                                )
-                              : WorkCover(
-                                  api: s.api,
-                                  work: album,
-                                  size: 48,
-                                  trackCoverId: song.trackCover
-                                      ? song.id
-                                      : null,
-                                ),
-                          title: Text(song.title),
-                          subtitle: Text(
-                            '${song.artist.isEmpty ? context.croonText("未知歌手") : song.artist} · ${song.album}',
-                          ),
-                          trailing: _songSelection.active
-                              ? null
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    TrackCacheButton(
-                                      state: s,
-                                      work: album,
-                                      track: song.track,
-                                    ),
-                                    SongActions(state: s, song: song),
-                                  ],
-                                ),
-                          onTap: _songSelection.active
-                              ? () => setState(
-                                  () => _songSelection.toggle(song.id),
-                                )
-                              : () => _playLibrarySongs(filteredSongs, i),
-                        );
-                      },
-                    )
-            else if (showArtists)
-              filteredArtists.isEmpty
-                  ? SliverToBoxAdapter(
-                      child: Center(
-                        child: Text(
-                          context.croonText("暂无歌手"),
-                          style: TextStyle(
-                            color: context.colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    )
-                  : SliverList.builder(
-                      itemCount: filteredArtists.length,
-                      itemBuilder: (context, i) {
-                        final artist = filteredArtists[i];
-                        final name = '${artist['name'] ?? ''}';
-                        return ListTile(
-                          leading: const CircleAvatar(
-                            child: Icon(Icons.person_outline),
-                          ),
-                          title: Text(
-                            name.isEmpty ? context.croonText("未知歌手") : name,
-                          ),
-                          subtitle: Text(
-                            context.croonText("{0} 张专辑 · {1} 首歌", [
-                              artist['album_count'],
-                              artist['track_count'],
-                            ]),
-                          ),
-                          onTap: () => _openMusicDetail(
-                            name.isEmpty ? context.croonText("未知歌手") : name,
-                            () => s.artistSongs(name, source),
-                          ),
-                        );
-                      },
-                    )
-            else if (showAlbums && filteredAlbums.isNotEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: c.maxWidth >= 840 ? 190 : 150,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    mainAxisExtent: c.maxWidth >= 840 ? 235 : 205,
-                  ),
-                  itemCount: filteredAlbums.length,
-                  itemBuilder: (context, i) {
-                    final album = filteredAlbums[i];
-                    final first = album.first;
-                    final cover = album.cover;
-                    final title = first.album.isEmpty
-                        ? context.croonText("未知专辑")
-                        : first.album;
-                    final artist = album.artist.isEmpty
-                        ? context.croonText("未知歌手")
-                        : album.artist;
-                    return InkWell(
-                      onTap: () => _openMusicDetail(
-                        title,
-                        () => s.albumSongs(first, source),
-                        album: album,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: WorkCover(
-                              api: s.api,
-                              work: cover.albumWork,
-                              trackCoverId: cover.trackCover ? cover.id : null,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            '$artist · ${context.croonText("{0} 首歌曲", [album.songs.length])}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              )
-            else if (filteredWorks.isEmpty)
-              SliverToBoxAdapter(
-                child: Center(
-                  child: Text(
-                    context.croonText("暂无作品"),
-                    style: TextStyle(color: context.colors.onSurfaceVariant),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: c.maxWidth >= 840 ? 190 : 150,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    mainAxisExtent: c.maxWidth >= 840 ? 235 : 205,
-                  ),
-                  itemCount: shelf.length,
-                  itemBuilder: (context, i) {
-                    final w = shelf[i];
-                    final seriesId = music ? null : w.collectionId;
-                    final series = s.collections[seriesId];
-                    final seriesTitle = series?['title'] as String?;
-                    final progress = s.shelfProgressFor(w);
-                    final fraction = progress?.fraction(w.trackCount);
-                    return InkWell(
-                      onTap: seriesId == null || seriesTitle == null
-                          ? () => open(w)
-                          : () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => _SeriesPage(
-                                  state: s,
-                                  id: seriesId,
-                                  title: seriesTitle,
-                                  sourceId: source,
+                  else if (showSongs)
+                    filteredSongs.isEmpty
+                        ? SliverToBoxAdapter(
+                            child: Center(
+                              child: Text(
+                                context.croonText("暂无歌曲"),
+                                style: TextStyle(
+                                  color: context.colors.onSurfaceVariant,
                                 ),
                               ),
                             ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: WorkCover(
-                              api: s.api,
-                              work: w,
-                              progress: fraction,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            seriesTitle ?? bookName(w),
-                            maxLines: music ? 2 : 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            seriesTitle == null
-                                ? w.author
-                                : context.croonText("系列"),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.colors.onSurfaceVariant,
-                              fontSize: 11,
-                            ),
-                          ),
-                          if (progress != null) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              progress.finished
-                                  ? context.croonText("已听完")
-                                  : [
-                                      if (progress.ordinal > 0)
-                                        chapterLabel(context, progress.ordinal),
-                                      formatDuration(
-                                        Duration(
-                                          milliseconds: progress.offsetMs,
-                                        ),
+                          )
+                        : SliverList.builder(
+                            itemCount: filteredSongs.length,
+                            itemBuilder: (context, i) {
+                              final song = filteredSongs[i],
+                                  album = song.albumWork;
+                              return ListTile(
+                                selected: _songSelection.ids.contains(song.id),
+                                leading: _songSelection.active
+                                    ? _songSelection.checkbox(
+                                        context,
+                                        song.id,
+                                        song.title,
+                                        setState,
+                                      )
+                                    : WorkCover(
+                                        api: s.api,
+                                        work: album,
+                                        size: 48,
+                                        trackCoverId: song.trackCover
+                                            ? song.id
+                                            : null,
                                       ),
-                                    ].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall,
+                                title: Text(song.title),
+                                subtitle: Text(
+                                  '${song.artist.isEmpty ? context.croonText("未知歌手") : song.artist} · ${song.album}',
+                                ),
+                                trailing: _songSelection.active
+                                    ? null
+                                    : Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          TrackCacheButton(
+                                            state: s,
+                                            work: album,
+                                            track: song.track,
+                                          ),
+                                          SongActions(state: s, song: song),
+                                        ],
+                                      ),
+                                onTap: _songSelection.active
+                                    ? () => setState(
+                                        () => _songSelection.toggle(song.id),
+                                      )
+                                    : () => _playLibrarySongs(filteredSongs, i),
+                              );
+                            },
+                          )
+                  else if (showArtists)
+                    filteredArtists.isEmpty
+                        ? SliverToBoxAdapter(
+                            child: Center(
+                              child: Text(
+                                context.croonText("暂无歌手"),
+                                style: TextStyle(
+                                  color: context.colors.onSurfaceVariant,
+                                ),
+                              ),
                             ),
-                          ],
-                        ],
+                          )
+                        : SliverList.builder(
+                            itemCount: filteredArtists.length,
+                            itemBuilder: (context, i) {
+                              final artist = filteredArtists[i];
+                              final name = '${artist['name'] ?? ''}';
+                              return ListTile(
+                                leading: const CircleAvatar(
+                                  child: Icon(Icons.person_outline),
+                                ),
+                                title: Text(
+                                  name.isEmpty
+                                      ? context.croonText("未知歌手")
+                                      : name,
+                                ),
+                                subtitle: Text(
+                                  context.croonText("{0} 张专辑 · {1} 首歌", [
+                                    artist['album_count'],
+                                    artist['track_count'],
+                                  ]),
+                                ),
+                                onTap: () => _openMusicDetail(
+                                  name.isEmpty
+                                      ? context.croonText("未知歌手")
+                                      : name,
+                                  () => s.artistSongs(name, source),
+                                ),
+                              );
+                            },
+                          )
+                  else if (showAlbums && filteredAlbums.isNotEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: c.maxWidth >= 840 ? 190 : 150,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          mainAxisExtent: c.maxWidth >= 840 ? 235 : 205,
+                        ),
+                        itemCount: filteredAlbums.length,
+                        itemBuilder: (context, i) {
+                          final album = filteredAlbums[i];
+                          final first = album.first;
+                          final cover = album.cover;
+                          final title = first.album.isEmpty
+                              ? context.croonText("未知专辑")
+                              : first.album;
+                          final artist = album.artist.isEmpty
+                              ? context.croonText("未知歌手")
+                              : album.artist;
+                          return InkWell(
+                            onTap: () => _openMusicDetail(
+                              title,
+                              () => s.albumSongs(first, source),
+                              album: album,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: WorkCover(
+                                    api: s.api,
+                                    work: cover.albumWork,
+                                    trackCoverId: cover.trackCover
+                                        ? cover.id
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '$artist · ${context.croonText("{0} 首歌曲", [album.songs.length])}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-              ),
-            if (s.libraryError != null || s.libraryHasMore)
-              SliverToBoxAdapter(
-                child: Center(
-                  child: TextButton(
-                    onPressed: s.libraryLoading ? null : () => loadLibrary(),
-                    child: Text(
-                      s.libraryError ??
-                          (s.libraryLoading
-                              ? context.croonText("正在加载…")
-                              : context.croonText("加载更多")),
+                    )
+                  else if (filteredWorks.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Center(
+                        child: Text(
+                          context.croonText("暂无作品"),
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: c.maxWidth >= 840 ? 190 : 150,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          mainAxisExtent: c.maxWidth >= 840 ? 235 : 205,
+                        ),
+                        itemCount: shelf.length,
+                        itemBuilder: (context, i) {
+                          final w = shelf[i];
+                          final seriesId = music ? null : w.collectionId;
+                          final series = s.collections[seriesId];
+                          final seriesTitle = series?['title'] as String?;
+                          final progress = s.shelfProgressFor(w);
+                          final fraction = progress?.fraction(w.trackCount);
+                          return InkWell(
+                            onTap: seriesId == null || seriesTitle == null
+                                ? () => open(w)
+                                : () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => _SeriesPage(
+                                        state: s,
+                                        id: seriesId,
+                                        title: seriesTitle,
+                                        sourceId: source,
+                                      ),
+                                    ),
+                                  ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: WorkCover(
+                                    api: s.api,
+                                    work: w,
+                                    progress: fraction,
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Text(
+                                  seriesTitle ?? bookName(w),
+                                  maxLines: music ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  seriesTitle == null
+                                      ? w.author
+                                      : context.croonText("系列"),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: context.colors.onSurfaceVariant,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                if (progress != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    progress.finished
+                                        ? context.croonText("已听完")
+                                        : [
+                                            if (progress.ordinal > 0)
+                                              chapterLabel(
+                                                context,
+                                                progress.ordinal,
+                                              ),
+                                            formatDuration(
+                                              Duration(
+                                                milliseconds: progress.offsetMs,
+                                              ),
+                                            ),
+                                          ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                ),
-              ),
+                  if (s.libraryError != null || s.libraryHasMore)
+                    SliverToBoxAdapter(
+                      child: Center(
+                        child: TextButton(
+                          onPressed: s.libraryLoading
+                              ? null
+                              : () => loadLibrary(),
+                          child: Text(
+                            s.libraryError ??
+                                (s.libraryLoading
+                                    ? context.croonText("正在加载…")
+                                    : context.croonText("加载更多")),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1880,8 +1900,7 @@ class _AudioPlaybackBar extends StatelessWidget {
           ? state.openingTrackTitle
           : state.currentTrack?.title;
       final music = work.contentType == 'music';
-      final canSkip =
-          !state.opening && !loading && state.tracks.length > 1;
+      final canSkip = !state.opening && !loading && state.tracks.length > 1;
       final canPrevious = canSkip && state.trackIndex > 0;
       final canNext = canSkip && state.trackIndex + 1 < state.tracks.length;
       Future<void> skip(int delta) async {
@@ -2578,9 +2597,7 @@ class _WorkPageState extends State<WorkPage> {
   Future<void> openPlayer() async {
     await Navigator.push(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => PlayerPage(state: widget.state),
-      ),
+      MaterialPageRoute<void>(builder: (_) => PlayerPage(state: widget.state)),
     );
     if (!mounted) return;
     await widget.state.saveProgress();

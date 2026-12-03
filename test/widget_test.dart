@@ -1004,6 +1004,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
+    // 底部页签保持紧凑，避免在屏幕下沿浪费空间。
+    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(bar.height, 58);
+    expect(bar.labelPadding, const EdgeInsets.only(top: 2));
   });
 
   testWidgets('桌面小窗切换后进度条仍有 Overlay', (tester) async {
