@@ -321,6 +321,7 @@ class Work {
       summary = (json['summary'] ?? '').toString(),
       contentType = (json['content_type'] ?? 'audiobook').toString(),
       cover = json['cover_path'] != null,
+      coverHash = (json['cover_hash'] ?? '').toString(),
       trackCount = (json['track_count'] as num?)?.toInt() ?? 0,
       totalMs = (json['total_ms'] as num?)?.toInt() ?? 0,
       shelfProgress = json['shelf_progress'] is Map
@@ -332,6 +333,9 @@ class Work {
   final int? collectionId;
   final String title, author, narrator, summary, contentType;
   final bool cover;
+
+  /// 封面内容指纹。图片没变就一直用它做缓存键。
+  final String coverHash;
   final ShelfProgress? shelfProgress;
   Map<String, Object?> toJson() => {
     'id': id,
@@ -343,6 +347,7 @@ class Work {
     'summary': summary,
     'content_type': contentType,
     'cover_path': cover ? 'available' : null,
+    if (coverHash.isNotEmpty) 'cover_hash': coverHash,
     'track_count': trackCount,
     'total_ms': totalMs,
   };
@@ -403,9 +408,11 @@ class Song {
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
       trackCover = json['track_cover'] == true,
-      albumCover = json['cover_path'] != null;
+      albumCover = json['cover_path'] != null,
+      coverHash = (json['cover_hash'] ?? '').toString();
   final int id, workId, durationMs, ordinal;
   final bool trackCover, albumCover;
+  final String coverHash;
   String get albumGroup => albumKey.isEmpty ? 'directory:$workId' : albumKey;
   Work get albumWork => Work.fromJson({
     'id': workId,
@@ -414,6 +421,7 @@ class Song {
     'author': artist,
     'content_type': 'music',
     'cover_path': albumCover ? 'available' : null,
+    'cover_hash': coverHash,
   });
   Track get track => Track.fromJson({
     'id': id,

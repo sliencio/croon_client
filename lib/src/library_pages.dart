@@ -126,6 +126,7 @@ class _HistoryPage extends StatelessWidget {
                   work: item.work,
                   size: 48,
                   trackCoverId: song?.trackCover == true ? song!.id : null,
+                  coverHash: song?.trackCover == true ? song!.coverHash : null,
                 ),
                 title: Text(
                   song?.title ?? item.work.title,

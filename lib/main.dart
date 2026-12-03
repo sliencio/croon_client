@@ -13,6 +13,7 @@ import 'src/client_state.dart';
 import 'src/cache_page.dart';
 import 'src/chapter_label.dart';
 import 'src/chapter_playback.dart';
+import 'src/cover_image.dart';
 import 'src/desktop_window.dart';
 import 'src/media_controls.dart';
 import 'src/playback_device.dart';
@@ -640,6 +641,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   work: latest,
                   size: 68,
                   trackCoverId: song?.trackCover == true ? song!.id : null,
+                  coverHash: song?.trackCover == true ? song!.coverHash : null,
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -803,6 +805,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         work: item.work,
         size: 48,
         trackCoverId: song?.trackCover == true ? song!.id : null,
+        coverHash: song?.trackCover == true ? song!.coverHash : null,
       ),
       title: Text(
         music ? song?.title ?? item.work.title : bookName(item.work),
@@ -1296,6 +1299,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                     work: cover.albumWork,
                                     trackCoverId: cover.trackCover
                                         ? cover.id
+                                        : null,
+                                    coverHash: cover.trackCover
+                                        ? cover.coverHash
                                         : null,
                                   ),
                                 ),
@@ -2072,6 +2078,7 @@ class WorkCover extends StatelessWidget {
     required this.work,
     this.size,
     this.trackCoverId,
+    this.coverHash,
     this.offline = false,
     this.progress,
   });
@@ -2079,6 +2086,9 @@ class WorkCover extends StatelessWidget {
   final Work work;
   final double? size;
   final int? trackCoverId;
+
+  /// 单曲封面的内容指纹；为空时退回作品封面自己的指纹。
+  final String? coverHash;
   final bool offline;
   final double? progress;
   @override
@@ -2091,6 +2101,7 @@ class WorkCover extends StatelessWidget {
         : _image(
             context,
             '/tracks/$trackCoverId/cover',
+            coverHash ?? '',
             () => _workArtwork(context),
           );
     return Container(
@@ -2167,19 +2178,20 @@ class WorkCover extends StatelessWidget {
   Widget _image(
     BuildContext context,
     String path,
+    String hash,
     Widget Function() fallback,
-  ) => Image.network(
-    api.uri(path).toString(),
+  ) => coverImage(
+    url: api.uri(path, hash.isEmpty ? null : {'v': hash}).toString(),
     headers: api.authorization,
     fit: BoxFit.cover,
+    fallback: fallback,
     cacheWidth: size == null || kIsWeb
         ? null
         : (size! * MediaQuery.devicePixelRatioOf(context)).ceil(),
-    errorBuilder: (_, _, _) => fallback(),
   );
 
   Widget _workArtwork(BuildContext context) => work.cover
-      ? _image(context, '/works/${work.id}/cover', _placeholder)
+      ? _image(context, '/works/${work.id}/cover', work.coverHash, _placeholder)
       : _placeholder();
 
   Widget _placeholder() => Builder(
@@ -3313,6 +3325,7 @@ class _SongListPageState extends State<SongListPage> {
               work: work,
               size: 44,
               trackCoverId: song.trackCover ? song.id : null,
+              coverHash: song.trackCover ? song.coverHash : null,
             ),
       selected: _selection.ids.contains(song.id),
       title: Text(song.title),
