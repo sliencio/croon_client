@@ -1,6 +1,9 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "音量": "Volume",
+    "静音": "Mute",
+    "取消静音": "Unmute",
     "刮削与插件": "Scraping & plugins",
     "刮削": "Scrape",
     "插件": "Plugins",
@@ -419,6 +422,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "音量": "Volumen",
+    "静音": "Silenciar",
+    "取消静音": "Activar sonido",
     "刮削与插件": "Raspado y complementos",
     "刮削": "Raspar",
     "插件": "Complementos",
@@ -768,6 +774,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "音量": "वॉल्यूम",
+    "静音": "म्यूट करें",
+    "取消静音": "अनम्यूट करें",
     "刮削与插件": "स्क्रैपिंग और प्लगइन",
     "刮削": "स्क्रैप करें",
     "插件": "प्लगइन",
@@ -1111,6 +1120,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "音量": "مستوى الصوت",
+    "静音": "كتم الصوت",
+    "取消静音": "إلغاء كتم الصوت",
     "刮削与插件": "الحك والملحقات",
     "刮削": "حك",
     "插件": "الملحقات",
@@ -1452,6 +1464,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "音量": "Volume",
+    "静音": "Muet",
+    "取消静音": "Rétablir le son",
     "刮削与插件": "Scraping et extensions",
     "刮削": "Scraper",
     "插件": "Extensions",
@@ -1806,6 +1821,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "音量": "Volume",
+    "静音": "Silenciar",
+    "取消静音": "Ativar som",
     "刮削与插件": "Raspagem e plugins",
     "刮削": "Raspar",
     "插件": "Plugins",
@@ -2152,6 +2170,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "音量": "Громкость",
+    "静音": "Без звука",
+    "取消静音": "Включить звук",
     "刮削与插件": "Скрейпинг и плагины",
     "刮削": "Скрейпить",
     "插件": "Плагины",
@@ -2497,6 +2518,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "音量": "音量",
+    "静音": "ミュート",
+    "取消静音": "ミュート解除",
     "刮削与插件": "スクレイピングとプラグイン",
     "刮削": "スクレイピング",
     "插件": "プラグイン",
@@ -2826,6 +2850,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "音量": "Lautstärke",
+    "静音": "Stummschalten",
+    "取消静音": "Ton einschalten",
     "刮削与插件": "Scraping & Plugins",
     "刮削": "Scrapen",
     "插件": "Plugins",
@@ -3181,6 +3208,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "音量": "音量",
+    "静音": "靜音",
+    "取消静音": "取消靜音",
     "刮削与插件": "刮削與外掛",
     "刮削": "刮削",
     "插件": "外掛",

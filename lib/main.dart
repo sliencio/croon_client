@@ -2017,6 +2017,7 @@ class _AudioPlaybackBar extends StatelessWidget {
                           iconSize: 24,
                         ),
                       ],
+                      _VolumeControl(state: state),
                     ],
                   ),
                 ),
@@ -2031,6 +2032,77 @@ class _AudioPlaybackBar extends StatelessWidget {
       );
     },
   );
+}
+
+/// 播放条上的音量控件。桌面窗口直接摆滑杆，手机上点一下弹面板，
+/// 因为外接显示器这类场景系统音量键管不到应用自己的输出。
+class _VolumeControl extends StatelessWidget {
+  const _VolumeControl({required this.state});
+  final ClientState state;
+
+  static IconData _iconFor(double volume) => volume <= 0
+      ? Icons.volume_off_rounded
+      : volume < .5
+      ? Icons.volume_down_rounded
+      : Icons.volume_up_rounded;
+
+  Future<void> _openSheet(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (_) => ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: context.croonText(state.volume > 0 ? "静音" : "取消静音"),
+              onPressed: () => unawaited(state.toggleMute()),
+              icon: Icon(_iconFor(state.volume)),
+            ),
+            Expanded(
+              child: Slider(
+                value: state.volume,
+                onChanged: state.applyVolume,
+                onChangeEnd: (value) => unawaited(state.setVolume(value)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width < 840) {
+      return IconButton(
+        tooltip: context.croonText("音量"),
+        visualDensity: VisualDensity.compact,
+        onPressed: () => unawaited(_openSheet(context)),
+        icon: Icon(_iconFor(state.volume), size: 22),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: context.croonText(state.volume > 0 ? "静音" : "取消静音"),
+          visualDensity: VisualDensity.compact,
+          onPressed: () => unawaited(state.toggleMute()),
+          icon: Icon(_iconFor(state.volume), size: 22),
+        ),
+        SizedBox(
+          width: 92,
+          child: Slider(
+            value: state.volume,
+            onChanged: state.applyVolume,
+            onChangeEnd: (value) => unawaited(state.setVolume(value)),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Thin playback progress along the bottom edge of the mini player.

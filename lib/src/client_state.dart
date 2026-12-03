@@ -48,6 +48,7 @@ class ClientState extends ChangeNotifier {
     );
     _outbox = ActivityOutbox(api, () => !this.offline);
     unawaited(_loadSeekSteps());
+    unawaited(_loadVolume());
     if (!offline) unawaited(_outbox.sync());
     cache.addListener(notifyListeners);
     mediaHandler?.attach(this);
@@ -262,6 +263,10 @@ class ClientState extends ChangeNotifier {
   /// 当前歌曲封面的内容指纹，锁屏和播放条用它拼缓存 URL。
   String musicCoverHash = '';
   double bookSpeed = 1;
+  /// 播放音量，跨端统一由播放条上的控件调整并记住。
+  double volume = 1;
+  double _lastVolume = 1;
+  static const _volumeKey = 'croon.volume';
   int _lyricsRequest = 0;
   final AudioPlayer player;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
@@ -299,6 +304,37 @@ class ClientState extends ChangeNotifier {
       if (!_disposed) notifyListeners();
     } catch (_) {}
   }
+
+  Future<void> _loadVolume() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(_volumeKey);
+      if (saved == null) return;
+      volume = saved.clamp(0.0, 1.0).toDouble();
+      if (volume > 0) _lastVolume = volume;
+      await player.setVolume(volume);
+      if (!_disposed) notifyListeners();
+    } catch (_) {}
+  }
+
+  /// 拖滑杆时只改音量，松手再写盘，避免每一帧都读写偏好。
+  void applyVolume(double value) {
+    volume = value.clamp(0.0, 1.0).toDouble();
+    if (volume > 0) _lastVolume = volume;
+    unawaited(player.setVolume(volume));
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> setVolume(double value) async {
+    applyVolume(value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_volumeKey, volume);
+    } catch (_) {}
+  }
+
+  Future<void> toggleMute() =>
+      setVolume(volume > 0 ? 0 : (_lastVolume > 0 ? _lastVolume : 1));
 
   Future<void> setResumeRewind(int after, int rewind) async {
     final prefs = await SharedPreferences.getInstance();
