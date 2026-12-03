@@ -12,6 +12,7 @@ dependencies:
   cupertino_icons: ^1.0.9
   device_info_plus: ^13.3.0
   disk_space_plus: ^0.2.6
+  file_selector: ^1.1.0
   flutter:
     sdk: flutter
   flutter_localizations:

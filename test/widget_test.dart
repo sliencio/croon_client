@@ -1092,9 +1092,24 @@ void main() {
     expect(small.dy, closeTo(tiny.dy, 1));
     expect(small.dx, lessThan(tiny.dx));
     expect(find.text('每次询问'), findsOneWidget);
+    await tester.binding.setSurfaceSize(DesktopWindow.normalMinimum);
+    await tester.pumpAndSettle();
     final closing = window.close();
     await tester.pumpAndSettle();
     expect(find.text('关闭 沐声'), findsOneWidget);
+    final dialog = find.byType(Dialog);
+    expect(
+      find.descendant(of: dialog, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+    final cancel = tester.getCenter(find.text('取消'));
+    final minimize = tester.getCenter(find.text('最小化'));
+    final exit = tester.getCenter(find.text('退出'));
+    expect(cancel.dy, closeTo(minimize.dy, 1));
+    expect(minimize.dy, closeTo(exit.dy, 1));
+    expect(cancel.dx, lessThan(minimize.dx));
+    expect(minimize.dx, lessThan(exit.dx));
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     await closing;

@@ -1419,9 +1419,24 @@ class _SourceEditorState extends State<_SourceEditor> {
   late bool _enabled = widget.source?['enabled'] != false;
   bool _clearCredentials = false;
   bool _saving = false;
+  bool _pickingFolder = false;
   String? _error;
 
   bool get _editing => widget.source != null;
+
+  bool get _canPickFolder {
+    if (kIsWeb || _kind == 'webdav') return false;
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.macOS ||
+      TargetPlatform.windows ||
+      TargetPlatform.linux => const {
+        'localhost',
+        '127.0.0.1',
+        '::1',
+      }.contains(widget.api.baseUri.host),
+      _ => false,
+    };
+  }
 
   @override
   void dispose() {
@@ -1431,8 +1446,26 @@ class _SourceEditorState extends State<_SourceEditor> {
     super.dispose();
   }
 
+  Future<void> _pickFolder() async {
+    setState(() {
+      _pickingFolder = true;
+      _error = null;
+    });
+    try {
+      final current = _path.text.trim();
+      final selected = await getDirectoryPath(
+        initialDirectory: current.isEmpty ? null : current,
+      );
+      if (mounted && selected != null) _path.text = selected;
+    } catch (e) {
+      if (mounted) _error = context.croonText("打开失败：{0}", [e]);
+    } finally {
+      if (mounted) setState(() => _pickingFolder = false);
+    }
+  }
+
   Future<void> _save() async {
-    if (_saving || !_form.currentState!.validate()) return;
+    if (_saving || _pickingFolder || !_form.currentState!.validate()) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -1476,6 +1509,7 @@ class _SourceEditorState extends State<_SourceEditor> {
     bool required = false,
     bool secret = false,
     bool disabled = false,
+    Widget? suffixIcon,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: TextFormField(
@@ -1486,6 +1520,7 @@ class _SourceEditorState extends State<_SourceEditor> {
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),
+        suffixIcon: suffixIcon,
       ),
       validator: required
           ? (value) => value?.trim().isNotEmpty == true
@@ -1514,7 +1549,7 @@ class _SourceEditorState extends State<_SourceEditor> {
         for (final (key, label) in items)
           DropdownMenuItem(value: key, child: Text(label)),
       ],
-      onChanged: _saving
+      onChanged: _saving || _pickingFolder
           ? null
           : (value) {
               if (value != null) setState(() => change(value));
@@ -1574,6 +1609,16 @@ class _SourceEditorState extends State<_SourceEditor> {
                   _path,
                   remote ? 'WebDAV URL' : context.croonText("服务器目录"),
                   required: true,
+                  disabled: _pickingFolder,
+                  suffixIcon: _canPickFolder
+                      ? IconButton(
+                          icon: const Icon(Icons.folder_open_outlined),
+                          tooltip: context.croonText("选择"),
+                          onPressed: _saving || _pickingFolder
+                              ? null
+                              : _pickFolder,
+                        )
+                      : null,
                 ),
                 if (remote) ...[
                   _field(
@@ -1613,7 +1658,7 @@ class _SourceEditorState extends State<_SourceEditor> {
                   Text(_error!, style: TextStyle(color: context.colors.error)),
                 const SizedBox(height: 12),
                 FilledButton(
-                  onPressed: _saving ? null : _save,
+                  onPressed: _saving || _pickingFolder ? null : _save,
                   child: Text(
                     _saving
                         ? context.croonText("正在加载…")

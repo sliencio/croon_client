@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' show max, min;
 import 'dart:ui' show ImageFilter;
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
@@ -98,33 +99,82 @@ class _CroonAppState extends State<CroonApp> {
     var remember = false;
     final choice = await showDialog<DesktopCloseBehavior>(
       context: context,
+      barrierColor: Colors.black38,
       builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: Text(context.croonText("关闭 沐声")),
-          content: CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(context.croonText("记住我的选择")),
-            value: remember,
-            onChanged: (value) => update(() => remember = value ?? false),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(context.croonText("取消")),
+        builder: (context, update) {
+          final theme = Theme.of(context);
+          final colors = theme.colorScheme;
+          final radius = BorderRadius.circular(24);
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            insetPadding: const EdgeInsets.all(16),
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Material(
+                  color: colors.surfaceContainerHigh.withValues(alpha: 0.82),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: radius,
+                    side: BorderSide(
+                      color: colors.outlineVariant.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          context.croonText("关闭 沐声"),
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(context.croonText("记住我的选择")),
+                          value: remember,
+                          onChanged: (value) =>
+                              update(() => remember = value ?? false),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(context.croonText("取消")),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => Navigator.pop(
+                                context,
+                                DesktopCloseBehavior.minimize,
+                              ),
+                              child: Text(context.croonText("最小化")),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(
+                                context,
+                                DesktopCloseBehavior.exit,
+                              ),
+                              child: Text(context.croonText("退出")),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-            OutlinedButton(
-              onPressed: () =>
-                  Navigator.pop(context, DesktopCloseBehavior.minimize),
-              child: Text(context.croonText("最小化")),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(context, DesktopCloseBehavior.exit),
-              child: Text(context.croonText("退出")),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     return choice == null ? null : (behavior: choice, remember: remember);
