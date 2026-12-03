@@ -1,0 +1,733 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+import 'client_state.dart';
+import 'localization.dart';
+import 'scrape.dart';
+
+/// 打开一本书的刮削面板，返回是否把结果应用到了这本书。
+Future<bool> showWorkScrapeSheet(
+  BuildContext context,
+  CroonApi api, {
+  required int workId,
+  required String title,
+}) async {
+  final applied = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => _WorkScrapeSheet(api: api, workId: workId, title: title),
+  );
+  return applied == true;
+}
+
+/// 客户端里的刮削页：只读插件列表、批量刮削和失败清单。
+///
+/// 插件安装和配置仍然只在网页端做，这里只给管理员看一眼「装了什么、
+/// 能不能用」，再顺手把失败的那几本重刮掉。
+class ScrapePage extends StatefulWidget {
+  const ScrapePage({
+    super.key,
+    required this.state,
+    this.contentType = 'audiobook',
+    this.workId = 0,
+    this.workTitle = '',
+  });
+
+  final ClientState state;
+  final String contentType;
+
+  /// 大于 0 时只看这个作品，批量也只跑它。
+  final int workId;
+  final String workTitle;
+
+  @override
+  State<ScrapePage> createState() => _ScrapePageState();
+}
+
+class _ScrapePageState extends State<ScrapePage> {
+  late final ScrapeTools _tools = ScrapeTools(widget.state.api);
+  late String _type = widget.contentType;
+  var _plugins = const <ScrapePlugin>[];
+  var _failures = const <ScrapeFailure>[];
+  ScrapeBatch? _batch;
+  Timer? _poll;
+  bool _loading = true, _starting = false, _failedOnly = false;
+  String? _error;
+
+  bool get _music => _type == 'music';
+  bool get _running => _batch?.running == true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  void _notice(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final plugins = widget.workId > 0
+          ? const <ScrapePlugin>[]
+          : await _tools.plugins();
+      final failures = await _tools.failures(_type, workId: widget.workId);
+      final batch = await _tools.batch(_type, workId: widget.workId);
+      if (!mounted) return;
+      setState(() {
+        _plugins = plugins;
+        _failures = failures;
+        _batch = batch;
+      });
+      _syncPoll();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadFailures() async {
+    try {
+      final failures = await _tools.failures(_type, workId: widget.workId);
+      if (mounted) setState(() => _failures = failures);
+    } catch (_) {
+      // 列表刷新失败不影响页面本身。
+    }
+  }
+
+  void _syncPoll() {
+    if (_running && _poll == null) {
+      _poll = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => unawaited(_pollBatch()),
+      );
+    } else if (!_running) {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
+
+  Future<void> _pollBatch() async {
+    if (!mounted) return;
+    try {
+      final batch = await _tools.batch(_type, workId: widget.workId);
+      if (!mounted) return;
+      final wasRunning = _running;
+      setState(() => _batch = batch);
+      _syncPoll();
+      if (wasRunning && batch?.running != true) await _loadFailures();
+    } catch (_) {
+      // 网络抖一下就等下一拍，别把正在跑的任务显示成失败。
+    }
+  }
+
+  Future<void> _start() async {
+    if (_starting || _running) return;
+    setState(() => _starting = true);
+    try {
+      final batch = await _tools.startBatch(
+        contentType: _type,
+        workId: widget.workId,
+        failedOnly: _failedOnly,
+        // 音乐是逐首请求插件，限制并发，避免把插件那边打出限流。
+        parallel: _music ? 2 : 1,
+      );
+      if (!mounted) return;
+      setState(() => _batch = batch);
+      _syncPoll();
+    } on ApiException catch (e) {
+      _notice(e.message);
+    } catch (e) {
+      _notice(context.croonText("操作失败：{0}", [e]));
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _retry(ScrapeFailure failure) async {
+    if (failure.isTrack) {
+      try {
+        final result = await _tools.scrapeTrack(failure.trackId);
+        if (!mounted) return;
+        _notice(
+          result['matched'] == true
+              ? context.croonText("刮削完成")
+              : (result['reason']?.toString() ?? context.croonText("没有匹配的结果")),
+        );
+        await _loadFailures();
+        unawaited(widget.state.refresh());
+      } on ApiException catch (e) {
+        _notice(e.message);
+      } catch (e) {
+        if (mounted) _notice(context.croonText("操作失败：{0}", [e]));
+      }
+      return;
+    }
+    final applied = await showWorkScrapeSheet(
+      context,
+      widget.state.api,
+      workId: failure.workId,
+      title: failure.title,
+    );
+    if (!applied || !mounted) return;
+    await _loadFailures();
+    unawaited(widget.state.refresh());
+  }
+
+  /// 名字刮不对的时候就地改名再刮，不用回网页端。
+  Future<void> _rename(ScrapeFailure failure) async {
+    final controller = TextEditingController(text: failure.title);
+    final title = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(dialog.croonText("修改名称")),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: dialog.croonText("标题")),
+          onSubmitted: (value) => Navigator.pop(dialog, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(dialog.croonText("取消")),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, controller.text.trim()),
+            child: Text(dialog.croonText("保存")),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || title == null || title.isEmpty) return;
+    if (title == failure.title.trim()) return;
+    try {
+      await widget.state.api.request(
+        'PATCH',
+        '/works/${failure.workId}',
+        body: {'title': title},
+      );
+      await _loadFailures();
+      if (!mounted) return;
+      final applied = await showWorkScrapeSheet(
+        context,
+        widget.state.api,
+        workId: failure.workId,
+        title: title,
+      );
+      if (!applied) return;
+      await _loadFailures();
+      unawaited(widget.state.refresh());
+    } on ApiException catch (e) {
+      _notice(e.message);
+    } catch (e) {
+      if (mounted) _notice(context.croonText("操作失败：{0}", [e]));
+    }
+  }
+
+  String _progressText() {
+    final batch = _batch!;
+    final summary = context.croonText("成功 {0} · 未匹配 {1} · 失败 {2}", [
+      batch.matched,
+      batch.missed,
+      batch.failed,
+    ]);
+    String text;
+    if (batch.running) {
+      text = _music
+          ? context.croonText("{0}/{1} · 同时处理 {2} 项", [
+              batch.done,
+              batch.total,
+              batch.active,
+            ])
+          : context.croonText("{0}/{1} · 正在刮削《{2}》", [
+              batch.done,
+              batch.total,
+              batch.current.isEmpty ? '…' : batch.current,
+            ]);
+    } else if (batch.error.isNotEmpty) {
+      text = '$summary · ${batch.error}';
+    } else if (batch.total == 0) {
+      text = context.croonText("暂无待刮削项目");
+    } else {
+      text = '${context.croonText("刮削完成")} · $summary';
+    }
+    if (batch.skipped > 0) {
+      text += ' · ${context.croonText("已跳过 {0} 项", [batch.skipped])}';
+    }
+    return text;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = widget.workId > 0;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          pages ? context.croonText("刮削") : context.croonText("刮削与插件"),
+        ),
+        actions: [
+          IconButton(
+            tooltip: context.croonText("刷新"),
+            onPressed: _loading ? null : _load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              children: [
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                _batchCard(pages),
+                if (!pages) ...[
+                  _sectionTitle(context.croonText("插件")),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Text(
+                      context.croonText("插件由服务器管理员在网页端安装和配置。"),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (_plugins.isEmpty)
+                    _empty(context.croonText("暂无插件"))
+                  else
+                    ..._plugins.map(_pluginCard),
+                ],
+                _sectionTitle(context.croonText("失败清单")),
+                if (_failures.isEmpty)
+                  _empty(context.croonText("暂无失败项"))
+                else
+                  ..._failures.map(_failureCard),
+              ],
+            ),
+    );
+  }
+
+  Widget _sectionTitle(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+    child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+  );
+
+  Widget _empty(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+
+  Widget _batchCard(bool scoped) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (scoped)
+              Text(
+                widget.workTitle,
+                style: Theme.of(context).textTheme.titleMedium,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              )
+            else
+              SegmentedButton<String>(
+                segments: [
+                  ButtonSegment(
+                    value: 'audiobook',
+                    label: Text(context.croonText("有声书")),
+                    icon: const Icon(Icons.menu_book_outlined),
+                  ),
+                  ButtonSegment(
+                    value: 'music',
+                    label: Text(context.croonText("音乐")),
+                    icon: const Icon(Icons.music_note_outlined),
+                  ),
+                ],
+                selected: {_type},
+                showSelectedIcon: false,
+                onSelectionChanged: _running
+                    ? null
+                    : (value) {
+                        setState(() {
+                          _type = value.first;
+                          _batch = null;
+                        });
+                        unawaited(_load());
+                      },
+              ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.croonText("只重试失败和未匹配的项目")),
+              value: _failedOnly,
+              onChanged: _running
+                  ? null
+                  : (value) => setState(() => _failedOnly = value),
+            ),
+            const SizedBox(height: 4),
+            FilledButton.icon(
+              onPressed: _starting || _running ? null : _start,
+              icon: const Icon(Icons.auto_fix_high_outlined),
+              label: Text(
+                _starting || _running
+                    ? context.croonText("刮削中…")
+                    : context.croonText("开始刮削"),
+              ),
+            ),
+            if (_batch != null) ...[
+              const SizedBox(height: 14),
+              LinearProgressIndicator(
+                value: _batch!.running || _batch!.total > 0
+                    ? _batch!.fraction
+                    : null,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _progressText(),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pluginCard(ScrapePlugin plugin) {
+    final scheme = Theme.of(context).colorScheme;
+    final detail = plugin.kind == 'wasm'
+        ? 'WASM · ${(plugin.wasmSize / 1024).ceil().clamp(1, 1 << 20)} KB'
+        : 'HTTP · ${plugin.baseUrl}';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      color: scheme.surfaceContainerLow,
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: scheme.secondaryContainer,
+          child: Icon(
+            plugin.kind == 'wasm'
+                ? Icons.extension_outlined
+                : Icons.cloud_outlined,
+          ),
+        ),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                plugin.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (plugin.isDefault) ...[
+              const SizedBox(width: 8),
+              _tag(context.croonText("默认"), scheme.primaryContainer),
+            ],
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(
+              [
+                plugin.music
+                    ? context.croonText("音乐")
+                    : context.croonText("有声书"),
+                plugin.enabled
+                    ? context.croonText("已启用")
+                    : context.croonText("已停用"),
+              ].join(' · '),
+            ),
+          ],
+        ),
+        trailing: Icon(
+          plugin.enabled ? Icons.check_circle_outline : Icons.block,
+          color: plugin.enabled
+              ? scheme.primary
+              : scheme.onSurfaceVariant.withValues(alpha: .6),
+        ),
+      ),
+    );
+  }
+
+  Widget _tag(String text, Color background) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(color: scheme.onPrimaryContainer),
+      ),
+    );
+  }
+
+  Widget _failureCard(ScrapeFailure failure) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      color: scheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    failure.displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  if (failure.reason.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        failure.reason,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: context.croonText("重试"),
+              onPressed: () => unawaited(_retry(failure)),
+              icon: const Icon(Icons.refresh),
+            ),
+            if (!failure.isTrack)
+              IconButton(
+                tooltip: context.croonText("修改名称"),
+                onPressed: () => unawaited(_rename(failure)),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkScrapeSheet extends StatefulWidget {
+  const _WorkScrapeSheet({
+    required this.api,
+    required this.workId,
+    required this.title,
+  });
+
+  final CroonApi api;
+  final int workId;
+  final String title;
+
+  @override
+  State<_WorkScrapeSheet> createState() => _WorkScrapeSheetState();
+}
+
+class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
+  late final ScrapeTools _tools = ScrapeTools(widget.api);
+  var _candidates = const <ScrapeCandidate>[];
+  var _failures = const <String>[];
+  bool _loading = true;
+  int? _applying;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_run());
+  }
+
+  Future<void> _run() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await _tools.scrapeWork(widget.workId);
+      if (!mounted) return;
+      setState(() {
+        _candidates = result.candidates;
+        _failures = result.failures;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _apply(ScrapeCandidate candidate, int index) async {
+    if (_applying != null) return;
+    setState(() => _applying = index);
+    try {
+      await _tools.applyWork(widget.workId, candidate);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _applying = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.croonText("操作失败：{0}", [e]))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final height = MediaQuery.sizeOf(context).height * .72;
+    return SizedBox(
+      height: height,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.title,
+              style: Theme.of(context).textTheme.titleMedium,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _loading ? context.croonText("刮削中…") : context.croonText("选择结果"),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _candidates.isEmpty
+                  ? ListView(
+                      children: [
+                        if (_error != null)
+                          Text(_error!, style: TextStyle(color: scheme.error)),
+                        if (_error == null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Text(
+                              context.croonText("没有匹配的结果"),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                        for (final reason in _failures)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              reason,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                        const SizedBox(height: 12),
+                        Center(
+                          child: OutlinedButton.icon(
+                            onPressed: _run,
+                            icon: const Icon(Icons.refresh),
+                            label: Text(context.croonText("重试")),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
+                      itemCount: _candidates.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final candidate = _candidates[index];
+                        final credit = [
+                          candidate.author,
+                          candidate.narrator,
+                        ].where((x) => x.isNotEmpty).join(' · ');
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: CircleAvatar(
+                            backgroundColor: scheme.secondaryContainer,
+                            child: Text('${index + 1}'),
+                          ),
+                          title: Text(
+                            candidate.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            [
+                              if (credit.isNotEmpty) credit,
+                              if (candidate.plugin.isNotEmpty) candidate.plugin,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: _applying == index
+                              ? const SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.chevron_right),
+                          onTap: () => unawaited(_apply(candidate, index)),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

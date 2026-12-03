@@ -18,6 +18,7 @@ import 'src/desktop_window.dart';
 import 'src/media_controls.dart';
 import 'src/playback_device.dart';
 import 'src/podcast_playback.dart';
+import 'src/scrape_pages.dart';
 import 'src/saved_session.dart';
 import 'src/localization.dart';
 
@@ -1807,6 +1808,15 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 MaterialPageRoute<void>(builder: (_) => SourcesPage(state: s)),
               ),
             ),
+            if (s.api.member?['admin'] == true)
+              entry(
+                Icons.auto_fix_high_outlined,
+                context.croonText("刮削与插件"),
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => ScrapePage(state: s)),
+                ),
+              ),
             entry(
               Icons.download_outlined,
               context.croonText("缓存管理"),
@@ -1833,23 +1843,23 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           ]),
         ],
         settingsGroup("更多设置", [
-            entry(
-              Icons.person_outline_rounded,
-              context.croonText("切换账号"),
-              widget.onSwitchAccount,
-              subtitle: context.croonText("当前账号：{0}", [
-                s.api.member?['handle'] ?? '',
-              ]),
+          entry(
+            Icons.person_outline_rounded,
+            context.croonText("切换账号"),
+            widget.onSwitchAccount,
+            subtitle: context.croonText("当前账号：{0}", [
+              s.api.member?['handle'] ?? '',
+            ]),
+          ),
+          entry(
+            Icons.info_outline,
+            context.croonText("关于"),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
             ),
-            entry(
-              Icons.info_outline,
-              context.croonText("关于"),
-              () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
-              ),
-            ),
-          ]),
+          ),
+        ]),
       ],
     );
   }
@@ -2342,6 +2352,47 @@ class _WorkPageState extends State<WorkPage> {
     }
   }
 
+  /// 刮削入口：有声书直接开候选面板，音乐按目录走批量页。
+  Future<void> _openScrape() async {
+    final state = widget.state;
+    if (_work.contentType == 'music') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ScrapePage(
+            state: state,
+            contentType: 'music',
+            workId: _work.id,
+            workTitle: _work.title,
+          ),
+        ),
+      );
+      if (mounted) unawaited(state.refresh());
+      return;
+    }
+    final applied = await showWorkScrapeSheet(
+      context,
+      state.api,
+      workId: _work.id,
+      title: _work.title,
+    );
+    if (!applied || !mounted) return;
+    try {
+      final data = await state.api.get('/works/${_work.id}');
+      if (mounted) {
+        setState(
+          () => _work = Work.fromJson(
+            Map<String, dynamic>.from(data['work'] as Map),
+          ),
+        );
+      }
+    } catch (_) {
+      // 详情刷新失败不影响已经落库的刮削结果。
+    }
+    unawaited(state.refresh());
+    if (mounted) _showWorkMessage(context.croonText("已应用刮削结果"));
+  }
+
   Future<void> _markThrough() async {
     final count = await showDialog<int>(
       context: context,
@@ -2639,6 +2690,12 @@ class _WorkPageState extends State<WorkPage> {
                 tooltip: context.croonText("编辑资料"),
                 onPressed: _editingMetadata ? null : _editMetadata,
                 icon: const Icon(Icons.edit_outlined),
+              ),
+            if (!s.offline && s.api.member?['admin'] == true)
+              IconButton(
+                tooltip: context.croonText("刮削"),
+                onPressed: _openScrape,
+                icon: const Icon(Icons.auto_fix_high_outlined),
               ),
             if (!s.offline)
               IconButton(
