@@ -95,7 +95,7 @@ class _DesktopWindowSettingsPageState
           child: TextButton.icon(
             onPressed: _window.requestExit,
             icon: const Icon(Icons.logout_rounded),
-            label: Text(context.croonText("退出 拾音")),
+            label: Text(context.croonText("退出 沐声")),
           ),
         ),
       ],
@@ -258,7 +258,7 @@ class _WindowBar extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             const Text(
-              '拾音',
+              '沐声',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
             ),
             const Spacer(),
@@ -303,7 +303,7 @@ class SmallPlayerWindow extends StatelessWidget {
         final work = s.currentWork;
         final music = work?.contentType == 'music';
         final title = work == null
-            ? '拾音'
+            ? '沐声'
             : music
             ? s.currentTrack?.title ?? work.title
             : bookName(work);

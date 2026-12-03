@@ -213,7 +213,7 @@ Widget _historyDetails(
 ) {
   final color = Theme.of(context).colorScheme.onSurfaceVariant;
   final (appName, asset) = switch (device.clientType) {
-    'croon' => ('拾音', 'web/icons/Icon-192.png'),
+    'croon' => ('沐声', 'web/icons/Icon-192.png'),
     'vscode' => ('VS Code', 'assets/playback/vscode.png'),
     'jetbrains' => ('JetBrains', 'assets/playback/jetbrains.png'),
     _ => (context.croonText("未知播放应用"), null),
@@ -1108,7 +1108,7 @@ class _AboutPageState extends State<_AboutPage> {
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            Text('拾音', style: Theme.of(context).textTheme.headlineMedium),
+            Text('沐声', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 16),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -1131,7 +1131,7 @@ class _AboutPageState extends State<_AboutPage> {
             const SizedBox(height: 16),
             Text(
               context.croonText(
-                "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。",
+                "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。",
               ),
             ),
           ],

@@ -1,11 +1,11 @@
 {
-    "name": "拾音",
-    "short_name": "拾音",
+    "name": "沐声",
+    "short_name": "沐声",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "拾音（Croon）：自托管有声书与音乐客户端。",
+    "description": "沐声（Croon）：自托管有声书与音乐客户端。",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

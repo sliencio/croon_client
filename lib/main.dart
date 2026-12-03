@@ -32,7 +32,7 @@ part 'src/mini_windows.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
-    JustAudioMediaKit.title = '拾音';
+    JustAudioMediaKit.title = '沐声';
     JustAudioMediaKit.ensureInitialized(windows: false);
   }
   await initializeMediaControls();
@@ -96,7 +96,7 @@ class _CroonAppState extends State<CroonApp> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: Text(context.croonText("关闭 拾音")),
+          title: Text(context.croonText("关闭 沐声")),
           content: CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
@@ -207,7 +207,7 @@ class _CroonAppState extends State<CroonApp> {
       child: MaterialApp(
         navigatorKey: _navigatorKey,
         locale: _locale,
-        title: '拾音',
+        title: '沐声',
         supportedLocales: croonLocales,
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         localeListResolutionCallback: (locales, _) {
@@ -462,7 +462,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           Icon(Icons.graphic_eq, color: context.colors.primary),
                           const SizedBox(width: 10),
                           const Text(
-                            '拾音',
+                            '沐声',
                             style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w800,

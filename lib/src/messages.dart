@@ -20,7 +20,7 @@ const croonMessages = <String, Map<String, String>>{
     "偏好设置": "Preferences",
     "外观与语言": "Appearance and language",
     "桌面窗口": "Desktop windows",
-    "退出 拾音": "Quit Croon",
+    "退出 沐声": "Quit Croon",
     "播放偏好": "Playback preferences",
     "有声书续播回退": "Rewind on audiobook resume",
     "暂停达到": "After pausing for",
@@ -43,7 +43,7 @@ const croonMessages = <String, Map<String, String>>{
         "Could not load online audio. The cache was kept: {0}",
     "窗口模式": "Window mode",
     "点击关闭按钮时": "When closing the window",
-    "关闭 拾音": "Close Croon",
+    "关闭 沐声": "Close Croon",
     "记住我的选择": "Remember my choice",
     "每次询问": "Ask every time",
     "直接退出": "Quit",
@@ -133,7 +133,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0} s",
     "正在重新连接…": "Reconnecting…",
     "播放连接中断，请重试。": "Playback connection lost. Try again.",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon is independently developed and maintained. The project author owns the copyright to the original work. Third-party components retain their own open source licenses.",
     "内容类型": "Content type",
     "分组方式": "Grouping method",
@@ -368,7 +368,7 @@ const croonMessages = <String, Map<String, String>>{
         "Please enter a valid server address, such as https://example.com",
     "请输入账号和密码": "Enter your username and password",
     "账号": "Username",
-    "输入 拾音 服务端地址与账号": "Enter your Croon server address and sign-in details",
+    "输入 沐声 服务端地址与账号": "Enter your Croon server address and sign-in details",
     "这里显示媒体库统计。": "Media library statistics are displayed here.",
     "进度记录": "Playback positions",
     "连接 Wi-Fi 后开始自动缓存": "Automatic caching starts after connecting to Wi-Fi",
@@ -455,7 +455,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0} s",
     "正在重新连接…": "Reconectando…",
     "播放连接中断，请重试。": "Se perdió la conexión de reproducción. Inténtalo de nuevo.",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon es un proyecto independiente. Los derechos de la obra original pertenecen a su autor. Los componentes de terceros conservan sus licencias de código abierto.",
     "内容类型": "Tipo de contenido",
     "分组方式": "Método de agrupación",
@@ -681,7 +681,7 @@ const croonMessages = <String, Map<String, String>>{
         "Ingrese una dirección de servidor válida, como https://example.com",
     "请输入账号和密码": "Por favor ingrese su número de cuenta y contraseña",
     "账号": "Usuario",
-    "输入 拾音 服务端地址与账号":
+    "输入 沐声 服务端地址与账号":
         "Ingrese la dirección del servidor Croon y el número de cuenta",
     "这里显示媒体库统计。":
         "Las estadísticas de la biblioteca multimedia se muestran aquí.",
@@ -770,7 +770,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0} सेकंड",
     "正在重新连接…": "फिर से कनेक्ट हो रहा है…",
     "播放连接中断，请重试。": "प्लेबैक का कनेक्शन टूट गया। फिर से कोशिश करें।",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon एक स्वतंत्र परियोजना है। मूल कार्य का कॉपीराइट इसके लेखक के पास है। तृतीय पक्ष के घटकों पर उनके अपने ओपन सोर्स लाइसेंस लागू हैं।",
     "内容类型": "सामग्री प्रकार",
     "分组方式": "समूहीकरण विधि",
@@ -994,7 +994,7 @@ const croonMessages = <String, Map<String, String>>{
         "कृपया एक मान्य सर्वर पता दर्ज करें, जैसे https://example.com",
     "请输入账号和密码": "कृपया अपना खाता नंबर और पासवर्ड दर्ज करें",
     "账号": "उपयोगकर्ता नाम",
-    "输入 拾音 服务端地址与账号": "क्रून सर्वर पता और खाता संख्या दर्ज करें",
+    "输入 沐声 服务端地址与账号": "क्रून सर्वर पता और खाता संख्या दर्ज करें",
     "这里显示媒体库统计。": "मीडिया लाइब्रेरी के आँकड़े यहाँ प्रदर्शित किए गए हैं।",
     "进度记录": "प्रगति रिकार्ड",
     "连接 Wi-Fi 后开始自动缓存":
@@ -1081,7 +1081,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0} ثانية",
     "正在重新连接…": "جارٍ إعادة الاتصال…",
     "播放连接中断，请重试。": "انقطع اتصال التشغيل. حاول مجددًا.",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon مشروع مستقل. تعود حقوق العمل الأصلي إلى مؤلف المشروع. تخضع مكونات الجهات الأخرى لتراخيصها مفتوحة المصدر.",
     "内容类型": "نوع المحتوى",
     "分组方式": "طريقة التجميع",
@@ -1304,7 +1304,7 @@ const croonMessages = <String, Map<String, String>>{
         "الرجاء إدخال عنوان خادم صالح، مثل https://example.com",
     "请输入账号和密码": "الرجاء إدخال رقم حسابك وكلمة المرور",
     "账号": "اسم المستخدم",
-    "输入 拾音 服务端地址与账号": "أدخل عنوان خادم Croon ورقم الحساب",
+    "输入 沐声 服务端地址与账号": "أدخل عنوان خادم Croon ورقم الحساب",
     "这里显示媒体库统计。": "يتم عرض إحصائيات مكتبة الوسائط هنا.",
     "进度记录": "سجل التقدم",
     "连接 Wi-Fi 后开始自动缓存": "يبدأ التخزين المؤقت التلقائي بعد الاتصال بشبكة Wi-Fi",
@@ -1392,7 +1392,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0} s",
     "正在重新连接…": "Reconnexion…",
     "播放连接中断，请重试。": "La connexion de lecture a été interrompue. Réessayez.",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon est un projet indépendant. Les droits de l’œuvre originale appartiennent à son auteur. Les composants tiers conservent leurs licences libres.",
     "内容类型": "Type de contenu",
     "分组方式": "Méthode de regroupement",
@@ -1622,7 +1622,7 @@ const croonMessages = <String, Map<String, String>>{
         "Veuillez saisir une adresse de serveur valide, telle que https://example.com",
     "请输入账号和密码": "Veuillez entrer votre numéro de compte et votre mot de passe",
     "账号": "Identifiant",
-    "输入 拾音 服务端地址与账号":
+    "输入 沐声 服务端地址与账号":
         "Entrez l'adresse du serveur Croon et le numéro de compte",
     "这里显示媒体库统计。": "Les statistiques de la médiathèque sont affichées ici.",
     "进度记录": "enregistrement des progrès",
@@ -1711,7 +1711,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0} s",
     "正在重新连接…": "Reconectando…",
     "播放连接中断，请重试。": "A conexão de reprodução caiu. Tente novamente.",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon é um projeto independente. Os direitos da obra original pertencem ao autor. Componentes de terceiros mantêm suas licenças de código aberto.",
     "内容类型": "Tipo de conteúdo",
     "分组方式": "Método de agrupamento",
@@ -1937,7 +1937,7 @@ const croonMessages = <String, Map<String, String>>{
         "Insira um endereço de servidor válido, como https://example.com",
     "请输入账号和密码": "Por favor insira seu número de conta e senha",
     "账号": "Nome de usuário",
-    "输入 拾音 服务端地址与账号":
+    "输入 沐声 服务端地址与账号":
         "Digite o endereço do servidor Croon e o número da conta",
     "这里显示媒体库统计。": "As estatísticas da biblioteca de mídia são exibidas aqui.",
     "进度记录": "registro de progresso",
@@ -2026,7 +2026,7 @@ const croonMessages = <String, Map<String, String>>{
     "正在重新连接…": "Переподключение…",
     "播放连接中断，请重试。":
         "Соединение для воспроизведения прервано. Повторите попытку.",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon — независимый проект. Авторские права на оригинальную работу принадлежат автору проекта. Сторонние компоненты сохраняют свои открытые лицензии.",
     "内容类型": "Тип контента",
     "分组方式": "Метод группировки",
@@ -2249,7 +2249,7 @@ const croonMessages = <String, Map<String, String>>{
         "Введите действительный адрес сервера, например https://example.com.",
     "请输入账号和密码": "Пожалуйста, введите номер вашего счета и пароль",
     "账号": "Имя пользователя",
-    "输入 拾音 服务端地址与账号": "Введите адрес сервера Croon и номер счета.",
+    "输入 沐声 服务端地址与账号": "Введите адрес сервера Croon и номер счета.",
     "这里显示媒体库统计。": "Здесь отображается статистика медиабиблиотеки.",
     "进度记录": "запись прогресса",
     "连接 Wi-Fi 后开始自动缓存":
@@ -2336,7 +2336,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0}秒",
     "正在重新连接…": "再接続中…",
     "播放连接中断，请重试。": "再生接続が切断されました。もう一度お試しください。",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon は個人で開発・保守しています。オリジナル部分の著作権は作者に帰属します。第三者のコンポーネントには各オープンソースライセンスが適用されます。",
     "内容类型": "コンテンツタイプ",
     "分组方式": "グループ化方法",
@@ -2548,7 +2548,7 @@ const croonMessages = <String, Map<String, String>>{
         "https://example.com などの有効なサーバー アドレスを入力してください。",
     "请输入账号和密码": "アカウント番号とパスワードを入力してください",
     "账号": "ユーザー名",
-    "输入 拾音 服务端地址与账号": "Croonサーバーのアドレスとアカウント番号を入力します",
+    "输入 沐声 服务端地址与账号": "Croonサーバーのアドレスとアカウント番号を入力します",
     "这里显示媒体库统计。": "メディア ライブラリの統計がここに表示されます。",
     "进度记录": "進捗記録",
     "连接 Wi-Fi 后开始自动缓存": "Wi-Fi接続後に自動キャッシュが開始される",
@@ -2638,7 +2638,7 @@ const croonMessages = <String, Map<String, String>>{
     "正在重新连接…": "Verbindung wird wiederhergestellt…",
     "播放连接中断，请重试。":
         "Die Wiedergabeverbindung wurde unterbrochen. Versuche es erneut.",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon wird unabhängig entwickelt und gepflegt. Das Urheberrecht am Originalwerk liegt beim Projektautor. Für Komponenten Dritter gelten ihre jeweiligen Open-Source-Lizenzen.",
     "内容类型": "Inhaltstyp",
     "分组方式": "Gruppierungsmethode",
@@ -2868,7 +2868,7 @@ const croonMessages = <String, Map<String, String>>{
         "Bitte geben Sie eine gültige Serveradresse ein, z. B. https://example.com",
     "请输入账号和密码": "Bitte geben Sie Ihre Kontonummer und Ihr Passwort ein",
     "账号": "Benutzername",
-    "输入 拾音 服务端地址与账号":
+    "输入 沐声 服务端地址与账号":
         "Geben Sie die Croon-Serveradresse und die Kontonummer ein",
     "这里显示媒体库统计。": "Hier werden Statistiken zur Mediathek angezeigt.",
     "进度记录": "Fortschrittsprotokoll",
@@ -3022,7 +3022,7 @@ const croonMessages = <String, Map<String, String>>{
     "{0} 秒": "{0} 秒",
     "正在重新连接…": "正在重新連線…",
     "播放连接中断，请重试。": "播放連線中斷，請重試。",
-    "拾音 由个人开发和维护。拾音 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
+    "沐声 由个人开发和维护。沐声 原创部分的版权归项目作者所有。第三方组件遵循各自的开源许可证。":
         "Croon 由個人開發及維護。Croon 原創部分的著作權歸專案作者所有。第三方元件遵循各自的開放原始碼授權條款。",
     "内容类型": "內容類型",
     "分组方式": "分組方式",
@@ -3237,7 +3237,7 @@ const croonMessages = <String, Map<String, String>>{
     "请输入有效的服务器地址，例如 https://example.com": "請輸入有效的伺服器位址，例如 https://example.com",
     "请输入账号和密码": "請輸入帳號和密碼",
     "账号": "帳號",
-    "输入 拾音 服务端地址与账号": "輸入 Croon 服務端位址與帳號",
+    "输入 沐声 服务端地址与账号": "輸入 Croon 服務端位址與帳號",
     "这里显示媒体库统计。": "這裡顯示媒體庫統計。",
     "进度记录": "進度記錄",
     "连接 Wi-Fi 后开始自动缓存": "連接 Wi-Fi 後開始自動緩存",

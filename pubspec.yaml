@@ -1,7 +1,7 @@
 name: croon_client
-description: 拾音（Croon）多端客户端界面原型
+description: 沐声（Croon）多端客户端界面原型
 publish_to: none
-version: 0.3.1+13
+version: 0.3.2+14
 environment:
   sdk: ">=3.10.0 <4.0.0"
 dependencies:
