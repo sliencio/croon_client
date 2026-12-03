@@ -72,20 +72,27 @@ class _DesktopWindowSettingsPageState
               leading: const _SettingsIconBadge(
                 Icons.picture_in_picture_alt_outlined,
               ),
-              title: Text(context.croonText("窗口模式")),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => _window.setMode(DesktopWindowMode.mini),
-                    child: Text(context.croonText("小窗模式")),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () => _window.setMode(DesktopWindowMode.micro),
-                    child: Text(context.croonText("小小窗模式")),
-                  ),
-                ],
+              title: Text(
+                context.croonText("窗口模式"),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => _window.setMode(DesktopWindowMode.mini),
+                      child: Text(context.croonText("小窗模式")),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _window.setMode(DesktopWindowMode.micro),
+                      child: Text(context.croonText("小小窗模式")),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

@@ -623,10 +623,27 @@ class _LoginPageState extends State<LoginPage> {
   }
 }
 
-class _AccountPage extends StatelessWidget {
+class _AccountPage extends StatefulWidget {
   const _AccountPage({required this.vault, required this.inSession});
   final SessionVault vault;
   final bool inSession;
+
+  @override
+  State<_AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<_AccountPage> {
+  SessionVault get vault => widget.vault;
+  bool get inSession => widget.inSession;
+
+  Future<void> _edit(SavedSession profile) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _AccountEditPage(vault: vault, profile: profile),
+      ),
+    );
+    if (saved == true && mounted) setState(() {});
+  }
 
   void _open(BuildContext context, SavedSession? profile, _AccountMode mode) {
     Navigator.pop(context, (profile: profile, mode: mode));
@@ -675,179 +692,260 @@ class _AccountPage extends StatelessWidget {
     final colors = theme.colorScheme;
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 516),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.all(16),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            Row(
               children: [
-                Material(
-                  color: colors.surfaceContainerLow,
-                  elevation: 2,
-                  shadowColor: colors.shadow.withValues(alpha: 0.3),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    side: BorderSide(color: colors.outlineVariant),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Stack(
-                          children: [
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: BackButton(
-                                onPressed: () => Navigator.pop(context),
-                              ),
-                            ),
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(15),
-                                  child: Image.asset(
-                                    'web/icons/Icon-192.png',
-                                    width: 60,
-                                    height: 60,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          '沐声',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          context.croonText("切换账号"),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              context.croonText("服务器"),
-                              style: theme.textTheme.titleMedium,
-                            ),
-                            TextButton.icon(
-                              onPressed: () =>
-                                  _open(context, null, _AccountMode.edit),
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: Text(context.croonText("添加服务器")),
-                            ),
-                          ],
-                        ),
-                        for (final profile in vault.accounts)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Material(
-                              color: colors.surfaceContainer,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                side: BorderSide(color: colors.outlineVariant),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: ListTile(
-                                contentPadding:
-                                    const EdgeInsetsDirectional.fromSTEB(
-                                      12,
-                                      2,
-                                      8,
-                                      2,
-                                    ),
-                                leading: _SettingsIconBadge(
-                                  inSession && profile.id == vault.active
-                                      ? Icons.check_circle_outline_rounded
-                                      : Icons.dns_outlined,
-                                ),
-                                title: Text(_name(profile)),
-                                subtitle: Text(
-                                  profile.addresses.join('\n'),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onTap: () => _open(
-                                  context,
-                                  profile,
-                                  _AccountMode.online,
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 19,
-                                      ),
-                                      tooltip: context.croonText("编辑"),
-                                      onPressed: () => _open(
-                                        context,
-                                        profile,
-                                        _AccountMode.edit,
-                                      ),
-                                    ),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 19,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (vault.accounts.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: () => _openOffline(context),
-                            icon: const Icon(
-                              Icons.cloud_off_outlined,
-                              size: 19,
-                            ),
-                            label: Text(context.croonText("离线登录")),
-                          ),
-                        ],
-                        if (inSession && vault.selected != null)
-                          Center(
-                            child: TextButton(
-                              onPressed: () async {
-                                final confirmed = await Navigator.of(context)
-                                    .push<bool>(
-                                      MaterialPageRoute(
-                                        builder: (_) => const _SignOutPage(),
-                                      ),
-                                    );
-                                if (confirmed == true && context.mounted) {
-                                  _open(
-                                    context,
-                                    vault.selected,
-                                    _AccountMode.remove,
-                                  );
-                                }
-                              },
-                              child: Text(context.croonText("退出当前账号")),
-                            ),
-                          ),
-                      ],
+                const BackButton(),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    context.croonText("切换账号"),
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  context.croonText("服务器"),
+                  style: theme.textTheme.titleMedium,
+                ),
+                TextButton.icon(
+                  onPressed: () => _open(context, null, _AccountMode.edit),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(context.croonText("添加服务器")),
+                ),
+              ],
+            ),
+            for (final profile in vault.accounts)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: colors.surfaceContainer,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: colors.outlineVariant),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                      12,
+                      2,
+                      8,
+                      2,
+                    ),
+                    leading: _SettingsIconBadge(
+                      inSession && profile.id == vault.active
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.dns_outlined,
+                    ),
+                    title: Text(_name(profile)),
+                    subtitle: Text(
+                      profile.addresses.join('\n'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => _open(context, profile, _AccountMode.online),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.edit_outlined, size: 19),
+                          tooltip: context.croonText("编辑"),
+                          onPressed: () => _edit(profile),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 19,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (vault.accounts.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => _openOffline(context),
+                icon: const Icon(Icons.cloud_off_outlined, size: 19),
+                label: Text(context.croonText("离线登录")),
+              ),
+            ],
+            if (inSession && vault.selected != null)
+              Center(
+                child: TextButton(
+                  onPressed: () async {
+                    final confirmed = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(builder: (_) => const _SignOutPage()),
+                    );
+                    if (confirmed == true && context.mounted) {
+                      _open(context, vault.selected, _AccountMode.remove);
+                    }
+                  },
+                  child: Text(context.croonText("退出当前账号")),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountEditPage extends StatefulWidget {
+  const _AccountEditPage({required this.vault, required this.profile});
+  final SessionVault vault;
+  final SavedSession profile;
+
+  @override
+  State<_AccountEditPage> createState() => _AccountEditPageState();
+}
+
+class _AccountEditPageState extends State<_AccountEditPage> {
+  late final _wan = TextEditingController(text: _host(widget.profile.wan));
+  late final _lan = TextEditingController(text: _host(widget.profile.lan));
+  late final _handle = TextEditingController(text: widget.profile.handle);
+  final _secret = TextEditingController();
+  late final String _wanScheme = widget.profile.wan?.scheme ?? 'https';
+  late final String _lanScheme = widget.profile.lan?.scheme ?? 'http';
+  bool _busy = false;
+  String? _error;
+
+  static String _host(Uri? uri) =>
+      uri == null ? '' : uri.toString().substring(uri.scheme.length + 3);
+
+  @override
+  void dispose() {
+    _wan.dispose();
+    _lan.dispose();
+    _handle.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
+
+  Uri? _parse(TextEditingController controller, String scheme) =>
+      controller.text.trim().isEmpty
+      ? null
+      : CroonApi.parseAddress(
+          controller.text,
+          defaultScheme: scheme,
+          translate: context.croonText,
+        );
+
+  Future<void> _save() async {
+    Uri? wan, lan;
+    try {
+      wan = _parse(_wan, _wanScheme);
+      lan = _parse(_lan, _lanScheme);
+    } catch (error) {
+      setState(() => _error = '$error');
+      return;
+    }
+    if (wan == null && lan == null) {
+      setState(() => _error = context.croonText("至少填写一个服务器地址。"));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final handle = _handle.text.trim();
+    final updated = SavedSession(
+      cacheAddress: widget.profile.cacheAddress,
+      wan: wan,
+      lan: lan,
+      token: widget.profile.token,
+      rememberToken: widget.profile.rememberToken,
+      serverId: widget.profile.serverId,
+      cacheServerId: widget.profile.cacheServerId,
+      member: {
+        ...widget.profile.member,
+        if (handle.isNotEmpty) 'handle': handle,
+      },
+    );
+    final index = widget.vault.accounts.indexWhere(
+      (item) => item.id == updated.id,
+    );
+    if (index >= 0) {
+      widget.vault.accounts[index] = updated;
+    } else {
+      widget.vault.accounts.add(updated);
+    }
+    try {
+      await widget.vault.save();
+      if (_secret.text.isNotEmpty) {
+        await widget.vault.savePassword(updated.id, _secret.text);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = context.croonText("无法保存此设备上的账号。");
+        });
+      }
+      return;
+    }
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  Widget _field(
+    TextEditingController controller,
+    String label,
+    String hint, {
+    bool secret = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: TextField(
+      controller: controller,
+      enabled: !_busy,
+      obscureText: secret,
+      keyboardType: secret ? TextInputType.text : TextInputType.url,
+      autocorrect: false,
+      decoration: InputDecoration(
+        labelText: context.croonText(label),
+        hintText: hint,
+        border: const OutlineInputBorder(),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(context.croonText("编辑账号"))),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            Text(widget.profile.handle, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 16),
+            _field(_wan, "外网地址", 'https://example.com:4966'),
+            _field(_lan, "内网地址", 'http://192.168.1.10:4966'),
+            _field(_handle, "账号", ''),
+            _field(_secret, "新密码（留空表示不修改）", '••••••', secret: true),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ),
+            FilledButton(
+              onPressed: _busy ? null : _save,
+              child: Text(context.croonText("保存")),
+            ),
+          ],
         ),
       ),
     );

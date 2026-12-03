@@ -341,17 +341,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             index: tab,
             onSelect: (v) {
               if (v != 1) _searchFocus.unfocus();
+              // 反复点当前页签不该重新拉数据，否则列表会闪。
+              if (v == tab) return;
               setState(() => tab = v);
               if (v == 1 &&
                   !_showPodcasts &&
-                  (contentType == 'audiobook' ||
-                      !s.libraryMatches(
-                        contentType,
-                        musicView,
-                        query,
-                        source,
-                      ))) {
-                loadLibrary(reset: contentType == 'audiobook');
+                  !s.libraryLoading &&
+                  !s.libraryMatches(contentType, musicView, query, source)) {
+                loadLibrary(reset: true);
               }
             },
             items: [
@@ -1742,14 +1739,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               MaterialPageRoute<void>(builder: (_) => const _PreferencesPage()),
             ),
           ),
-          entry(
-            Icons.person_outline_rounded,
-            context.croonText("切换账号"),
-            widget.onSwitchAccount,
-            subtitle: context.croonText("当前账号：{0}", [
-              s.api.member?['handle'] ?? '',
-            ]),
-          ),
         ]),
         if (!offlineOnly) ...[
           settingsGroup("我的收听", [
@@ -1842,7 +1831,16 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               ),
             ),
           ]),
-          settingsGroup("更多", [
+        ],
+        settingsGroup("更多设置", [
+            entry(
+              Icons.person_outline_rounded,
+              context.croonText("切换账号"),
+              widget.onSwitchAccount,
+              subtitle: context.croonText("当前账号：{0}", [
+                s.api.member?['handle'] ?? '',
+              ]),
+            ),
             entry(
               Icons.info_outline,
               context.croonText("关于"),
@@ -1852,7 +1850,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               ),
             ),
           ]),
-        ],
       ],
     );
   }

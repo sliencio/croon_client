@@ -1,6 +1,10 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "更多设置": "More settings",
+    "编辑账号": "Edit account",
+    "新密码（留空表示不修改）": "New password (leave blank to keep)",
+    "至少填写一个服务器地址。": "Enter at least one server address.",
     "编辑资料": "Edit details",
     "标题": "Title",
     "作者": "Author",
@@ -387,6 +391,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "更多设置": "Más ajustes",
+    "编辑账号": "Editar cuenta",
+    "新密码（留空表示不修改）": "Nueva contraseña (déjala vacía para no cambiarla)",
+    "至少填写一个服务器地址。": "Introduce al menos una dirección de servidor.",
     "账号与连接": "Cuenta y conexión",
     "桌面窗口": "Ventanas de escritorio",
     "选择": "Seleccionar",
@@ -703,6 +711,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "更多设置": "अधिक सेटिंग्स",
+    "编辑账号": "खाता संपादित करें",
+    "新密码（留空表示不修改）": "नया पासवर्ड (बदलना न हो तो खाली छोड़ें)",
+    "至少填写一个服务器地址。": "कम से कम एक सर्वर पता दर्ज करें।",
     "账号与连接": "खाता और कनेक्शन",
     "桌面窗口": "डेस्कटॉप विंडो",
     "选择": "चुनें",
@@ -1014,6 +1026,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "更多设置": "المزيد من الإعدادات",
+    "编辑账号": "تعديل الحساب",
+    "新密码（留空表示不修改）": "كلمة مرور جديدة (اتركها فارغة للإبقاء)",
+    "至少填写一个服务器地址。": "أدخل عنوان خادم واحدًا على الأقل.",
     "账号与连接": "الحساب والاتصال",
     "桌面窗口": "نوافذ سطح المكتب",
     "选择": "تحديد",
@@ -1323,6 +1339,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "更多设置": "Plus de réglages",
+    "编辑账号": "Modifier le compte",
+    "新密码（留空表示不修改）": "Nouveau mot de passe (laisser vide pour conserver)",
+    "至少填写一个服务器地址。": "Saisissez au moins une adresse de serveur.",
     "账号与连接": "Compte et connexion",
     "桌面窗口": "Fenêtres du bureau",
     "选择": "Sélectionner",
@@ -1643,6 +1663,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "更多设置": "Mais configurações",
+    "编辑账号": "Editar conta",
+    "新密码（留空表示不修改）": "Nova senha (deixe em branco para manter)",
+    "至少填写一个服务器地址。": "Informe pelo menos um endereço de servidor.",
     "账号与连接": "Conta e conexão",
     "桌面窗口": "Janelas da área de trabalho",
     "选择": "Selecionar",
@@ -1937,8 +1961,7 @@ const croonMessages = <String, Map<String, String>>{
         "Insira um endereço de servidor válido, como https://example.com",
     "请输入账号和密码": "Por favor insira seu número de conta e senha",
     "账号": "Nome de usuário",
-    "输入 沐声 服务端地址与账号":
-        "Digite o endereço do servidor Croon e o número da conta",
+    "输入 沐声 服务端地址与账号": "Digite o endereço do servidor Croon e o número da conta",
     "这里显示媒体库统计。": "As estatísticas da biblioteca de mídia são exibidas aqui.",
     "进度记录": "registro de progresso",
     "连接 Wi-Fi 后开始自动缓存": "O cache automático começa após a conexão ao Wi-Fi",
@@ -1957,6 +1980,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "更多设置": "Ещё настройки",
+    "编辑账号": "Изменить аккаунт",
+    "新密码（留空表示不修改）": "Новый пароль (оставьте пустым, чтобы не менять)",
+    "至少填写一个服务器地址。": "Укажите хотя бы один адрес сервера.",
     "账号与连接": "Аккаунт и подключение",
     "桌面窗口": "Окна рабочего стола",
     "选择": "Выбрать",
@@ -2269,6 +2296,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "更多设置": "その他の設定",
+    "编辑账号": "アカウントを編集",
+    "新密码（留空表示不修改）": "新しいパスワード（空欄なら変更しません）",
+    "至少填写一个服务器地址。": "サーバーアドレスを1つ以上入力してください。",
     "账号与连接": "アカウントと接続",
     "桌面窗口": "デスクトップウィンドウ",
     "选择": "選択",
@@ -2567,6 +2598,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "更多设置": "Weitere Einstellungen",
+    "编辑账号": "Konto bearbeiten",
+    "新密码（留空表示不修改）": "Neues Passwort (leer lassen, um es beizubehalten)",
+    "至少填写一个服务器地址。": "Gib mindestens eine Serveradresse ein.",
     "账号与连接": "Konto und Verbindung",
     "桌面窗口": "Desktopfenster",
     "选择": "Auswählen",

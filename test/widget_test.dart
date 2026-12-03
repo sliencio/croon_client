@@ -1167,6 +1167,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(find.text('缓存管理'), findsNothing);
+    // 「切换账号」在「更多设置」分组里，离线模式下要先滚到底部。
+    final settingsScroll = find.byType(ListView).last;
+    await tester.dragUntilVisible(
+      find.text('切换账号'),
+      settingsScroll,
+      const Offset(0, -120),
+    );
+    // 离线库里有常驻的加载指示器，不能用 pumpAndSettle。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
     await tester.tap(find.text('切换账号'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
