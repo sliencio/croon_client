@@ -977,44 +977,79 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('歌词从顶部覆盖封面并保留底部控制', (tester) async {
-    final state = _state(_Audio())
-      ..currentWork = _work('music')
-      ..tracks = _tracks
-      ..trackIndex = 0
-      ..lyrics = List.generate(30, (i) => '歌词第 $i 行').join('\n');
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 520);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(_PlayerFixture(state));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('歌词'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    '桌面和手机的歌词毛玻璃覆盖整个封面，按钮保持原文字',
+    (tester) async {
+      final state = _state(_Audio())
+        ..currentWork = _work('music')
+        ..tracks = _tracks
+        ..trackIndex = 0
+        ..lyrics = List.generate(30, (i) => '歌词第 $i 行').join('\n');
+      tester.view.devicePixelRatio = 1;
+      final mobile = defaultTargetPlatform != TargetPlatform.windows;
+      tester.view.physicalSize = mobile
+          ? const Size(390, 844)
+          : const Size(360, 520);
+      if (mobile) {
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+        tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 16);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+      }
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(_PlayerFixture(state));
+      await tester.pumpAndSettle();
+      final label = find.text('歌词');
+      final selection = find.ancestor(
+        of: label,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.selected != null,
+        ),
+      );
+      expect(tester.widget<Semantics>(selection).properties.selected, isFalse);
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Semantics>(selection).properties.selected, isTrue);
+      expect(find.text('封面'), findsNothing);
+      expect(find.byIcon(Icons.lyrics_outlined), findsOneWidget);
 
-    final lyrics = find.byType(LyricsView);
-    final glass = find.ancestor(
-      of: lyrics,
-      matching: find.byType(BackdropFilter),
-    );
-    expect(glass, findsOneWidget);
-    final overlay = tester.getRect(glass);
-    final cover = tester.getRect(find.byType(WorkCover));
-    expect(cover.contains(overlay.center), isTrue);
-    expect(overlay.top - tester.getRect(find.byType(AppBar)).bottom, 8);
-    expect(overlay.height, greaterThan(220));
-    expect(overlay.bottom, lessThan(tester.getRect(find.byType(Slider)).top));
-    expect(find.text('歌词第 0 行').hitTestable(), findsOneWidget);
+      final lyrics = find.byType(LyricsView);
+      final glass = find.byType(BackdropFilter);
+      expect(glass, findsOneWidget);
+      final overlay = tester.getRect(glass);
+      final cover = tester.getRect(find.byType(WorkCover));
+      expect(overlay, cover);
+      expect(overlay.top, 0);
+      expect(
+        tester.getRect(lyrics).top - tester.getRect(find.byType(AppBar)).bottom,
+        8,
+      );
+      expect(
+        overlay.bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(Slider)).top),
+      );
+      expect(overlay.contains(tester.getCenter(label)), isTrue);
+      expect(find.text('歌词第 0 行').hitTestable(), findsOneWidget);
 
-    tester.view.physicalSize = const Size(900, 620);
-    await tester.pumpAndSettle();
-    expect(tester.getSize(glass).height, greaterThan(330));
-    expect(
-      tester.getRect(find.byType(WorkCover)).contains(tester.getCenter(glass)),
-      isTrue,
-    );
-    expect(tester.takeException(), isNull);
-  });
+      if (!mobile) {
+        tester.view.physicalSize = const Size(900, 620);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(glass).height, greaterThan(330));
+        expect(tester.getRect(glass), tester.getRect(find.byType(WorkCover)));
+      }
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Semantics>(selection).properties.selected, isFalse);
+      expect(glass, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets('small desktop windows fit their sizes and show the chapter', (
     tester,

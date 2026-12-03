@@ -1886,12 +1886,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 }
 
 class _PlaybackSpinner extends StatelessWidget {
-  const _PlaybackSpinner({this.size = 20});
-  final double size;
+  const _PlaybackSpinner();
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
+    dimension: 20,
     child: CircularProgressIndicator(
       strokeWidth: 2,
       semanticsLabel: context.croonText("正在加载…"),

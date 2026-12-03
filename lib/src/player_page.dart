@@ -231,7 +231,12 @@ class _PlayerPageState extends State<PlayerPage> {
     child: _playerTool(Icons.speed, '${s.bookSpeed}×'),
   );
 
-  Widget _playerTool(IconData icon, String label, [VoidCallback? action]) {
+  Widget _playerTool(
+    IconData icon,
+    String label, {
+    VoidCallback? onTap,
+    bool? selected,
+  }) {
     final body = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       child: Column(
@@ -250,13 +255,20 @@ class _PlayerPageState extends State<PlayerPage> {
         ],
       ),
     );
-    return action == null
-        ? body
-        : InkWell(
-            onTap: action,
-            borderRadius: BorderRadius.circular(12),
-            child: body,
-          );
+    if (onTap == null) return body;
+    final radius = BorderRadius.circular(12);
+    return Semantics(
+      selected: selected,
+      child: Material(
+        color: selected == true
+            ? (_immersive
+                  ? Colors.white.withValues(alpha: .16)
+                  : context.colors.secondaryContainer)
+            : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(onTap: onTap, borderRadius: radius, child: body),
+      ),
+    );
   }
 
   Widget _tools(bool music) {
@@ -269,35 +281,40 @@ class _PlayerPageState extends State<PlayerPage> {
           _playerTool(
             [Icons.repeat, Icons.repeat_one, Icons.shuffle][s.playbackMode],
             context.croonText(["顺序播放", "单曲循环", "随机播放"][s.playbackMode]),
-            s.cyclePlaybackMode,
+            onTap: s.cyclePlaybackMode,
           ),
           _playerTool(
-            _showLyrics ? Icons.album_outlined : Icons.lyrics_outlined,
-            context.croonText(_showLyrics ? "封面" : "歌词"),
-            () => setState(() => _showLyrics = !_showLyrics),
+            Icons.lyrics_outlined,
+            context.croonText("歌词"),
+            selected: _showLyrics,
+            onTap: () => setState(() => _showLyrics = !_showLyrics),
           ),
         ] else
           _speed(),
         _VolumeControl(
           state: s,
           buttonBuilder: (icon, toggle) =>
-              _playerTool(icon, context.croonText("音量"), toggle),
+              _playerTool(icon, context.croonText("音量"), onTap: toggle),
         ),
         _playerTool(
           Icons.bedtime_outlined,
           !music && sleep != null
               ? context.croonText("还剩 {0} 章", [sleep])
               : context.croonText(s.sleepUntil == null ? "定时关闭" : "已定时"),
-          () => _sleep(music),
+          onTap: () => _sleep(music),
         ),
         if (!_immersive)
           _playerTool(
             Icons.format_list_bulleted,
             context.croonText(music ? "播放队列" : "章节目录"),
-            () => _queue(music),
+            onTap: () => _queue(music),
           ),
         if (!music)
-          _playerTool(Icons.history, context.croonText("收听历史"), _history),
+          _playerTool(
+            Icons.history,
+            context.croonText("收听历史"),
+            onTap: _history,
+          ),
       ],
     );
   }
@@ -325,9 +342,9 @@ class _PlayerPageState extends State<PlayerPage> {
             trackShape: const RoundedRectSliderTrackShape(),
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
             overlayShape: SliderComponentShape.noOverlay,
-            activeTrackColor: _immersive ? Colors.white : null,
-            inactiveTrackColor: _immersive ? Colors.white24 : null,
-            thumbColor: _immersive ? Colors.white : null,
+            activeTrackColor: Colors.white,
+            inactiveTrackColor: Colors.white24,
+            thumbColor: Colors.white,
           ),
           child: Slider(
             key: ValueKey(id),
@@ -379,8 +396,8 @@ class _PlayerPageState extends State<PlayerPage> {
       _ => Icons.replay,
     };
     return IconButton(
-      color: _immersive ? Colors.white : null,
-      disabledColor: _immersive ? Colors.white38 : null,
+      color: Colors.white,
+      disabledColor: Colors.white38,
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints.tightFor(width: 32, height: 40),
@@ -406,11 +423,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   '$seconds',
                   style: TextStyle(
                     fontSize: 10,
-                    color: _immersive
-                        ? total > 0
-                              ? Colors.white
-                              : Colors.white38
-                        : null,
+                    color: total > 0 ? Colors.white : Colors.white38,
                   ),
                 ),
               ],
@@ -425,8 +438,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final immersive = _immersive;
     final previous = IconButton(
       tooltip: context.croonText(music ? "上一首" : "上一章"),
-      color: immersive ? Colors.white : null,
-      disabledColor: immersive ? Colors.white38 : null,
+      color: Colors.white,
+      disabledColor: Colors.white38,
       onPressed: s.trackIndex > 0
           ? () => _run(() => s.startTrack(s.trackIndex - 1))
           : null,
@@ -435,15 +448,9 @@ class _PlayerPageState extends State<PlayerPage> {
     );
     final toggle = SizedBox.square(
       dimension: immersive ? 50 : 68,
-      child: IconButton.filled(
-        style: immersive
-            ? IconButton.styleFrom(
-                backgroundColor: const Color(0xff365b50),
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.white12,
-                disabledForegroundColor: Colors.white38,
-              )
-            : null,
+      child: IconButton(
+        color: Colors.white,
+        disabledColor: Colors.white38,
         tooltip: context.croonText(
           loading
               ? "正在加载…"
@@ -455,15 +462,18 @@ class _PlayerPageState extends State<PlayerPage> {
             ? null
             : () => _run(s.togglePlayback),
         icon: loading
-            ? _PlaybackSpinner(size: immersive ? 20 : 25)
+            ? const ProgressIndicatorTheme(
+                data: ProgressIndicatorThemeData(color: Colors.white),
+                child: _PlaybackSpinner(),
+              )
             : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         iconSize: immersive ? 33 : 42,
       ),
     );
     final next = IconButton(
       tooltip: context.croonText(music ? "下一首" : "下一章"),
-      color: immersive ? Colors.white : null,
-      disabledColor: immersive ? Colors.white38 : null,
+      color: Colors.white,
+      disabledColor: Colors.white38,
       onPressed: track != null && s.trackIndex + 1 < s.tracks.length
           ? () => _run(() => s.startTrack(s.trackIndex + 1))
           : null,
@@ -570,38 +580,45 @@ class _PlayerPageState extends State<PlayerPage> {
           trackCoverId: music ? s.musicCoverId : null,
           coverHash: music ? s.musicCoverHash : null,
         ),
-        if (music && _showLyrics) _lyricsGlass(track),
+        if (music && _showLyrics) ...[
+          _lyricsGlass(borderRadius: BorderRadius.circular(10)),
+          _lyricsView(track),
+        ],
       ],
     ),
   );
 
-  Widget _lyricsGlass(Track? track) => ClipRRect(
-    borderRadius: BorderRadius.circular(12),
-    child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x4014231f), Color(0x9914231f)],
-          ),
-        ),
-        child: Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: const Color(0xffb1e1cc),
-              onSurfaceVariant: Colors.white70,
+  Widget _lyricsGlass({BorderRadius borderRadius = BorderRadius.zero}) =>
+      IgnorePointer(
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x4014231f), Color(0x9914231f)],
+                ),
+              ),
             ),
           ),
-          child: LyricsView(
-            key: ValueKey(track?.id),
-            lyrics: s.lyrics,
-            position: _position.value,
-            onSeek: (duration) => _run(() => s.seekTo(duration)),
-          ),
         ),
+      );
+
+  Widget _lyricsView(Track? track) => Theme(
+    data: Theme.of(context).copyWith(
+      colorScheme: context.colors.copyWith(
+        primary: const Color(0xffb1e1cc),
+        onSurfaceVariant: Colors.white70,
       ),
+    ),
+    child: LyricsView(
+      key: ValueKey(track?.id),
+      lyrics: s.lyrics,
+      position: _position.value,
+      onSeek: (duration) => _run(() => s.seekTo(duration)),
     ),
   );
 
@@ -658,6 +675,7 @@ class _PlayerPageState extends State<PlayerPage> {
               ],
             ),
           ),
+          if (showLyrics) _lyricsGlass(),
           SafeArea(
             bottom: false,
             child: Padding(
@@ -670,7 +688,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                        child: _lyricsGlass(track),
+                        child: _lyricsView(track),
                       ),
                     ),
                     ConstrainedBox(
@@ -760,26 +778,32 @@ class _PlayerPageState extends State<PlayerPage> {
               ),
           ],
         ),
-        bottomNavigationBar: SafeArea(
-          minimum: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _timeline(
-                      track,
-                      s.player.duration ??
-                          Duration(milliseconds: track?.durationMs ?? 0),
-                      music,
+        bottomNavigationBar: ColoredBox(
+          color: _immersiveSurface,
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(color: Colors.white),
+            child: SafeArea(
+              minimum: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _timeline(
+                          track,
+                          s.player.duration ??
+                              Duration(milliseconds: track?.durationMs ?? 0),
+                          music,
+                        ),
+                        const SizedBox(height: 6),
+                        _transport(music, track),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    _transport(music, track),
-                  ],
+                  ),
                 ),
               ),
             ),
