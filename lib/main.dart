@@ -1940,6 +1940,7 @@ class _AudioPlaybackBar extends StatelessWidget {
                         work: work,
                         size: 44,
                         trackCoverId: state.opening ? null : state.musicCoverId,
+                        coverHash: state.opening ? null : state.musicCoverHash,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -2185,6 +2186,7 @@ class WorkCover extends StatelessWidget {
     headers: api.authorization,
     fit: BoxFit.cover,
     fallback: fallback,
+    workId: work.id,
     cacheWidth: size == null || kIsWeb
         ? null
         : (size! * MediaQuery.devicePixelRatioOf(context)).ceil(),

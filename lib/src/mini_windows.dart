@@ -337,6 +337,7 @@ class SmallPlayerWindow extends StatelessWidget {
                               size: cover,
                               offline: s.offline,
                               trackCoverId: music ? s.musicCoverId : null,
+                              coverHash: music ? s.musicCoverHash : null,
                             ),
                           const SizedBox(width: 16),
                           Expanded(

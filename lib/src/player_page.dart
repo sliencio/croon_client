@@ -502,6 +502,7 @@ class _PlayerPageState extends State<PlayerPage> {
             size: width,
             offline: s.offline,
             trackCoverId: music ? s.musicCoverId : null,
+            coverHash: music ? s.musicCoverHash : null,
           ),
   );
 

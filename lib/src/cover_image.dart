@@ -15,10 +15,26 @@ Widget coverImage({
   required Widget Function() fallback,
   int? cacheWidth,
   BoxFit fit = BoxFit.cover,
+  int? workId,
 }) => platform.coverImage(
   url: url,
   headers: headers,
   fallback: fallback,
   cacheWidth: cacheWidth,
   fit: fit,
+  workId: workId,
 );
+
+/// 作品被删除或封面变了，让本地缓存失效。
+Future<void> forgetCoverWork(int workId) => platform.forgetCoverWork(workId);
+
+/// 歌曲被删除或封面变了。
+Future<void> forgetCoverTrack(int trackId) =>
+    platform.forgetCoverTrack(trackId);
+
+/// 服务端同步过来新指纹时调用：和本地存的指纹不一样就丢掉旧图。
+Future<void> invalidateCover({required String entity, required String hash}) =>
+    platform.invalidateCover(entity: entity, hash: hash);
+
+/// 清空所有封面缓存（服务端说记录已被清理时的兜底）。
+Future<void> clearCoverCache() => platform.clearCoverCache();

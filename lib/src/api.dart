@@ -429,6 +429,7 @@ class Song {
     'ordinal': ordinal,
     'duration_ms': durationMs,
     'track_cover': trackCover,
+    if (trackCover) 'cover_hash': coverHash,
     'audio_format': audioFormat,
   });
   final String title, album, artist, albumArtist, albumKey, audioFormat;
@@ -469,16 +470,19 @@ class Track {
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
       cover = json['track_cover'] == true,
+      coverHash = (json['cover_hash'] ?? '').toString(),
       audioFormat = json['audio_format'] as String? ?? '';
   final int id, ordinal, durationMs;
   final String title, audioFormat;
   final bool cover;
+  final String coverHash;
   Map<String, Object?> toJson() => {
     'id': id,
     'title': title,
     'ordinal': ordinal,
     'duration_ms': durationMs,
     if (cover) 'track_cover': true,
+    if (coverHash.isNotEmpty) 'cover_hash': coverHash,
     if (audioFormat.isNotEmpty) 'audio_format': audioFormat,
   };
 }

@@ -644,6 +644,17 @@ class AudioCache extends ChangeNotifier {
     _changed();
   }
 
+  /// 整本作品被服务端删掉时，把它缓存过的音轨一起清掉。
+  Future<void> removeWork(int workId) async {
+    final trackIds = entries
+        .where((entry) => entry.work.id == workId)
+        .map((entry) => entry.track.id)
+        .toList();
+    for (final id in trackIds) {
+      await remove(id);
+    }
+  }
+
   @override
   void dispose() {
     _closed = true;

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'audio_cache.dart';
 import 'chapter_playback.dart';
+import 'library_sync.dart';
 import 'listening_activity.dart';
 import 'localization.dart';
 import 'media_controls.dart';
@@ -257,6 +258,9 @@ class ClientState extends ChangeNotifier {
   String? lyrics;
   String musicCaption = '';
   int? musicCoverId;
+
+  /// 当前歌曲封面的内容指纹，锁屏和播放条用它拼缓存 URL。
+  String musicCoverHash = '';
   double bookSpeed = 1;
   int _lyricsRequest = 0;
   final AudioPlayer player;
@@ -744,6 +748,8 @@ class ClientState extends ChangeNotifier {
     }
     loading = false;
     notifyListeners();
+    // 顺带把服务端的删除/换封面同步下来，清掉失效的本地缓存。
+    unawaited(LibrarySync.run(api, cache: cache));
   }
 
   Future<Map<String, dynamic>> _fetchStatistics(String type) => api.get(
@@ -1288,6 +1294,7 @@ class ClientState extends ChangeNotifier {
     currentWork = work;
     lyrics = null;
     musicCoverId = track.cover ? track.id : null;
+    musicCoverHash = track.cover ? track.coverHash : '';
     musicCaption = [
       work.author,
       work.title,

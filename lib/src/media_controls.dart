@@ -80,12 +80,15 @@ class CroonMediaHandler extends BaseAudioHandler {
         : work.cover
         ? '/works/${work.id}/cover'
         : null;
+    final coverHash = client.musicCoverId != null
+        ? client.musicCoverHash
+        : work.coverHash;
     final artwork = cover == null
         ? null
-        : client.api.uri(
-            cover,
-            kIsWeb ? {'token': client.api.token ?? ''} : null,
-          );
+        : client.api.uri(cover, {
+            if (kIsWeb) 'token': client.api.token ?? '',
+            if (coverHash.isNotEmpty) 'v': coverHash,
+          });
     final duration =
         player.duration ??
         (track.durationMs > 0

@@ -7,6 +7,7 @@ Widget coverImage({
   required Widget Function() fallback,
   int? cacheWidth,
   BoxFit fit = BoxFit.cover,
+  int? workId,
 }) => Image.network(
   url,
   headers: headers,
@@ -14,3 +15,14 @@ Widget coverImage({
   cacheWidth: cacheWidth,
   errorBuilder: (_, _, _) => fallback(),
 );
+
+Future<void> forgetCoverWork(int workId) async {}
+
+Future<void> forgetCoverTrack(int trackId) async {}
+
+Future<void> invalidateCover({
+  required String entity,
+  required String hash,
+}) async {}
+
+Future<void> clearCoverCache() async {}
