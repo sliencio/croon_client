@@ -69,7 +69,7 @@ flutter build web --release
 
 构建全部平台的发布包由 `.github/workflows/build.yml` 完成，也可以在 Actions 里手动触发并选择单个平台。
 
-在 Mac 上双击 `scripts/package_macos.command` 即可打包。脚本从 `pubspec.yaml` 读取版本，生成的 ZIP 保存到桌面。重新打包成功后会替换桌面上同版本的 ZIP。
+在 Mac 上双击 `scripts/package_macos.command` 或执行 `sh scripts/package_macos.sh`，即可把 Apple 芯片版（ARM64）打包到桌面。脚本从 `pubspec.yaml` 读取版本，重新打包成功后会替换同版本的 ARM64 ZIP。
 
 ## 开发
 

@@ -20,7 +20,7 @@ version="${version%%+*}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
   fail "无法从 pubspec.yaml 读取应用版本。"
 desktop="$HOME/Desktop"
-output="$desktop/croon-client_${version}_macos.zip"
+output="$desktop/croon-client_${version}_macos_arm64.zip"
 [[ -d "$desktop" ]] || fail "找不到桌面目录：$desktop"
 [[ ! -d "$output" ]] || fail "产物路径是目录：$output"
 
@@ -69,16 +69,19 @@ publish() {
 }
 
 build_macos() {
-  local work="$stage/macos" app plist executable
+  local work="$stage/macos" config="$stage/arm64.xcconfig" app plist executable archs
   copy_sources "$project" "$work"
-  printf '正在编译 macOS %s…\n' "$version"
-  (cd "$work" && flutter build macos --release)
+  printf 'ARCHS = arm64\n' > "$config"
+  printf '正在编译 macOS %s (arm64)…\n' "$version"
+  (cd "$work" && XCODE_XCCONFIG_FILE="$config" flutter build macos --release)
   app="$work/build/macos/Build/Products/Release/croon_client.app"
   plist="$app/Contents/Info.plist"
   [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" == "$version" ]] ||
     fail "应用内的版本号不符。"
   executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")"
-  printf '应用架构：%s\n' "$(lipo -archs "$app/Contents/MacOS/$executable")"
+  archs="$(lipo -archs "$app/Contents/MacOS/$executable")"
+  [[ "$archs" == arm64 ]] || fail "预期为 arm64，实际应用架构为 $archs。"
+  printf '应用架构：%s\n' "$archs"
   codesign --verify --deep --strict "$app"
   ditto -c -k --norsrc --noextattr --keepParent "$app" "$stage/macos.zip"
   unzip -tq "$stage/macos.zip"
