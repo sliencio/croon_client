@@ -2034,11 +2034,11 @@ class _AudioPlaybackBar extends StatelessWidget {
   );
 }
 
-/// 播放条上的音量控件。桌面窗口直接摆滑杆，手机上点一下弹面板，
-/// 因为外接显示器这类场景系统音量键管不到应用自己的输出。
+/// 播放条和播放详情共用的竖向音量滑杆。
 class _VolumeControl extends StatelessWidget {
-  const _VolumeControl({required this.state});
+  const _VolumeControl({required this.state, this.buttonBuilder});
   final ClientState state;
+  final Widget Function(IconData icon, VoidCallback toggle)? buttonBuilder;
 
   static IconData _iconFor(double volume) => volume <= 0
       ? Icons.volume_off_rounded
@@ -2075,13 +2075,18 @@ class _VolumeControl extends StatelessWidget {
         ),
       ),
     ],
-    builder: (context, controller, _) => IconButton(
-      tooltip: context.croonText("音量"),
-      visualDensity: VisualDensity.compact,
-      onPressed: () =>
-          controller.isOpen ? controller.close() : controller.open(),
-      icon: Icon(_iconFor(state.volume), size: 22),
-    ),
+    builder: (context, controller, _) {
+      final icon = _iconFor(state.volume);
+      void toggle() =>
+          controller.isOpen ? controller.close() : controller.open();
+      return buttonBuilder?.call(icon, toggle) ??
+          IconButton(
+            tooltip: context.croonText("音量"),
+            visualDensity: VisualDensity.compact,
+            onPressed: toggle,
+            icon: Icon(icon, size: 22),
+          );
+    },
   );
 }
 

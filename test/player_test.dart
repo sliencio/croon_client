@@ -39,6 +39,8 @@ class _Audio extends Fake implements AudioPlayer {
   @override
   var speed = 1.0;
   @override
+  var volume = 1.0;
+  @override
   Duration get duration => const Duration(minutes: 2);
   @override
   Duration get bufferedPosition => position;
@@ -48,6 +50,9 @@ class _Audio extends Fake implements AudioPlayer {
   Stream<Duration> get positionStream => _positions.stream;
   @override
   Stream<PlaybackEvent> get playbackEventStream => const Stream.empty();
+
+  @override
+  Future<void> setVolume(double value) async => volume = value;
 
   void _publish(ProcessingState value) {
     processingState = value;
@@ -906,11 +911,20 @@ void main() {
       expect(tester.getSize(cover).width, size.width);
       final timeline = tester.getRect(find.byType(Slider));
       final next = tester.getRect(find.byTooltip('下一章'));
+      final play = tester.getRect(find.byTooltip('播放'));
+      final queue = tester.getRect(find.byTooltip('章节目录'));
       expect(timeline.bottom, lessThan(next.top));
       expect(next.bottom, lessThanOrEqualTo(size.height));
-      expect(find.text('章节目录').hitTestable(), findsOneWidget);
+      expect(play.width, 50);
+      expect(play.center.dx, closeTo(size.width / 2, 1));
+      expect(queue.left, greaterThan(next.right));
+      expect(queue.center.dy, closeTo(play.center.dy, 1));
+      final nextIcon = tester.element(find.byIcon(Icons.skip_next_rounded));
+      expect(IconTheme.of(nextIcon).color, Colors.white);
+      final playIcon = tester.element(find.byIcon(Icons.play_arrow_rounded));
+      expect(IconTheme.of(playIcon).color, Colors.white);
     }
-    await tester.tap(find.text('章节目录'));
+    await tester.tap(find.byTooltip('章节目录'));
     await tester.pumpAndSettle();
     expect(find.text('第 2 集'), findsOneWidget);
     await tester.tapAt(const Offset(20, 20));
@@ -920,6 +934,47 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('immersive-player')), findsNothing);
     expect(find.byType(Slider), findsOneWidget);
+  });
+
+  testWidgets('窄屏音乐播放器的队列和竖向音量可操作', (tester) async {
+    final audio = _Audio();
+    final state = _state(audio)
+      ..currentWork = _work('music')
+      ..tracks = _tracks
+      ..trackIndex = 0;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 520);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_PlayerFixture(state));
+    await tester.pumpAndSettle();
+
+    final queue = find.byTooltip('播放队列');
+    expect(
+      tester.getRect(queue).left,
+      greaterThan(tester.getRect(find.byTooltip('下一首')).right),
+    );
+    await tester.tap(find.text('音量'));
+    await tester.pumpAndSettle();
+    final volume = find.descendant(
+      of: find.byType(RotatedBox),
+      matching: find.byType(Slider),
+    );
+    final slider = tester.getRect(volume);
+    expect(slider.height, greaterThan(slider.width));
+    await tester.tapAt(Offset(slider.center.dx, slider.bottom - 16));
+    await tester.pumpAndSettle();
+    final low = state.volume;
+    await tester.tapAt(Offset(slider.center.dx, slider.top + 16));
+    await tester.pumpAndSettle();
+    expect(state.volume, greaterThan(low));
+    expect(audio.volume, state.volume);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    await tester.tap(queue);
+    await tester.pumpAndSettle();
+    expect(find.text(_tracks[1].title), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('small desktop windows fit their sizes and show the chapter', (

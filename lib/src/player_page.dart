@@ -220,37 +220,6 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Future<void> _volume() => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (_) => AnimatedBuilder(
-      animation: s,
-      builder: (context, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: context.croonText(s.volume > 0 ? "静音" : "取消静音"),
-              onPressed: () => unawaited(s.toggleMute()),
-              icon: Icon(
-                s.volume == 0
-                    ? Icons.volume_off_rounded
-                    : Icons.volume_up_rounded,
-              ),
-            ),
-            Expanded(
-              child: Slider(
-                value: s.volume,
-                onChanged: s.applyVolume,
-                onChangeEnd: (value) => unawaited(s.setVolume(value)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
   Widget _speed() => PopupMenuButton<double>(
     tooltip: context.croonText("播放倍速"),
     initialValue: s.bookSpeed,
@@ -309,7 +278,11 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         ] else
           _speed(),
-        _playerTool(Icons.volume_up_outlined, context.croonText("音量"), _volume),
+        _VolumeControl(
+          state: s,
+          buttonBuilder: (icon, toggle) =>
+              _playerTool(icon, context.croonText("音量"), toggle),
+        ),
         _playerTool(
           Icons.bedtime_outlined,
           !music && sleep != null
@@ -317,11 +290,12 @@ class _PlayerPageState extends State<PlayerPage> {
               : context.croonText(s.sleepUntil == null ? "定时关闭" : "已定时"),
           () => _sleep(music),
         ),
-        _playerTool(
-          Icons.format_list_bulleted,
-          context.croonText(music ? "播放队列" : "章节目录"),
-          () => _queue(music),
-        ),
+        if (!_immersive)
+          _playerTool(
+            Icons.format_list_bulleted,
+            context.croonText(music ? "播放队列" : "章节目录"),
+            () => _queue(music),
+          ),
         if (!music)
           _playerTool(Icons.history, context.croonText("收听历史"), _history),
       ],
@@ -405,6 +379,8 @@ class _PlayerPageState extends State<PlayerPage> {
       _ => Icons.replay,
     };
     return IconButton(
+      color: _immersive ? Colors.white : null,
+      disabledColor: _immersive ? Colors.white38 : null,
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints.tightFor(width: 32, height: 40),
@@ -426,7 +402,17 @@ class _PlayerPageState extends State<PlayerPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Transform.flip(flipX: forward, child: Icon(icon, size: 18)),
-                Text('$seconds', style: const TextStyle(fontSize: 10)),
+                Text(
+                  '$seconds',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: _immersive
+                        ? total > 0
+                              ? Colors.white
+                              : Colors.white38
+                        : null,
+                  ),
+                ),
               ],
             ),
     );
@@ -436,47 +422,73 @@ class _PlayerPageState extends State<PlayerPage> {
     final loading = s.loadingPlayback;
     final playing =
         (s.player.playing || s.waitingForPlayback) && !s.playbackEnded;
+    final immersive = _immersive;
+    final previous = IconButton(
+      tooltip: context.croonText(music ? "上一首" : "上一章"),
+      color: immersive ? Colors.white : null,
+      disabledColor: immersive ? Colors.white38 : null,
+      onPressed: s.trackIndex > 0
+          ? () => _run(() => s.startTrack(s.trackIndex - 1))
+          : null,
+      icon: const Icon(Icons.skip_previous_rounded),
+      iconSize: 29,
+    );
+    final toggle = SizedBox.square(
+      dimension: immersive ? 50 : 68,
+      child: IconButton.filled(
+        style: immersive
+            ? IconButton.styleFrom(
+                backgroundColor: const Color(0xff365b50),
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.white12,
+                disabledForegroundColor: Colors.white38,
+              )
+            : null,
+        tooltip: context.croonText(
+          loading
+              ? "正在加载…"
+              : playing
+              ? "暂停"
+              : "播放",
+        ),
+        onPressed: track == null || loading
+            ? null
+            : () => _run(s.togglePlayback),
+        icon: loading
+            ? _PlaybackSpinner(size: immersive ? 20 : 25)
+            : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+        iconSize: immersive ? 33 : 42,
+      ),
+    );
+    final next = IconButton(
+      tooltip: context.croonText(music ? "下一首" : "下一章"),
+      color: immersive ? Colors.white : null,
+      disabledColor: immersive ? Colors.white38 : null,
+      onPressed: track != null && s.trackIndex + 1 < s.tracks.length
+          ? () => _run(() => s.startTrack(s.trackIndex + 1))
+          : null,
+      icon: const Icon(Icons.skip_next_rounded),
+      iconSize: 29,
+    );
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        IconButton(
-          tooltip: context.croonText(music ? "上一首" : "上一章"),
-          onPressed: s.trackIndex > 0
-              ? () => _run(() => s.startTrack(s.trackIndex - 1))
-              : null,
-          icon: const Icon(Icons.skip_previous_rounded),
-          iconSize: 29,
-        ),
-        SizedBox.square(
-          dimension: 68,
-          child: IconButton.filled(
-            tooltip: context.croonText(
-              loading
-                  ? "正在加载…"
-                  : playing
-                  ? "暂停"
-                  : "播放",
+        if (immersive) const Spacer(),
+        for (final button in [previous, toggle, next])
+          if (immersive) Expanded(child: Center(child: button)) else button,
+        if (immersive)
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: IconButton(
+                tooltip: context.croonText(music ? "播放队列" : "章节目录"),
+                color: Colors.white,
+                icon: const Icon(Icons.format_list_bulleted_rounded),
+                onPressed: () => _queue(music),
+              ),
             ),
-            onPressed: track == null || loading
-                ? null
-                : () => _run(s.togglePlayback),
-            icon: loading
-                ? const _PlaybackSpinner(size: 25)
-                : Icon(
-                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  ),
-            iconSize: 42,
           ),
-        ),
-        IconButton(
-          tooltip: context.croonText(music ? "下一首" : "下一章"),
-          onPressed: track != null && s.trackIndex + 1 < s.tracks.length
-              ? () => _run(() => s.startTrack(s.trackIndex + 1))
-              : null,
-          icon: const Icon(Icons.skip_next_rounded),
-          iconSize: 29,
-        ),
       ],
     );
   }
