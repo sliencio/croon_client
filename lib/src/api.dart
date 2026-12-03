@@ -400,6 +400,12 @@ class Song {
     : id = (json['id'] as num).toInt(),
       workId = (json['work_id'] as num).toInt(),
       title = (json['title'] ?? '').toString(),
+      displayTitle =
+          json['display_title'] as String? ??
+          _legacyDisplayTitle(
+            (json['title'] ?? '').toString(),
+            (json['artist'] ?? '').toString(),
+          ),
       album = (json['album_title'] ?? '').toString(),
       albumArtist = (json['album_artist'] ?? '').toString(),
       albumKey = (json['album_key'] ?? '').toString(),
@@ -432,7 +438,39 @@ class Song {
     if (trackCover) 'cover_hash': coverHash,
     'audio_format': audioFormat,
   });
-  final String title, album, artist, albumArtist, albumKey, audioFormat;
+  final String title,
+      displayTitle,
+      album,
+      artist,
+      albumArtist,
+      albumKey,
+      audioFormat;
+
+  static final _creditSeparator = RegExp(r'[\s._&＆,，()（）·-]');
+  static final _qualitySuffix = RegExp(
+    r'_(?:h|l|hq|lq|sq)$',
+    caseSensitive: false,
+  );
+  static final _encodedInitials = RegExp(r'\b[A-Z](?:_[A-Z]){1,6}_?\b');
+
+  static String _legacyDisplayTitle(String title, String artist) {
+    final separator = title.indexOf(' - ');
+    if (separator == -1 || artist.trim().isEmpty) return title;
+    String creditKey(String credit) =>
+        credit.toLowerCase().replaceAll(_creditSeparator, '');
+    if (creditKey(artist) != creditKey(title.substring(0, separator))) {
+      return title;
+    }
+    final name = title
+        .substring(separator + 3)
+        .trim()
+        .replaceFirst(_qualitySuffix, '');
+    if (name.isEmpty) return title;
+    return name.replaceAllMapped(
+      _encodedInitials,
+      (match) => match[0]!.replaceAll('_', '.'),
+    );
+  }
 }
 
 class MusicAlbum {

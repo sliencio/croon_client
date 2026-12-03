@@ -4,6 +4,7 @@ import 'package:croon_client/main.dart';
 import 'package:croon_client/src/api.dart';
 import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
+import 'package:croon_client/src/scroll_top_title.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +34,24 @@ void main() {
     expect(work.shelfProgress?.fraction(work.trackCount), 0.25);
     expect(ShelfProgress({'finished': true}).fraction(0), 1);
     expect(ShelfProgress({'chapter_ordinal': 5}).fraction(0), isNull);
+  });
+
+  test('旧服务端的歌曲标题只在歌手明确匹配时隐藏重复前缀', () {
+    final song = {
+      'id': 1,
+      'work_id': 2,
+      'title': 'G_E_M_ 邓紫棋 - A_I_N_Y_',
+      'artist': 'G.E.M. 邓紫棋',
+    };
+    expect(Song.fromJson(song).displayTitle, 'A.I.N.Y.');
+    expect(
+      Song.fromJson({...song, 'artist': '其他歌手'}).displayTitle,
+      song['title'],
+    );
+    expect(
+      Song.fromJson({...song, 'display_title': song['title']}).displayTitle,
+      song['title'],
+    );
   });
 
   testWidgets('书架进度条与封面底边重叠', (tester) async {
@@ -496,7 +515,7 @@ void main() {
       {
         'id': 10,
         'work_id': 8,
-        'title': '真实歌曲',
+        'title': '歌手 - 真实歌曲_H',
         'album_title': '真实专辑',
         'album_key': 'shared-album',
         'album_artist': '专辑歌手',
@@ -566,6 +585,7 @@ void main() {
                 'author': '作者',
                 'track_count': 1,
                 'content_type': 'audiobook',
+                'shelf_progress': {'chapter_ordinal': 1, 'offset_ms': 38000},
               },
               {
                 'id': 8,
@@ -711,13 +731,25 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, '搜索作品、作者、演播者'));
     await tester.pumpAndSettle();
     final search = find.byType(TextField);
-    final source = find.byType(DropdownButtonFormField<int?>);
+    final source = find.byTooltip('媒体源');
+    final openSearch = find.byTooltip('搜索');
+    final mediaType = find.byTooltip('内容类型');
+    Future<void> selectMediaType(String name) async {
+      await tester.tap(mediaType);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, name));
+      await tester.pumpAndSettle();
+    }
+
     void expectFiltersOnOneRow() {
       final sourceRect = tester.getRect(source);
-      final searchRect = tester.getRect(search);
+      final searchRect = tester.getRect(openSearch);
       expect(sourceRect.right, lessThan(searchRect.left));
       expect(sourceRect.center.dy, closeTo(searchRect.center.dy, 1));
-      expect(sourceRect.width, lessThan(searchRect.width));
+      final heading = tester.getRect(find.byType(ScrollTopTitle).first);
+      final selector = tester.getRect(mediaType);
+      expect(heading.right, lessThanOrEqualTo(selector.left));
+      expect(heading.center.dy, closeTo(selector.center.dy, 1));
     }
 
     expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
@@ -752,12 +784,17 @@ void main() {
     expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
     await tester.tap(find.byTooltip('清除搜索'));
     await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(search, findsNothing);
     await tester.binding.setSurfaceSize(const Size(320, 844));
     await tester.pumpAndSettle();
     expectFiltersOnOneRow();
     await tester.tap(source);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(longSource).last);
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<int>, longSource),
+    );
     await tester.pumpAndSettle();
     final sourceName = tester.widget<Text>(
       find.descendant(of: source, matching: find.text(longSource)).first,
@@ -768,7 +805,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1100, 844));
     await tester.pumpAndSettle();
     expectFiltersOnOneRow();
-    expect(tester.getSize(source).width, 220);
+    expect(tester.getSize(source).width, 136);
     await tester.binding.setSurfaceSize(const Size(390, 844));
     await tester.pumpAndSettle();
     await tester.tap(find.text('设置').last);
@@ -820,6 +857,24 @@ void main() {
     await tester.tap(find.text('媒体库').last);
     await tester.pumpAndSettle();
     expect(find.text('真实作品'), findsWidgets);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('第 1 集 · 00:38'), findsNothing);
+    final progressCover = find.ancestor(
+      of: find.text('100%'),
+      matching: find.byType(WorkCover),
+    );
+    final seriesCover = find.descendant(
+      of: find
+          .ancestor(of: find.text('测试系列'), matching: find.byType(InkWell))
+          .first,
+      matching: find.byType(WorkCover),
+    );
+    expect(tester.getSize(progressCover), tester.getSize(seriesCover));
+    final bookCover = tester.getSize(progressCover);
+    expect(bookCover.width / bookCover.height, closeTo(0.75, 0.02));
+    expect(find.text('系列'), findsOneWidget);
+    expect(find.text('作者'), findsNothing);
+
     await tester.tap(find.text('真实作品').last);
     await tester.pumpAndSettle();
     expect(find.text('第一章'), findsNothing);
@@ -862,20 +917,61 @@ void main() {
     expect(requests, contains('PATCH /collections/9'));
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('音乐').last);
-    await tester.pumpAndSettle();
+    await selectMediaType('音乐');
     expect(find.text('真实歌曲'), findsOneWidget);
     expect(find.text('播放全部'), findsOneWidget);
+    expect(find.text('全部歌曲'), findsNothing);
+    expect(
+      find.descendant(of: source, matching: find.text('全部')),
+      findsOneWidget,
+    );
     expect(find.text('真实作品'), findsNothing);
     expect(requests, contains('GET /music/songs'));
-    await tester.binding.setSurfaceSize(const Size(320, 844));
+    final songFilter = find.widgetWithText(TextButton, '歌曲');
+    final playlistFilter = find.widgetWithText(TextButton, '歌单');
+    for (final width in [360.0, 320.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 844));
+      await tester.pumpAndSettle();
+      expect(search, findsNothing);
+      expect(
+        tester.getRect(source).right,
+        lessThan(tester.getRect(songFilter).left),
+      );
+      expect(
+        tester.getRect(playlistFilter).right,
+        lessThan(tester.getRect(openSearch).left),
+      );
+      expect(
+        tester.getCenter(openSearch).dy,
+        closeTo(tester.getCenter(songFilter).dy, 1),
+      );
+      expect(tester.getSize(songFilter).width, greaterThanOrEqualTo(42));
+      final playAll = tester.getRect(find.text('播放全部'));
+      final select = tester.getRect(find.text('选择'));
+      final divider = tester.getRect(
+        find.byKey(const ValueKey('song-action-divider')),
+      );
+      expect(playAll.left, lessThan(42));
+      expect(playAll.right, lessThan(divider.left));
+      expect(divider.right, lessThan(select.left));
+      expect(select.left - playAll.right, lessThan(24));
+    }
+    expect(find.text('歌手 · 真实专辑'), findsNothing);
+    await tester.tap(openSearch);
     await tester.pumpAndSettle();
-    expectFiltersOnOneRow();
-    final songFilter = find.widgetWithText(ChoiceChip, '歌曲');
-    expect(
-      tester.getTopLeft(songFilter).dy - tester.getBottomLeft(search).dy,
-      greaterThanOrEqualTo(12),
-    );
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+    await tester.enterText(search, '真实歌曲');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(search, findsNothing);
+    await tester.tap(openSearch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, '真实歌曲');
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(search, findsNothing);
     expect(tester.takeException(), isNull);
     final songActions = find.byTooltip('歌曲操作').first;
     await tester.ensureVisible(songActions);
@@ -897,6 +993,7 @@ void main() {
     await tester.tap(select);
     await tester.pumpAndSettle();
     expect(find.text('播放全部'), findsNothing);
+    expect(find.byKey(const ValueKey('song-action-divider')), findsNothing);
     expect(
       tester.getTopLeft(find.text('全选')).dx,
       lessThan(tester.getTopLeft(find.text('完成')).dx),
@@ -920,7 +1017,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1100, 844));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '专辑'));
+    await tester.tap(find.widgetWithText(TextButton, '专辑'));
     await tester.pumpAndSettle();
     expect(find.text('真实专辑'), findsOneWidget);
     expect(find.textContaining('专辑歌手'), findsOneWidget);
@@ -932,8 +1029,20 @@ void main() {
     await tester.pumpAndSettle();
 
     showMusicPlaylist = true;
-    await tester.tap(find.widgetWithText(ChoiceChip, '歌单'));
+    await tester.binding.setSurfaceSize(const Size(416, 720));
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '歌单'));
+    await tester.pumpAndSettle();
+    final selectedColor = Theme.of(
+      tester.element(playlistFilter),
+    ).colorScheme.primaryContainer;
+    final capsule = find.descendant(
+      of: playlistFilter,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Material && widget.color == selectedColor,
+      ),
+    );
+    expect(tester.getSize(capsule).width, 56);
     final playlist = find.text('通勤歌单');
     final route = ModalRoute.of(tester.element(playlist));
     await tester.tap(playlist);
@@ -944,8 +1053,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.binding.setSurfaceSize(const Size(320, 844));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('播客'));
-    await tester.pumpAndSettle();
+    await selectMediaType('播客');
     expect(find.text('最新节目'), findsOneWidget);
     await tester.tap(find.byTooltip('订阅'));
     await tester.pumpAndSettle();

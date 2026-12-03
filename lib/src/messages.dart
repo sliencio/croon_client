@@ -232,6 +232,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "Save",
     "保存失败：{0}": "Save failed: {0}",
     "全部媒体源": "All media sources",
+    "全部": "All",
+    "搜索": "Search",
     "关于": "About",
     "关闭": "Close",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -587,6 +589,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "guardar",
     "保存失败：{0}": "Error al guardar: {0}",
     "全部媒体源": "Todas las fuentes de medios",
+    "全部": "Todas",
+    "搜索": "Buscar",
     "关于": "Acerca de",
     "关闭": "Cerrar",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -936,6 +940,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "सहेजें",
     "保存失败：{0}": "सहेजना विफल: {0}",
     "全部媒体源": "सभी मीडिया स्रोत",
+    "全部": "सभी",
+    "搜索": "खोजें",
     "关于": "के बारे में",
     "关闭": "बंद करें",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -1281,6 +1287,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "حفظ",
     "保存失败：{0}": "فشل الحفظ: {0}",
     "全部媒体源": "كافة المصادر الإعلامية",
+    "全部": "الكل",
+    "搜索": "بحث",
     "关于": "حول",
     "关闭": "إغلاق",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -1632,6 +1640,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "enregistrer",
     "保存失败：{0}": "Échec de l'enregistrement : {0}",
     "全部媒体源": "Toutes les sources médiatiques",
+    "全部": "Toutes",
+    "搜索": "Rechercher",
     "关于": "À propos",
     "关闭": "Fermer",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -1985,6 +1995,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "salvar",
     "保存失败：{0}": "Falha ao salvar: {0}",
     "全部媒体源": "Todas as fontes de mídia",
+    "全部": "Todas",
+    "搜索": "Buscar",
     "关于": "Sobre",
     "关闭": "Fechar",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -2334,6 +2346,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "сохранить",
     "保存失败：{0}": "Не удалось сохранить: {0}.",
     "全部媒体源": "Все медиа-источники",
+    "全部": "Все",
+    "搜索": "Поиск",
     "关于": "О",
     "关闭": "Закрыть",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -2676,6 +2690,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "保存する",
     "保存失败：{0}": "保存に失敗しました: {0}",
     "全部媒体源": "すべてのメディアソース",
+    "全部": "すべて",
+    "搜索": "検索",
     "关于": "について",
     "关闭": "閉じる",
     "其他设备已更新《{0}》的进度，已保留服务器进度。": "「{0}」の進行状況は他のデバイスで更新され、サーバーの進行状況は保持されています。",
@@ -3018,6 +3034,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "sparen",
     "保存失败：{0}": "Speichern fehlgeschlagen: {0}",
     "全部媒体源": "Alle Medienquellen",
+    "全部": "Alle",
+    "搜索": "Suchen",
     "关于": "Über",
     "关闭": "Schließen",
     "其他设备已更新《{0}》的进度，已保留服务器进度。":
@@ -3428,6 +3446,8 @@ const croonMessages = <String, Map<String, String>>{
     "保存": "儲存",
     "保存失败：{0}": "儲存失敗：{0}",
     "全部媒体源": "全部媒體來源",
+    "全部": "全部",
+    "搜索": "搜尋",
     "关于": "關於",
     "关闭": "關閉",
     "其他设备已更新《{0}》的进度，已保留服务器进度。": "其他設備已更新《{0}》的進度，已保留伺服器進度。",

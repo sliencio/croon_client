@@ -571,9 +571,17 @@ void main() {
     ];
     await state.openSongs(songs, 0);
     expect(audio.position, const Duration(seconds: 67));
+    expect(state.currentSongId, 10);
+    await state.pausePlayback();
+    expect(state.currentSongId, 10);
     await state.openSongs(songs, 1);
     expect(audio.position, Duration.zero);
     expect(queries, ['10', '11']);
+    expect(state.currentSongId, 11);
+    await state.startTrack(0);
+    expect(state.currentSongId, 10);
+    await state.stopPlayback();
+    expect(state.currentSongId, isNull);
   });
 
   test('只有有声书实际暂停达到阈值时才回退，手动跳转后保留位置', () async {
@@ -678,9 +686,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('媒体库').last);
       await tester.pumpAndSettle();
-      final route = ModalRoute.of(tester.element(find.text('播客')));
-      await tester.tap(find.text('播客'));
-      await tester.pumpAndSettle();
+      final mediaType = find.byTooltip('内容类型');
+      final route = ModalRoute.of(tester.element(mediaType));
+      Future<void> selectMediaType(String name) async {
+        await tester.tap(mediaType);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.widgetWithText(CheckedPopupMenuItem<String>, name),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await selectMediaType('播客');
       expect(ModalRoute.of(tester.element(find.text('最新节目'))), same(route));
       await tester.tap(find.text('测试播客节目'));
       await tester.pumpAndSettle();
@@ -695,8 +712,7 @@ void main() {
       await tester.tap(find.byTooltip('前进 30 秒'));
       await tester.pumpAndSettle();
       expect(podcast.position, const Duration(seconds: 30));
-      await tester.tap(find.text('有声书'));
-      await tester.pumpAndSettle();
+      await selectMediaType('有声书');
 
       expect(podcast.playing, isTrue);
       expect(find.text('测试播客节目'), findsOneWidget);

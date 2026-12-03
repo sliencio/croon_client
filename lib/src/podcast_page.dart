@@ -333,21 +333,21 @@ class _PodcastsPageState extends State<_PodcastsPage> {
                           ),
                         ),
                       ),
-                      if (!offline)
-                        Tooltip(
-                          message: context.croonText("订阅"),
-                          child: FilledButton.tonalIcon(
-                            onPressed: _busy ? null : _subscribe,
-                            icon: const Icon(Icons.add),
-                            label: Text(context.croonText("订阅")),
-                          ),
-                        ),
+                      widget.navigation,
                     ],
                   ),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: widget.navigation,
-                  ),
+                  if (!offline)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Tooltip(
+                        message: context.croonText("订阅"),
+                        child: FilledButton.tonalIcon(
+                          onPressed: _busy ? null : _subscribe,
+                          icon: const Icon(Icons.add),
+                          label: Text(context.croonText("订阅")),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

@@ -709,6 +709,14 @@ class ClientState extends ChangeNotifier {
   Track? get currentTrack =>
       trackIndex < 0 || trackIndex >= tracks.length ? null : tracks[trackIndex];
 
+  int? get currentSongId =>
+      currentWork?.contentType == 'music' &&
+          _podcastPlayback?.episode == null &&
+          !playbackEnded &&
+          (_trackReady || switchingTrack)
+      ? currentTrack?.id
+      : null;
+
   void clearError() {
     error = null;
     notifyListeners();

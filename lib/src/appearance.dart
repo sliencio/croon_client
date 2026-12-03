@@ -10,12 +10,22 @@ ThemeData _croonTheme(Brightness brightness) {
   final colors = ColorScheme.fromSeed(
     seedColor: const Color(0xff386957),
     brightness: brightness,
-    primary: light ? const Color(0xff386957) : null,
-    surface: light ? const Color(0xfff6f6f0) : null,
-    onSurface: light ? const Color(0xff243a32) : null,
-    onSurfaceVariant: light ? const Color(0xff52665b) : null,
-    surfaceContainerLow: light ? Colors.white : null,
-    secondaryContainer: light ? const Color(0xffe5ede5) : null,
+    primary: light ? const Color(0xff386957) : const Color(0xffadd7b9),
+    onPrimary: light ? null : const Color(0xff14231a),
+    primaryContainer: light ? null : const Color(0xff82ab8b),
+    onPrimaryContainer: light ? null : const Color(0xff14231a),
+    surface: light ? const Color(0xfff6f6f0) : const Color(0xff142019),
+    onSurface: light ? const Color(0xff243a32) : const Color(0xffedf2eb),
+    onSurfaceVariant: light ? const Color(0xff52665b) : const Color(0xffbbcabe),
+    surfaceContainerLow: light ? Colors.white : const Color(0xff19271e),
+    surfaceContainer: light ? null : const Color(0xff1e2e23),
+    surfaceContainerHigh: light ? null : const Color(0xff26382c),
+    surfaceContainerHighest: light ? null : const Color(0xff304637),
+    outlineVariant: light ? null : const Color(0xff516758),
+    secondaryContainer: light
+        ? const Color(0xffe5ede5)
+        : const Color(0xff2b4132),
+    onSecondaryContainer: light ? null : const Color(0xffdeede0),
   );
   final windows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
   final theme = ThemeData(

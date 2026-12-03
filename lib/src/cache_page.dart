@@ -6,6 +6,23 @@ import 'chapter_label.dart';
 import 'client_state.dart';
 import 'localization.dart';
 
+Future<void> cacheTrack(
+  BuildContext context,
+  ClientState state,
+  Work work,
+  Track track,
+) async {
+  try {
+    await state.cache.enqueue(work, track);
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+}
+
 class TrackCacheButton extends StatelessWidget {
   const TrackCacheButton({
     super.key,
@@ -45,17 +62,7 @@ class TrackCacheButton extends StatelessWidget {
             : Icon(cached ? Icons.download_done : Icons.download_outlined),
         onPressed: cached || downloading
             ? null
-            : () async {
-                try {
-                  await cache.enqueue(work, track);
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text('$e')));
-                  }
-                }
-              },
+            : () => cacheTrack(context, state, work, track),
       );
     },
   );
