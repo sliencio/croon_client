@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' show max, min;
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';

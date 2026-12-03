@@ -977,6 +977,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('歌词从顶部覆盖封面并保留底部控制', (tester) async {
+    final state = _state(_Audio())
+      ..currentWork = _work('music')
+      ..tracks = _tracks
+      ..trackIndex = 0
+      ..lyrics = List.generate(30, (i) => '歌词第 $i 行').join('\n');
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 520);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_PlayerFixture(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('歌词'));
+    await tester.pumpAndSettle();
+
+    final lyrics = find.byType(LyricsView);
+    final glass = find.ancestor(
+      of: lyrics,
+      matching: find.byType(BackdropFilter),
+    );
+    expect(glass, findsOneWidget);
+    final overlay = tester.getRect(glass);
+    final cover = tester.getRect(find.byType(WorkCover));
+    expect(cover.contains(overlay.center), isTrue);
+    expect(overlay.top - tester.getRect(find.byType(AppBar)).bottom, 8);
+    expect(overlay.height, greaterThan(220));
+    expect(overlay.bottom, lessThan(tester.getRect(find.byType(Slider)).top));
+    expect(find.text('歌词第 0 行').hitTestable(), findsOneWidget);
+
+    tester.view.physicalSize = const Size(900, 620);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(glass).height, greaterThan(330));
+    expect(
+      tester.getRect(find.byType(WorkCover)).contains(tester.getCenter(glass)),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('small desktop windows fit their sizes and show the chapter', (
     tester,
   ) async {

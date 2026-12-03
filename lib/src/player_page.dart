@@ -559,21 +559,50 @@ class _PlayerPageState extends State<PlayerPage> {
   ) => SizedBox(
     width: width,
     height: height,
-    child: music && _showLyrics
-        ? LyricsView(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        WorkCover(
+          api: s.api,
+          work: work,
+          size: width,
+          offline: s.offline,
+          trackCoverId: music ? s.musicCoverId : null,
+          coverHash: music ? s.musicCoverHash : null,
+        ),
+        if (music && _showLyrics) _lyricsGlass(track),
+      ],
+    ),
+  );
+
+  Widget _lyricsGlass(Track? track) => ClipRRect(
+    borderRadius: BorderRadius.circular(12),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x4014231f), Color(0x9914231f)],
+          ),
+        ),
+        child: Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: Theme.of(context).colorScheme.copyWith(
+              primary: const Color(0xffb1e1cc),
+              onSurfaceVariant: Colors.white70,
+            ),
+          ),
+          child: LyricsView(
             key: ValueKey(track?.id),
             lyrics: s.lyrics,
             position: _position.value,
             onSeek: (duration) => _run(() => s.seekTo(duration)),
-          )
-        : WorkCover(
-            api: s.api,
-            work: work,
-            size: width,
-            offline: s.offline,
-            trackCoverId: music ? s.musicCoverId : null,
-            coverHash: music ? s.musicCoverHash : null,
           ),
+        ),
+      ),
+    ),
   );
 
   Widget _immersiveBody(Work work, Track? track, bool music) => LayoutBuilder(
@@ -581,70 +610,75 @@ class _PlayerPageState extends State<PlayerPage> {
     builder: (context, constraints) {
       final height = constraints.maxHeight;
       final showLyrics = music && _showLyrics;
+      final controls = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: SingleChildScrollView(
+          reverse: true,
+          child: _controls(work, track, music),
+        ),
+      );
       return Stack(
         fit: StackFit.expand,
         children: [
-          if (!showLyrics)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: min(constraints.maxWidth * 1.24, height * .91),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ExcludeSemantics(
-                    child: WorkCover(
-                      api: s.api,
-                      work: work,
-                      size: constraints.maxWidth,
-                      offline: s.offline,
-                      trackCoverId: music ? s.musicCoverId : null,
-                      coverHash: music ? s.musicCoverHash : null,
-                      edgeToEdge: true,
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: showLyrics
+                ? height
+                : min(constraints.maxWidth * 1.24, height * .91),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ExcludeSemantics(
+                  child: WorkCover(
+                    api: s.api,
+                    work: work,
+                    size: constraints.maxWidth,
+                    offline: s.offline,
+                    trackCoverId: music ? s.musicCoverId : null,
+                    coverHash: music ? s.musicCoverHash : null,
+                    edgeToEdge: true,
+                  ),
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x9906110e),
+                        Color(0x0006110e),
+                        _immersiveSurface,
+                      ],
+                      stops: [0, .27, 1],
                     ),
                   ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0x9906110e),
-                          Color(0x0006110e),
-                          _immersiveSurface,
-                        ],
-                        stops: [0, .27, 1],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+          ),
           SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+              padding: EdgeInsets.only(top: showLyrics ? 8 : 4, bottom: 4),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.end,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (showLyrics)
+                  if (showLyrics) ...[
                     Expanded(
-                      child: LyricsView(
-                        key: ValueKey(track?.id),
-                        lyrics: s.lyrics,
-                        position: _position.value,
-                        onSeek: (duration) => _run(() => s.seekTo(duration)),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                        child: _lyricsGlass(track),
                       ),
                     ),
-                  Flexible(
-                    flex: showLyrics ? 2 : 1,
-                    child: SingleChildScrollView(
-                      reverse: true,
-                      child: _controls(work, track, music),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: height * .46),
+                      child: controls,
                     ),
-                  ),
+                  ] else
+                    Flexible(child: controls),
                 ],
               ),
             ),
@@ -776,7 +810,11 @@ class _PlayerPageState extends State<PlayerPage> {
                           work,
                           track,
                           artwork,
-                          music ? artwork : artwork * 1.08,
+                          music && _showLyrics
+                              ? availableHeight
+                              : music
+                              ? artwork
+                              : artwork * 1.08,
                           music,
                         );
                         return SingleChildScrollView(
