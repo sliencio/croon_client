@@ -193,6 +193,7 @@ ClientState _state(
   CacheStorage? storage,
   _Audio? podcastAudio,
   List<Position>? saved,
+  Future<void> Function(Position)? beforeSave,
   Map<String, dynamic> Function(Uri)? payload,
 }) {
   var revision = 0;
@@ -202,6 +203,7 @@ ClientState _state(
           client: MockClient((request) async {
             if (request.method == 'PUT') {
               final data = jsonDecode(request.body) as Map<String, dynamic>;
+              await beforeSave?.call(Position.fromJson(data));
               data['revision'] = ++revision;
               saved?.add(Position.fromJson(data));
               return http.Response(jsonEncode(data), 200);
@@ -469,6 +471,77 @@ void main() {
       expect(audio.position, const Duration(seconds: 25));
     },
   );
+
+  test(
+    'reopening a book waits for the latest checkpoint during an upload',
+    () async {
+      final audio = _Audio();
+      final saved = <Position>[];
+      final firstUpload = Completer<void>();
+      final releaseUpload = Completer<void>();
+      final state = _state(
+        audio,
+        storage: _Storage(),
+        saved: saved,
+        beforeSave: (_) async {
+          if (firstUpload.isCompleted) return;
+          firstUpload.complete();
+          await releaseUpload.future;
+        },
+        payload: (uri) => uri.path == '/works/1/position' && saved.isNotEmpty
+            ? saved.last.toJson().cast<String, dynamic>()
+            : {},
+      );
+      addTearDown(state.dispose);
+      addTearDown(() {
+        if (!releaseUpload.isCompleted) releaseUpload.complete();
+      });
+      final book = _work('audiobook');
+      await state.openWork(book, knownTracks: _tracks);
+      await audio.seek(const Duration(seconds: 25));
+      final saving = state.saveProgress();
+      await firstUpload.future;
+
+      await audio.seek(const Duration(seconds: 42));
+      final reopening = state.openWork(book, knownTracks: _tracks);
+      await _until(
+        () => state.cache.pendingPositions[book.id]?.offsetMs == 42000,
+      );
+      releaseUpload.complete();
+      await reopening;
+      await saving;
+
+      expect(saved.map((position) => position.offsetMs), [25000, 42000]);
+      expect(audio.position, const Duration(seconds: 42));
+      expect(state.cache.pendingPositions, isEmpty);
+    },
+  );
+
+  test('home resume uses saved progress ahead of grouped activity', () async {
+    Map<String, dynamic> row(int workId, int offset) => {
+      'work': {'id': workId, 'source_id': 1, 'title': 'Book $workId'},
+      'position': {'track_id': workId, 'offset_ms': offset},
+    };
+    final state = _state(
+      _Audio(),
+      payload: (uri) => switch (uri.path) {
+        '/recent' when uri.queryParameters['content_type'] == 'audiobook' => {
+          'items': [row(2, 42000)],
+        },
+        '/history/activity' => {
+          'items': [row(1, 25000)],
+          'grouped': true,
+        },
+        _ => {},
+      },
+    );
+    addTearDown(state.dispose);
+    await state.refresh();
+
+    expect(state.recent['audiobook']?.work.id, 2);
+    expect(state.recent['audiobook']?.position.offsetMs, 42000);
+    expect(state.recentLists['audiobook']?.single.work.id, 1);
+  });
 
   test(
     'skip settings preserve progress and leave very short tracks playable',

@@ -120,7 +120,7 @@ class ClientState extends ChangeNotifier {
   final Future<void> Function()? alternateConnection;
   late final ServerConnection _connection;
   bool _openedOffline, _routeVerified;
-  bool _syncingPending = false;
+  Future<void>? _pendingProgressSync;
 
   bool get offline => _connection.status != ServerStatus.online;
   bool get sessionExpired => _connection.status == ServerStatus.expired;
@@ -189,14 +189,20 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> syncPendingProgress() async {
-    if (offline || _syncingPending || _disposed) return;
-    _syncingPending = true;
-    try {
-      await cache.ready;
+  Future<void> syncPendingProgress() {
+    if (offline || _disposed) return Future.value();
+    return _pendingProgressSync ??= _syncPendingProgress().whenComplete(() {
+      _pendingProgressSync = null;
+    });
+  }
+
+  Future<void> _syncPendingProgress() async {
+    await cache.ready;
+    while (!offline && !_disposed) {
       final pending = cache.pendingPositions;
+      if (pending.isEmpty) return;
       for (final entry in pending.entries) {
-        if (_disposed) break;
+        if (offline || _disposed) return;
         final sent = entry.value;
         try {
           final remote = await api.savePosition(
@@ -204,39 +210,34 @@ class ClientState extends ChangeNotifier {
             sent,
             timeout: const Duration(seconds: 5),
           );
-          await cache.acknowledgePosition(entry.key, sent, remote);
           if (currentWork?.id == entry.key) position = remote;
+          await cache.acknowledgePosition(entry.key, sent, remote);
           if (remote.finished) unawaited(loadSeriesSuggestions());
         } on ApiException catch (e) {
-          if (e.status == 409 && e.body?['current'] is Map) {
-            final remote = Position.fromJson(
-              Map<String, dynamic>.from(e.body!['current'] as Map),
-            );
-            await cache.acknowledgePosition(
-              entry.key,
-              sent,
-              remote,
-              conflict: true,
-            );
-            if (currentWork?.id == entry.key) {
-              position = remote;
-              syncingConflict = true;
-            }
-            error = croonText("其他设备已更新《{0}》的进度，已保留服务器进度。", [
-              currentWork?.id == entry.key
-                  ? currentWork!.title
-                  : croonText("有声书"),
-            ]);
-            notifyListeners();
-          } else {
-            break;
+          if (e.status != 409 || e.body?['current'] is! Map) return;
+          final remote = Position.fromJson(
+            Map<String, dynamic>.from(e.body!['current'] as Map),
+          );
+          if (currentWork?.id == entry.key) {
+            position = remote;
+            syncingConflict = true;
           }
+          await cache.acknowledgePosition(
+            entry.key,
+            sent,
+            remote,
+            conflict: true,
+          );
+          error = croonText("其他设备已更新《{0}》的进度，已保留服务器进度。", [
+            currentWork?.id == entry.key
+                ? currentWork!.title
+                : croonText("有声书"),
+          ]);
+          notifyListeners();
         } catch (_) {
-          break;
+          return;
         }
       }
-    } finally {
-      _syncingPending = false;
     }
   }
 
@@ -743,15 +744,7 @@ class ClientState extends ChangeNotifier {
 
     await Future.wait([
       loadSeriesSuggestions(),
-      load(croonText("最近收听"), () async {
-        await Future.wait([
-          for (final type in ['audiobook', 'music'])
-            _loadHomeRecent(type).then((page) {
-              recent[type] = page.items.firstOrNull;
-              recentLists[type] = page.items;
-            }),
-        ]);
-      }),
+      load(croonText("最近收听"), _refreshHomeRecent),
       load(croonText("收听统计"), () async {
         await flushListeningActivity();
         await Future.wait([
@@ -836,25 +829,51 @@ class ClientState extends ChangeNotifier {
     }
   }
 
-  /// Prefer grouped listening activity. Fall back to saved positions when
-  /// there are no activity rows or the server has no activity endpoint.
-  Future<({List<RecentItem> items, int total})> _loadHomeRecent(
-    String type,
-  ) async {
+  Future<void> _refreshHomeRecent() async {
+    final storageLoading = !cache.initialized;
+    if (cache.pendingPositions.isNotEmpty) await syncPendingProgress();
+    await Future.wait([
+      for (final type in ['audiobook', 'music']) _loadHomeRecent(type),
+    ]);
+    if (storageLoading && !offline) {
+      // Loading storage can outlast the first render. Recheck recovered progress
+      // once the local queue is available.
+      unawaited(
+        cache.ready
+            .then((_) async {
+              if (_disposed || offline || cache.pendingPositions.isEmpty) {
+                return;
+              }
+              await syncPendingProgress();
+              if (_disposed || offline) return;
+              await _loadHomeRecent('audiobook');
+              notifyListeners();
+            })
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
+  Future<void> _loadHomeRecent(String type) async {
+    final saved = await loadRecent(type, limit: 6);
+    recent[type] = saved.items.firstOrNull;
     if (type == 'audiobook' && api.serverId != null) {
       try {
-        final page = await loadRecent(
+        final activity = await loadRecent(
           type,
           limit: 6,
           activity: true,
           groupBooks: true,
         );
-        if (page.items.isNotEmpty) return page;
+        if (activity.items.isNotEmpty) {
+          recentLists[type] = activity.items;
+          return;
+        }
       } catch (_) {
         // Fall through to the plain recent list.
       }
     }
-    return loadRecent(type, limit: 6);
+    recentLists[type] = saved.items;
   }
 
   Future<({List<RecentItem> items, int total})> loadRecent(
@@ -1793,9 +1812,7 @@ class ClientState extends ChangeNotifier {
     if (work.contentType == 'audiobook' && cache.available) {
       return cache
           .queuePosition(work.id, progress)
-          .then((_) {
-            if (!offline) unawaited(syncPendingProgress());
-          })
+          .then((_) => syncPendingProgress())
           .catchError((Object e) {
             error = croonText("无法保存本地收听进度：{0}", [e]);
             notifyListeners();

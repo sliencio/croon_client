@@ -43,7 +43,9 @@ Future<void> _openRecent(
         await state.openSongs(
           [song],
           0,
-          offset: Duration(milliseconds: item.position.offsetMs),
+          offset: fromHistory
+              ? Duration(milliseconds: item.position.offsetMs)
+              : null,
         );
       }
       if (state.tracks.isEmpty) {
