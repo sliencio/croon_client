@@ -764,9 +764,7 @@ void main() {
       Future<void> selectMediaType(String name) async {
         await tester.tap(mediaType);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(CheckedPopupMenuItem<String>, name),
-        );
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, name));
         await tester.pumpAndSettle();
       }
 

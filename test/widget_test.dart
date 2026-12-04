@@ -737,7 +737,12 @@ void main() {
     Future<void> selectMediaType(String name) async {
       await tester.tap(mediaType);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, name));
+      final item = find.widgetWithText(PopupMenuItem<String>, name);
+      expect(
+        tester.getRect(item).top,
+        greaterThan(tester.getRect(mediaType).bottom),
+      );
+      await tester.tap(item);
       await tester.pumpAndSettle();
     }
 
@@ -792,9 +797,12 @@ void main() {
     expectFiltersOnOneRow();
     await tester.tap(source);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(CheckedPopupMenuItem<int>, longSource),
+    final sourceOption = find.widgetWithText(PopupMenuItem<int>, longSource);
+    expect(
+      tester.getRect(sourceOption).top,
+      greaterThan(tester.getRect(source).bottom),
     );
+    await tester.tap(sourceOption);
     await tester.pumpAndSettle();
     final sourceName = tester.widget<Text>(
       find.descendant(of: source, matching: find.text(longSource)).first,

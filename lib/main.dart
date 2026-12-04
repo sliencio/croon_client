@@ -625,37 +625,19 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (tab == 1 && !s.showOfflineLibrary) loadLibrary(reset: true);
   }
 
-  Widget _mediaTypeMenu() {
-    final selected = _showPodcasts ? 'podcast' : contentType;
-    const types = {'audiobook': "有声书", 'music': "音乐", 'podcast': "播客"};
-    return PopupMenuButton<String>(
+  Widget _mediaTypeMenu() => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 176),
+    child: _LibraryDropdown<String>(
       tooltip: context.croonText("内容类型"),
-      initialValue: selected,
+      value: _showPodcasts ? 'podcast' : contentType,
+      options: {
+        'audiobook': (context.croonText("有声书"), Icons.menu_book_outlined),
+        'music': (context.croonText("音乐"), Icons.music_note_outlined),
+        'podcast': (context.croonText("播客"), Icons.podcasts_outlined),
+      },
       onSelected: _setMediaType,
-      itemBuilder: (context) => [
-        for (final type in types.entries)
-          CheckedPopupMenuItem(
-            value: type.key,
-            checked: type.key == selected,
-            child: Text(context.croonText(type.value)),
-          ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              context.croonText(types[selected]!),
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.expand_more, size: 18),
-          ],
-        ),
-      ),
-    );
-  }
+    ),
+  );
 
   Widget home() {
     final recent = s.recent[contentType];
@@ -1015,57 +997,25 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     }
   }
 
-  Widget _librarySource() {
-    final sources = {
+  Widget _librarySource({bool compact = false}) {
+    final options = {
+      0: (context.croonText("全部"), Icons.layers_outlined),
       for (final item in s.sources)
         if ((item['content_type'] ?? 'audiobook') == contentType)
-          item['id'] as int: '${item['title']}',
+          item['id'] as int: ('${item['title']}', Icons.folder_outlined),
     };
-    final selected = sources.containsKey(source) ? source! : 0;
-    final all = context.croonText("全部");
-    return PopupMenuButton<int>(
+    final selected = options.containsKey(source) ? source! : 0;
+    return _LibraryDropdown<int>(
       tooltip: context.croonText("媒体源"),
-      initialValue: selected,
+      value: selected,
+      options: options,
+      emphasized: selected != 0,
+      expandLabel: true,
+      compact: compact,
       onSelected: (value) {
         setState(() => source = value == 0 ? null : value);
         loadLibrary(reset: true);
       },
-      itemBuilder: (context) => [
-        CheckedPopupMenuItem(
-          value: 0,
-          checked: selected == 0,
-          child: Text(all),
-        ),
-        for (final entry in sources.entries)
-          CheckedPopupMenuItem(
-            value: entry.key,
-            checked: selected == entry.key,
-            child: Text(entry.value),
-          ),
-      ],
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          color: context.colors.surfaceContainerHigh,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-          child: Row(
-            children: [
-              const Icon(Icons.layers_outlined, size: 16),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  sources[selected] ?? all,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1138,7 +1088,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 
   Widget _musicLibraryToolbar({required bool compact}) => Row(
     children: [
-      SizedBox(width: compact ? 72 : 114, child: _librarySource()),
+      SizedBox(
+        width: compact ? 74 : 136,
+        child: _librarySource(compact: compact),
+      ),
       const SizedBox(width: 5),
       for (final tab in [
         ('songs', "歌曲"),
@@ -1211,7 +1164,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         SizedBox(
-          width: min(source == null ? 78.0 : 136.0, constraints.maxWidth * .42),
+          width: min(source == null ? 92.0 : 136.0, constraints.maxWidth * .48),
           child: _librarySource(),
         ),
         _librarySearchButton(),

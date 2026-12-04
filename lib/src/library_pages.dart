@@ -1,5 +1,143 @@
 part of '../main.dart';
 
+class _LibraryDropdown<T> extends StatelessWidget {
+  const _LibraryDropdown({
+    required this.tooltip,
+    required this.value,
+    required this.options,
+    required this.onSelected,
+    this.emphasized = false,
+    this.expandLabel = false,
+    this.compact = false,
+  });
+
+  final String tooltip;
+  final T value;
+  final Map<T, (String, IconData)> options;
+  final ValueChanged<T> onSelected;
+  final bool emphasized;
+  final bool expandLabel;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final (label, icon) = options[value]!;
+    const radius = BorderRadius.all(Radius.circular(12));
+    final foreground = emphasized
+        ? colors.onSecondaryContainer
+        : colors.onSurface;
+    return Material(
+      color: emphasized
+          ? colors.secondaryContainer
+          : colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: emphasized
+              ? colors.primary.withValues(alpha: .4)
+              : colors.outlineVariant,
+        ),
+      ),
+      child: PopupMenuButton<T>(
+        tooltip: tooltip,
+        borderRadius: radius,
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 6),
+        constraints: const BoxConstraints(minWidth: 184, maxWidth: 280),
+        color: colors.surfaceContainer,
+        elevation: 5,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        onSelected: onSelected,
+        itemBuilder: (context) => [
+          for (final MapEntry(key: option, value: (name, icon))
+              in options.entries)
+            PopupMenuItem<T>(
+              value: option,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Semantics(
+                selected: option == value,
+                child: Ink(
+                  decoration: BoxDecoration(
+                    color: option == value ? colors.secondaryContainer : null,
+                    borderRadius: const BorderRadius.all(Radius.circular(8)),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(icon, size: 17, color: colors.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 16,
+                        child: option == value
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 16,
+                                color: colors.primary,
+                              )
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 36),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 6 : 9,
+              vertical: 7,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: compact ? 14 : 16, color: colors.primary),
+                SizedBox(width: compact ? 4 : 6),
+                Flexible(
+                  fit: expandLabel ? FlexFit.tight : FlexFit.loose,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: compact ? 12 : 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                SizedBox(width: compact ? 2 : 4),
+                Icon(
+                  Icons.expand_more_rounded,
+                  size: compact ? 14 : 16,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<void> _openRecent(
   BuildContext context,
   ClientState state,
