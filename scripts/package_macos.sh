@@ -14,6 +14,11 @@ require_tools() {
 }
 
 [[ "$(uname -s)" == Darwin ]] || fail "请在 macOS 上运行此脚本。"
+[[ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null)" == 1 ]] ||
+  fail "此脚本仅用于在 Apple 芯片 Mac 上打包。"
+if [[ "$(uname -m)" != arm64 ]]; then
+  exec /usr/bin/arch -arm64 /bin/bash "${BASH_SOURCE[0]}" "$@"
+fi
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 version="$(awk '$1 == "version:" { print $2; exit }' "$project/pubspec.yaml")"
 version="${version%%+*}"
@@ -71,9 +76,10 @@ publish() {
 build_macos() {
   local work="$stage/macos" config="$stage/arm64.xcconfig" app plist executable archs
   copy_sources "$project" "$work"
-  printf 'ARCHS = arm64\n' > "$config"
+  # Flutter targets ARM64 directly, and Xcode excludes Intel for all dependencies.
+  printf 'ARCHS = arm64\nEXCLUDED_ARCHS = x86_64\n' > "$config"
   printf '正在编译 macOS %s (arm64)…\n' "$version"
-  (cd "$work" && XCODE_XCCONFIG_FILE="$config" flutter build macos --release)
+  (cd "$work" && FLUTTER_MACOS_ARM64_ONLY=true XCODE_XCCONFIG_FILE="$config" flutter build macos --release)
   app="$work/build/macos/Build/Products/Release/croon_client.app"
   plist="$app/Contents/Info.plist"
   [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" == "$version" ]] ||
