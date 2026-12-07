@@ -104,7 +104,7 @@ lib/
 ## 相关仓库
 
 - [`croon_server`](https://github.com/sliencio/croon_server) — 自托管服务端，含 Web 界面
-- [`croon_scraper`](https://github.com/sliencio/croon_scraper) — 媒体元数据插件
+- [刮削插件下载](https://github.com/sliencio/croon_scraper_releases/releases) — 官方元数据插件
 - [`croon_vscode`](https://github.com/sliencio/croon_vscode) — VS Code 客户端
 
 ## 命名

@@ -211,18 +211,14 @@ class SessionVault {
 
   String _passwordKey(String id) => 'croon.password.$id';
 
-  Future<String?> readPassword(String id) async =>
-      await _secureRead(_passwordKey(id)) ??
-      (await _prefs())?.getString(_passwordKey(id));
+  Future<String?> readPassword(String id) => _secureRead(_passwordKey(id));
 
   Future<void> savePassword(String id, String password) async {
-    final prefs = await _prefs();
-    if (await _secureWrite(_passwordKey(id), password)) {
-      await prefs?.remove(_passwordKey(id));
-    } else if (isHarmonyOS ||
-        !(await prefs?.setString(_passwordKey(id), password) ?? false)) {
-      throw StateError('Could not save the password');
+    if (!await _secureWrite(_passwordKey(id), password)) {
+      throw StateError('Could not save the password securely');
     }
+    // 旧版本在安全存储不可用时会写进普通偏好，这里顺手清掉。
+    await (await _prefs())?.remove(_passwordKey(id));
   }
 
   Future<void> deletePassword(String id) async {
