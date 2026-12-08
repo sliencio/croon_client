@@ -71,6 +71,16 @@ flutter build web --release
 
 在 Mac 上双击 `scripts/package_macos.command` 或执行 `sh scripts/package_macos.sh`，即可把 Apple 芯片版（ARM64）打包到桌面。脚本从 `pubspec.yaml` 读取版本，重新打包成功后会替换同版本的 ARM64 ZIP。
 
+## 应用内反馈
+
+在 Tally 发布反馈表单，添加必填的「问题描述」以及两个隐藏字段 `app_version` 和 `platform`。构建客户端时传入公开的表单链接，即可在「设置 → 更多设置」看到「问题反馈」。
+
+```bash
+flutter run --dart-define=CROON_TALLY_FORM_URL=https://tally.so/r/FORM_ID
+```
+
+Android、iOS 和 macOS 在应用内打开表单，其他平台可使用浏览器。客户端自动附带应用版本和平台。收到的反馈可在 Tally 的 Submissions 中查看。
+
 ## 开发
 
 ```bash

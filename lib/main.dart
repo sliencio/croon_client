@@ -17,6 +17,7 @@ import 'src/chapter_label.dart';
 import 'src/chapter_playback.dart';
 import 'src/cover_image.dart';
 import 'src/desktop_window.dart';
+import 'src/feedback_page.dart';
 import 'src/media_controls.dart';
 import 'src/playback_device.dart';
 import 'src/podcast_playback.dart';
@@ -2026,6 +2027,17 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           ]),
         ],
         settingsGroup("更多设置", [
+          if (croonFeedbackForm case final form?)
+            entry(
+              Icons.feedback_outlined,
+              context.croonText("问题反馈"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => FeedbackPage(form: form),
+                ),
+              ),
+            ),
           entry(
             Icons.person_outline_rounded,
             context.croonText("切换账号"),

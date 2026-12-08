@@ -1,6 +1,8 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "问题反馈": "Send feedback",
+    "在浏览器中打开": "Open in browser",
     "音量": "Volume",
     "静音": "Mute",
     "取消静音": "Unmute",
@@ -424,6 +426,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "问题反馈": "Enviar comentarios",
+    "在浏览器中打开": "Abrir en el navegador",
     "音量": "Volumen",
     "静音": "Silenciar",
     "取消静音": "Activar sonido",
@@ -778,6 +782,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "问题反馈": "प्रतिक्रिया भेजें",
+    "在浏览器中打开": "ब्राउज़र में खोलें",
     "音量": "वॉल्यूम",
     "静音": "म्यूट करें",
     "取消静音": "अनम्यूट करें",
@@ -1126,6 +1132,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "问题反馈": "إرسال ملاحظات",
+    "在浏览器中打开": "فتح في المتصفح",
     "音量": "مستوى الصوت",
     "静音": "كتم الصوت",
     "取消静音": "إلغاء كتم الصوت",
@@ -1472,6 +1480,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "问题反馈": "Envoyer un retour",
+    "在浏览器中打开": "Ouvrir dans le navigateur",
     "音量": "Volume",
     "静音": "Muet",
     "取消静音": "Rétablir le son",
@@ -1831,6 +1841,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "问题反馈": "Enviar feedback",
+    "在浏览器中打开": "Abrir no navegador",
     "音量": "Volume",
     "静音": "Silenciar",
     "取消静音": "Ativar som",
@@ -2182,6 +2194,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "问题反馈": "Отправить отзыв",
+    "在浏览器中打开": "Открыть в браузере",
     "音量": "Громкость",
     "静音": "Без звука",
     "取消静音": "Включить звук",
@@ -2532,6 +2546,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "问题反馈": "フィードバックを送信",
+    "在浏览器中打开": "ブラウザーで開く",
     "音量": "音量",
     "静音": "ミュート",
     "取消静音": "ミュート解除",
@@ -2866,6 +2882,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "问题反馈": "Feedback senden",
+    "在浏览器中打开": "Im Browser öffnen",
     "音量": "Lautstärke",
     "静音": "Stummschalten",
     "取消静音": "Ton einschalten",
@@ -3226,6 +3244,8 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "问题反馈": "問題回報",
+    "在浏览器中打开": "在瀏覽器中開啟",
     "音量": "音量",
     "静音": "靜音",
     "取消静音": "取消靜音",
