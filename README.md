@@ -73,13 +73,13 @@ flutter build web --release
 
 ## 应用内反馈
 
-在 Tally 发布反馈表单，添加必填的「问题描述」以及两个隐藏字段 `app_version` 和 `platform`。构建客户端时传入公开的表单链接，即可在「设置 → 更多设置」看到「问题反馈」。
+在「设置 → 更多设置 → 问题反馈」填写问题描述。Android、iOS 和 macOS 在应用内打开表单，其他平台可使用浏览器。客户端自动附带应用版本和平台。反馈由 [沐声反馈表单](https://tally.so/r/RW0VAd) 接收。
+
+自定义构建可以替换默认表单。替换后的 Tally 表单需要配置 `app_version` 和 `platform` 两个隐藏字段。
 
 ```bash
 flutter run --dart-define=CROON_TALLY_FORM_URL=https://tally.so/r/FORM_ID
 ```
-
-Android、iOS 和 macOS 在应用内打开表单，其他平台可使用浏览器。客户端自动附带应用版本和平台。收到的反馈可在 Tally 的 Submissions 中查看。
 
 ## 开发
 

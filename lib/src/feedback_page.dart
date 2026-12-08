@@ -7,7 +7,10 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'localization.dart';
 
 final croonFeedbackForm = parseFeedbackForm(
-  const String.fromEnvironment('CROON_TALLY_FORM_URL'),
+  const String.fromEnvironment(
+    'CROON_TALLY_FORM_URL',
+    defaultValue: 'https://tally.so/r/RW0VAd',
+  ),
 );
 
 Uri? parseFeedbackForm(String value) {

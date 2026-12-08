@@ -2027,17 +2027,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           ]),
         ],
         settingsGroup("更多设置", [
-          if (croonFeedbackForm case final form?)
-            entry(
-              Icons.feedback_outlined,
-              context.croonText("问题反馈"),
-              () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => FeedbackPage(form: form),
-                ),
-              ),
-            ),
           entry(
             Icons.person_outline_rounded,
             context.croonText("切换账号"),
@@ -2054,6 +2043,17 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
             ),
           ),
+          if (croonFeedbackForm case final form?)
+            entry(
+              Icons.feedback_outlined,
+              context.croonText("问题反馈"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => FeedbackPage(form: form),
+                ),
+              ),
+            ),
         ]),
       ],
     );
