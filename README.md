@@ -5,7 +5,7 @@
 
 **一本书，从上一句继续。**
 
-自托管有声书与音乐播放器。Android、iOS、macOS、Windows、Linux、Web 和 HarmonyOS 用的是同一个账号、同一个库；服务端整理文件，它负责把声音递到耳边——并且记住你在哪一句停下。图标是一枚 C 形的耳朵：声音进来的地方。
+自托管有声书与音乐播放器。Android、iOS、macOS、Windows、Linux、Web 和 HarmonyOS 用的是同一个账号、同一个库；服务端整理文件，它负责把声音递到耳边——并且记住你在哪一句停下。
 
 <p align="center">
   <img src="docs/library-audiobooks.png" width="300" alt="有声书书架，封面底部带听书进度">
@@ -76,7 +76,3 @@ Android、iOS、macOS、Windows、Linux、Web，以及 HarmonyOS（Flutter OHOS 
 - [`croon_server`](https://github.com/sliencio/croon_server) — 自托管服务端，含 Web 界面
 - [刮削插件下载](https://github.com/sliencio/croon_scraper_releases/releases) — 官方元数据插件
 - [`croon_vscode`](https://github.com/sliencio/croon_vscode) — VS Code 客户端
-
-## 命名
-
-沐声，取「沐浴于声」——人泡在声音里，不必盯着屏幕。英文名 Croon 是低声吟唱：一个是被声音包住，一个是有人轻声唱给你听。
