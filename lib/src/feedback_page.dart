@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_windows/webview_flutter_windows.dart';
 
 import 'localization.dart';
 
@@ -61,34 +65,51 @@ class _FeedbackPageState extends State<FeedbackPage> {
     return feedbackLink(widget.form, platform: platform, version: version);
   }
 
-  Future<WebViewController?> _createWebView() async {
-    if (kIsWeb || WebViewPlatform.instance == null) return null;
+  bool _canNavigate(String url) {
+    final destination = Uri.tryParse(url);
+    return destination?.scheme == 'https' &&
+        destination?.host == widget.form.host &&
+        destination?.hasPort == false &&
+        destination?.userInfo.isEmpty == true;
+  }
+
+  void _pageLoaded() {
+    if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  void _pageFailed() {
+    if (mounted && !_failed) setState(() => _failed = true);
+  }
+
+  Future<Widget?> _createWebView() async {
+    if (kIsWeb) return null;
     final link = await _link;
     if (!mounted) return null;
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      return _WindowsFeedbackForm(
+        link: link,
+        onLoaded: _pageLoaded,
+        onFailed: _pageFailed,
+      );
+    }
+    if (WebViewPlatform.instance == null) return null;
     final controller = WebViewController();
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await controller.setNavigationDelegate(
       NavigationDelegate(
-        onNavigationRequest: (request) {
-          final destination = Uri.tryParse(request.url);
-          return !request.isMainFrame ||
-                  (destination?.scheme == 'https' &&
-                      destination?.host == widget.form.host)
-              ? NavigationDecision.navigate
-              : NavigationDecision.prevent;
-        },
-        onPageFinished: (_) {
-          if (mounted) setState(() => _loading = false);
-        },
+        onNavigationRequest: (request) =>
+            !request.isMainFrame || _canNavigate(request.url)
+            ? NavigationDecision.navigate
+            : NavigationDecision.prevent,
+        onPageFinished: (_) => _pageLoaded(),
         onWebResourceError: (error) {
-          if (mounted && error.isForMainFrame == true) {
-            setState(() => _failed = true);
-          }
+          if (error.isForMainFrame == true) _pageFailed();
         },
       ),
     );
+    if (!mounted) return null;
     await controller.loadRequest(link);
-    return controller;
+    return WebViewWidget(controller: controller);
   }
 
   Future<void> _openBrowser(Uri link) async {
@@ -115,17 +136,17 @@ class _FeedbackPageState extends State<FeedbackPage> {
             ),
         ],
       ),
-      body: FutureBuilder<WebViewController?>(
+      body: FutureBuilder<Widget?>(
         future: _webView,
         builder: (context, webView) {
           if (webView.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (webView.data case final controller? when !_failed && !_showLink) {
+          if (webView.data case final form? when !_failed && !_showLink) {
             return Column(
               children: [
                 if (_loading) const LinearProgressIndicator(),
-                Expanded(child: WebViewWidget(controller: controller)),
+                Expanded(child: form),
               ],
             );
           }
@@ -154,4 +175,77 @@ class _FeedbackPageState extends State<FeedbackPage> {
       ),
     ),
   );
+}
+
+class _WindowsFeedbackForm extends StatefulWidget {
+  const _WindowsFeedbackForm({
+    required this.link,
+    required this.onLoaded,
+    required this.onFailed,
+  });
+
+  final Uri link;
+  final VoidCallback onLoaded;
+  final VoidCallback onFailed;
+
+  @override
+  State<_WindowsFeedbackForm> createState() => _WindowsFeedbackFormState();
+}
+
+class _WindowsFeedbackFormState extends State<_WindowsFeedbackForm> {
+  final _controller = WebviewController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.loadingState.listen((state) {
+      if (mounted && state == LoadingState.navigationCompleted) {
+        widget.onLoaded();
+      }
+    });
+    _controller.onLoadError.listen((_) {
+      if (mounted) widget.onFailed();
+    });
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      await _controller.initialize();
+      await _controller.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
+      await _controller.setDevToolsEnabled(false);
+      if (!mounted) return;
+      final embed = widget.link.replace(
+        path: '/embed/${widget.link.pathSegments[1]}',
+      );
+      final src = const HtmlEscape(
+        HtmlEscapeMode.attribute,
+      ).convert(embed.toString());
+      await _controller.loadStringContent('''
+<!doctype html>
+<html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://tally.so; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html, body, iframe { width: 100%; height: 100%; margin: 0; border: 0; display: block; }</style>
+</head>
+<body><iframe src="$src" title="Tally" sandbox="allow-scripts allow-forms allow-same-origin"></iframe></body>
+</html>
+''');
+      if (mounted) setState(() {});
+    } on Exception {
+      if (mounted) widget.onFailed();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _controller.value.isInitialized
+      ? Webview(_controller)
+      : const SizedBox.expand();
+
+  @override
+  void dispose() {
+    unawaited(_controller.dispose());
+    super.dispose();
+  }
 }

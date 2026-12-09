@@ -73,7 +73,7 @@ flutter build web --release
 
 ## 应用内反馈
 
-在「设置 → 更多设置 → 问题反馈」填写问题描述。Android、iOS 和 macOS 在应用内打开表单，其他平台可使用浏览器。客户端自动附带应用版本和平台。反馈由 [沐声反馈表单](https://tally.so/r/RW0VAd) 接收。
+在「设置 → 更多设置 → 问题反馈」填写问题描述。Android、iOS、macOS 和装有 WebView2 Runtime 的 Windows 可在应用内填写并提交表单，也可以用浏览器打开。客户端自动附带应用版本和平台。反馈由 [沐声反馈表单](https://tally.so/r/RW0VAd) 接收。
 
 自定义构建可以替换默认表单。替换后的 Tally 表单需要配置 `app_version` 和 `platform` 两个隐藏字段。
 

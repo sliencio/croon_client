@@ -9,6 +9,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   just_audio_windows
   screen_retriever_windows
   url_launcher_windows
+  webview_flutter_windows
   window_manager
 )
 
