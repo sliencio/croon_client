@@ -6,10 +6,10 @@ environment:
   sdk: ">=3.10.0 <4.0.0"
 dependencies:
   audio_service: ^0.18.19
-  audio_session: ^0.1.25
-  connectivity_plus: ^6.1.5
+  audio_session: ^0.2.4
+  connectivity_plus: ^7.3.2
   crypto: ^3.0.6
-  cupertino_icons: ^1.0.9
+  cupertino_icons: ^2.0.0
   device_info_plus: ^13.3.0
   disk_space_plus: ^0.2.6
   file_selector: ^1.1.0
@@ -19,7 +19,7 @@ dependencies:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
   http: ^1.6.0
-  just_audio: ^0.9.46
+  just_audio: ^0.10.6
   just_audio_media_kit: ^2.1.0
   just_audio_windows: ^0.2.2
   media_kit_libs_linux: ^1.2.1

@@ -74,12 +74,9 @@ class ClientState extends ChangeNotifier {
       }),
     );
     _subscriptions.add(
-      player.playbackEventStream.listen(
-        (_) {},
-        onError: (Object e, StackTrace _) {
-          if (_openingTrack == null) _interrupted(error: e);
-        },
-      ),
+      player.errorStream.listen((error) {
+        if (_openingTrack == null) _interrupted(error: error);
+      }),
     );
     _subscriptions.add(
       player.positionStream.listen((position) {

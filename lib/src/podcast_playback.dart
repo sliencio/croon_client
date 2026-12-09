@@ -34,14 +34,11 @@ class PodcastPlayback extends ChangeNotifier {
       }
       notifyListeners();
     });
-    _events = player.playbackEventStream.listen(
-      (_) {},
-      onError: (Object failure, StackTrace _) {
-        if (_disposed || !ready || loading) return;
-        error = failure;
-        notifyListeners();
-      },
-    );
+    _errors = player.errorStream.listen((failure) {
+      if (_disposed || !ready || loading) return;
+      error = failure;
+      notifyListeners();
+    });
     _checkpoint = Timer.periodic(
       const Duration(seconds: 15),
       (_) => checkpoint(),
@@ -54,7 +51,7 @@ class PodcastPlayback extends ChangeNotifier {
   final Future<void> Function() pauseOtherAudio;
   final AudioPlayer player;
   late final StreamSubscription<PlayerState> _states;
-  late final StreamSubscription<PlaybackEvent> _events;
+  late final StreamSubscription<PlayerException> _errors;
   late final Timer _checkpoint;
   List<Map<String, dynamic>> _queue = [];
   final _positions = <int, Position>{};
@@ -273,7 +270,7 @@ class PodcastPlayback extends ChangeNotifier {
     _save();
     _checkpoint.cancel();
     unawaited(_states.cancel());
-    unawaited(_events.cancel());
+    unawaited(_errors.cancel());
     unawaited(player.dispose());
     super.dispose();
   }

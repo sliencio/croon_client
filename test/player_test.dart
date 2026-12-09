@@ -49,7 +49,7 @@ class _Audio extends Fake implements AudioPlayer {
   @override
   Stream<Duration> get positionStream => _positions.stream;
   @override
-  Stream<PlaybackEvent> get playbackEventStream => const Stream.empty();
+  Stream<PlayerException> get errorStream => const Stream.empty();
 
   @override
   Future<void> setVolume(double value) async => volume = value;
@@ -71,7 +71,7 @@ class _Audio extends Fake implements AudioPlayer {
     final uri = Uri.parse(url);
     loaded.add(uri.path);
     if (rejectDirectFormat && uri.path.endsWith('/audio')) {
-      throw PlayerException(-11828, 'Unsupported audio format');
+      throw PlayerException(-11828, 'Unsupported audio format', null);
     }
     await sourceLoading?.future;
     position = initialPosition ?? Duration.zero;
@@ -201,7 +201,8 @@ ClientState _state(
       CroonApi(
           Uri.parse('https://player-test.invalid'),
           client: MockClient((request) async {
-            if (request.method == 'PUT') {
+            if (request.method == 'PUT' &&
+                request.url.path.endsWith('/position')) {
               final data = jsonDecode(request.body) as Map<String, dynamic>;
               await beforeSave?.call(Position.fromJson(data));
               data['revision'] = ++revision;
