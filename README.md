@@ -1,41 +1,55 @@
 # 沐声（Croon）
 
-自托管的有声书与音乐播放器。客户端负责听，`croon_server` 负责把你的文件、WebDAV 目录和播客源整理成媒体库，两端同步播放进度。
+[![最新版本](https://img.shields.io/github/v/release/sliencio/croon_client?style=flat-square)](https://github.com/sliencio/croon_client/releases)
+![平台](https://img.shields.io/badge/平台-Android%20·%20iOS%20·%20macOS%20·%20Windows%20·%20Linux%20·%20Web%20·%20HarmonyOS-blue?style=flat-square)
 
-图标是一枚 C 形的耳朵——声音进来的地方。
+**一本书，从上一句继续。**
+
+自托管有声书与音乐播放器。Android、iOS、macOS、Windows、Linux、Web 和 HarmonyOS 用的是同一个账号、同一个库；服务端整理文件，它负责把声音递到耳边——并且记住你在哪一句停下。图标是一枚 C 形的耳朵：声音进来的地方。
+
+<p align="center">
+  <img src="docs/library-audiobooks.png" width="300" alt="有声书书架，封面底部带听书进度">
+  <img src="docs/library-music.png" width="300" alt="音乐专辑列表">
+</p>
+
+## 适合谁
+
+- 通勤、睡前、做家务时在听，需要一个真会把进度记下来的播放器，而不是每次都手动找位置
+- 文件在自己手里，想在手机、电脑、浏览器之间随手切换，接着刚才那句往下听
+- 用自建服务端，不愿意被会员涨价和曲库下架牵着走
 
 ## 功能
 
-**播放**
-- 有声书按集续播，暂停过久后再听会回退一段，避免听丢上下文
-- 自动缓存后续章节，可只在 Wi-Fi 下进行；缓存页显示进度与占用，可单独移除某一集
-- 倍速、定时停止、睡眠定时
-- 网络音源加载失败时保留本地缓存，不丢进度
+**听书**
+- 按集续播：中断多久回来都接着听，暂停太久会往回退一小段，免得接不上剧情
+- 自动预取后续章节，可限定只在 Wi-Fi 下进行；缓存页看得到进度和占了多少空间，也能一集一集删
+- 网络音源加载失败时回落到本地缓存，进度不丢
+- 倍速播放、定时停止与睡眠定时
 
 **内容**
 - 书架、专辑、歌单、收听历史与最近播放
-- 书架封面底部显示听书进度，按集数计算
-- 播客页内导航，音乐与有声书共用一套播放队列
+- 书架封面底部直接显示听书进度，按集数算
+- 播客页内导航；音乐、有声书、播客共用一套播放队列
 
 **桌面端**
 - 正常窗口、迷你窗、微缩三种窗口模式
 - 自定义关闭行为：每次询问、直接退出、最小化到任务栏
-- 任务栏菜单直接退出或切歌
+- 任务栏菜单直接切歌或退出
 
-**其它**
-- 10 种界面语言：简体中文、繁体中文、英语、西班牙语、印地语、阿拉伯语、法语、葡萄牙语、俄语、日语、德语
-- 播放设备来源区分显示（沐声客户端 / VS Code / JetBrains / 未知识别）
-- 账号切换与多服务器
+**账号与协作**
+- 多服务器与账号切换：自建的、别人分享的实例都能连，地址支持 `https://example.com/croon` 这类路径前缀
+- 播放记录区分设备来源（沐声客户端 / VS Code / JetBrains / 未识别）
+
+**界面**
+- 简体中文、繁体中文、英语、西班牙语、印地语、阿拉伯语、法语、葡萄牙语、俄语、日语、德语
 
 ## 支持的平台
 
-Android、iOS、macOS、Windows、Linux、Web，以及 HarmonyOS（通过 Flutter OHOS 构建）。
+Android、iOS、macOS、Windows、Linux、Web，以及 HarmonyOS（Flutter OHOS 构建）。
 
 ## 下载
 
-在 [Releases](https://github.com/sliencio/croon_client/releases) 里按平台取用。
-
-Android 安装包按 ABI 拆分，请按设备架构选择：
+在 [Releases](https://github.com/sliencio/croon_client/releases) 按平台取用。Android 安装包按 ABI 拆分：
 
 | 文件 | 适用 |
 |---|---|
@@ -47,69 +61,15 @@ Android 安装包按 ABI 拆分，请按设备架构选择：
 
 ## 连接服务端
 
-首次启动填写服务端地址与账号密码。服务端可以是自建的 `croon_server`，也可以是别人分享给你的实例。地址支持带路径前缀，例如 `https://example.com/croon`。
-
-## 从源码构建
-
-```bash
-flutter pub get
-```
-
-```bash
-# Android，按 ABI 拆分
-flutter build apk --release --split-per-abi
-
-# 其余平台
-flutter build ios --release --no-codesign
-flutter build macos --release
-flutter build windows --release
-flutter build linux --release
-flutter build web --release
-```
-
-构建全部平台的发布包由 `.github/workflows/build.yml` 完成，也可以在 Actions 里手动触发并选择单个平台。
-
-在 Mac 上双击 `scripts/package_macos.command` 或执行 `sh scripts/package_macos.sh`，即可把 Apple 芯片版（ARM64）打包到桌面。脚本从 `pubspec.yaml` 读取版本，重新打包成功后会替换同版本的 ARM64 ZIP。
+首次启动填写服务端地址与账号密码，服务端可以是自建的 `croon_server`，也可以是别人分享给你的实例。
 
 ## 应用内反馈
 
-在「设置 → 更多设置 → 问题反馈」填写问题描述。Android、iOS、macOS 和装有 WebView2 Runtime 的 Windows 可在应用内填写并提交表单，也可以用浏览器打开。客户端自动附带应用版本和平台。反馈由 [沐声反馈表单](https://tally.so/r/RW0VAd) 接收。
+「设置 → 更多设置 → 问题反馈」可直接填写提交，客户端自动附带应用版本和平台，也可改用浏览器打开。反馈由[沐声反馈表单](https://tally.so/r/RW0VAd)接收；自定义构建可用 `--dart-define=CROON_TALLY_FORM_URL=...` 换掉表单，替换的表单需要 `app_version` 和 `platform` 两个隐藏字段。
 
-自定义构建可以替换默认表单。替换后的 Tally 表单需要配置 `app_version` 和 `platform` 两个隐藏字段。
+## 自行构建
 
-```bash
-flutter run --dart-define=CROON_TALLY_FORM_URL=https://tally.so/r/FORM_ID
-```
-
-## 开发
-
-```bash
-flutter analyze
-flutter test
-```
-
-`test/` 覆盖播放状态、缓存、会话恢复、窗口行为和主要界面流程。接入真实服务端的联调测试通过 `CROON_SERVER` 环境变量指定地址。
-
-## 项目结构
-
-```
-lib/
-  main.dart              应用入口与主界面
-  src/
-    api.dart             服务端接口
-    client_state.dart    播放与账号状态
-    audio_cache.dart     音频缓存与预取
-    media_controls.dart  系统媒体控制与通知
-    desktop_window.dart  桌面窗口模式与关闭行为
-    mini_windows.dart    桌面迷你窗
-    library_pages.dart   书架、专辑、歌单
-    podcast_page.dart    播客
-    cache_page.dart      缓存管理
-    session_pages.dart   登录与账号
-    appearance.dart      主题与外观
-    localization.dart    语言解析
-    messages.dart        界面文案与翻译
-```
+从源码编译、跑测试与本地联调见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 相关仓库
 
