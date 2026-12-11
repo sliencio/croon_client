@@ -1246,7 +1246,12 @@ void main() {
     'statistics show a trend and recent books without daily progress bars',
     (tester) async {
       final work = _work('audiobook');
-      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final now = DateTime.now();
+      String date(int daysAgo) => DateTime(
+        now.year,
+        now.month,
+        now.day - daysAgo,
+      ).toIso8601String().substring(0, 10);
       final state = _state(
         _Audio(),
         payload: (uri) {
@@ -1255,9 +1260,10 @@ void main() {
             return {
               'period_days': 30,
               'days': [
-                {'date': today, 'listened_ms': 126000},
+                {'date': date(4), 'listened_ms': 72000},
+                {'date': date(0), 'listened_ms': 126000},
               ],
-              'listened_ms': 126000,
+              'listened_ms': 198000,
             };
           }
           return {
@@ -1274,6 +1280,26 @@ void main() {
       expect(find.text('收听趋势'), findsOneWidget);
       expect(find.text('近七天收听'), findsNothing);
       expect(find.byType(LinearProgressIndicator), findsNothing);
+      final trend = find.descendant(
+        of: find.bySemanticsLabel(RegExp(r'^收听趋势\n')),
+        matching: find.byType(CustomPaint),
+      );
+      expect(
+        trend,
+        paints
+          ..something(
+            (method, args) =>
+                method == #drawPath &&
+                (args[0] as Path).computeMetrics().single.isClosed &&
+                (args[1] as Paint).shader != null,
+          )
+          ..something(
+            (method, args) =>
+                method == #drawPath &&
+                !(args[0] as Path).computeMetrics().single.isClosed &&
+                (args[1] as Paint).style == PaintingStyle.stroke,
+          ),
+      );
       await tester.drag(find.byType(ListView).first, const Offset(0, -280));
       await tester.pumpAndSettle();
       expect(find.text('最近收听书籍'), findsOneWidget);

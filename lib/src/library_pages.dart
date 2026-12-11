@@ -1196,27 +1196,44 @@ class _ListeningTrendPainter extends CustomPainter {
     final guides = Paint()..color = grid;
     final stroke = Paint()
       ..color = line
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     for (var i = 0; i <= 3; i++) {
       final y = size.height * i / 3;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), guides);
     }
-    Offset? previous;
-    for (final (index, duration) in durations.indexed) {
-      if (duration == null) {
-        previous = null;
-        continue;
-      }
-      final point = Offset(
-        durations.length == 1
-            ? size.width / 2
-            : size.width * index / (durations.length - 1),
-        size.height * (1 - duration / maximum),
+    final points = [
+      for (final (index, duration) in durations.indexed)
+        if (duration != null)
+          Offset(
+            durations.length == 1
+                ? size.width / 2
+                : size.width * index / (durations.length - 1),
+            size.height * (1 - duration / maximum),
+          ),
+    ];
+    if (points.length > 1) {
+      final trend = Path()..addPolygon(points, false);
+      final area = Path.from(trend)
+        ..lineTo(points.last.dx, size.height)
+        ..lineTo(points.first.dx, size.height)
+        ..close();
+      canvas.drawPath(
+        area,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [line.withValues(alpha: 0.28), line.withValues(alpha: 0)],
+          ).createShader(Offset.zero & size),
       );
-      if (previous != null) canvas.drawLine(previous, point, stroke);
-      canvas.drawCircle(point, 3, stroke);
-      previous = point;
+      canvas.drawPath(trend, stroke);
+    }
+    final marker = Paint()..color = line;
+    for (final point in points) {
+      canvas.drawCircle(point, 3, marker);
     }
   }
 
