@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
@@ -3999,6 +4000,9 @@ class _SongListPageState extends State<SongListPage> {
   bool editing = false, saving = false;
   bool _showArtistAlbums = false;
   late final _artistAlbums = MusicAlbum.group(songs);
+  final _artistAlbumTracks = <int, Future<List<Song>>>{};
+  final _artistAlbumContent = GlobalKey();
+  int? _expandedArtistAlbum;
   final _selection = _SongSelection();
   final _scroll = ScrollController();
   ClientState get state => widget.state;
@@ -4051,16 +4055,17 @@ class _SongListPageState extends State<SongListPage> {
     unawaited(state.refresh());
   });
 
-  Future<void> play(int index) => change(() async {
+  Future<void> play(int index, [List<Song>? entries]) => change(() async {
+    final queue = entries ?? songs;
     if (widget.onPlay case final onPlay?) {
-      await onPlay(songs, index);
+      await onPlay(queue, index);
       return;
     }
     final navigator = Navigator.of(context);
     final route = MaterialPageRoute<void>(builder: (_) => PlayerPage(state: state));
     final shown = navigator.push(route);
     try {
-      await state.openSongs(songs, index);
+      await state.openSongs(queue, index);
       await shown;
     } catch (_) {
       if (route.isActive) navigator.removeRoute(route);
@@ -4077,63 +4082,149 @@ class _SongListPageState extends State<SongListPage> {
         false: (context.croonText("全部歌曲"), Icons.music_note_outlined),
         true: (context.croonText("全部专辑"), Icons.album_outlined),
       },
-      onSelected: (showAlbums) =>
-          setState(() => _showArtistAlbums = showAlbums),
+      onSelected: (showAlbums) {
+        if (_showArtistAlbums == showAlbums) return;
+        setState(() {
+          _selection.clear();
+          _showArtistAlbums = showAlbums;
+        });
+      },
     ),
   );
+
+  void _toggleArtistAlbum(int index) {
+    final previous = _expandedArtistAlbum;
+    if (previous != null && index > previous && _scroll.hasClients) {
+      final content = _artistAlbumContent.currentContext?.findRenderObject();
+      final geometry = content is RenderSliver ? content.geometry : null;
+      if (geometry != null) {
+        // Removing the preceding album should leave the tapped header in view.
+        _scroll.jumpTo(max(0.0, _scroll.offset - geometry.scrollExtent));
+      }
+    }
+    setState(() {
+      _selection.clear();
+      _expandedArtistAlbum = previous == index ? null : index;
+    });
+  }
 
   Widget _artistAlbumList(BuildContext context) {
     if (_artistAlbums.isEmpty) {
       return Center(child: Text(context.croonText("暂无专辑")));
     }
-    return ListView.builder(
-      itemCount: _artistAlbums.length,
-      itemBuilder: (context, index) {
-        final album = _artistAlbums[index];
-        final title = album.first.album.isEmpty
-            ? context.croonText("未知专辑")
-            : album.first.album;
-        final cover = album.cover;
-        return ListTile(
-          leading: WorkCover(
-            api: state.api,
-            work: cover.albumWork,
-            size: 48,
-            trackCoverId: cover.trackCover ? cover.id : null,
-            coverHash: cover.trackCover ? cover.coverHash : null,
+    final expanded = _expandedArtistAlbum;
+    return CustomScrollView(
+      controller: _scroll,
+      slivers: [
+        SliverList.builder(
+          itemCount: expanded == null ? _artistAlbums.length : expanded + 1,
+          itemBuilder: (context, i) => _artistAlbumHeader(i),
+        ),
+        if (expanded != null) ...[
+          _artistAlbumSongs(expanded),
+          SliverList.builder(
+            itemCount: _artistAlbums.length - expanded - 1,
+            itemBuilder: (context, i) => _artistAlbumHeader(expanded + i + 1),
           ),
-          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: album.artist.isEmpty
-              ? null
-              : Text(
-                  album.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: saving
-              ? null
-              : () => change(() async {
-                  final tracks = await widget.loadArtistAlbum!(album.first);
-                  if (!mounted || !_showArtistAlbums) return;
-                  await Navigator.of(this.context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SongListPage(
-                        state: state,
-                        title: title,
-                        songs: tracks,
-                        onPlay: widget.onPlay,
-                      ),
-                    ),
-                  );
-                }),
-        );
-      },
+        ],
+      ],
     );
   }
 
-  Widget row(int i) {
-    final song = songs[i];
+  Widget _artistAlbumHeader(int index) {
+    final album = _artistAlbums[index];
+    final expanded = _expandedArtistAlbum == index;
+    final title = album.first.album.isEmpty
+        ? context.croonText("未知专辑")
+        : album.first.album;
+    final cover = album.cover;
+    return Semantics(
+      expanded: expanded,
+      child: ListTile(
+        leading: WorkCover(
+          api: state.api,
+          work: cover.albumWork,
+          size: 48,
+          trackCoverId: cover.trackCover ? cover.id : null,
+          coverHash: cover.trackCover ? cover.coverHash : null,
+        ),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: album.artist.isEmpty
+            ? null
+            : Text(
+                album.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+        trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+        onTap: saving ? null : () => _toggleArtistAlbum(index),
+      ),
+    );
+  }
+
+  Widget _artistAlbumSongs(int index) => FutureBuilder<List<Song>>(
+    key: _artistAlbumContent,
+    future: _artistAlbumTracks.putIfAbsent(
+      index,
+      () => Future.sync(
+        () => widget.loadArtistAlbum!(_artistAlbums[index].first),
+      ),
+    ),
+    builder: (context, snapshot) {
+      final entries = snapshot.data;
+      return SliverMainAxisGroup(
+        slivers: [
+          if (snapshot.connectionState != ConnectionState.done)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            )
+          else if (snapshot.hasError)
+            SliverToBoxAdapter(
+              child: ListTile(
+                title: Text(context.croonText("加载失败：{0}", [snapshot.error])),
+                trailing: TextButton(
+                  onPressed: () =>
+                      setState(() => _artistAlbumTracks.remove(index)),
+                  child: Text(context.croonText("重试")),
+                ),
+              ),
+            )
+          else if (entries == null || entries.isEmpty)
+            SliverToBoxAdapter(
+              child: ListTile(title: Text(context.croonText("暂无歌曲"))),
+            )
+          else ...[
+            if (!state.offline)
+              SliverToBoxAdapter(child: _songActions(entries)),
+            SliverList.builder(
+              itemCount: entries.length,
+              itemBuilder: (context, i) => row(i, entries),
+            ),
+          ],
+        ],
+      );
+    },
+  );
+
+  Widget _songActions(List<Song> entries) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(start: 14),
+      child: _selection.actions(
+        context,
+        state,
+        entries.map((song) => song.id),
+        setState,
+        onPlayAll: () => play(0, entries),
+      ),
+    ),
+  );
+
+  Widget row(int i, [List<Song>? entries]) {
+    final song = (entries ?? songs)[i];
     final work = song.albumWork;
     final current = state.currentSongId == song.id;
     return ListTile(
@@ -4188,7 +4279,7 @@ class _SongListPageState extends State<SongListPage> {
           ? () => setState(() => _selection.toggle(song.id))
           : editing
           ? null
-          : () => play(i),
+          : () => play(i, entries),
     );
   }
 
@@ -4232,20 +4323,7 @@ class _SongListPageState extends State<SongListPage> {
           )
         : Column(
             children: [
-              if (!state.offline)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 14),
-                    child: _selection.actions(
-                      context,
-                      state,
-                      songs.map((song) => song.id),
-                      setState,
-                      onPlayAll: () => play(0),
-                    ),
-                  ),
-                ),
+              if (!state.offline) _songActions(songs),
               Expanded(
                 child: ListView.builder(
                   controller: _scroll,

@@ -396,7 +396,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('artist defaults to songs and can browse its albums', (
+  testWidgets('artist albums expand in place and cache their track lists', (
     tester,
   ) async {
     final state = _state(_Audio());
@@ -408,7 +408,24 @@ void main() {
       'album_title': '第一张专辑',
       'album_key': 'first',
     });
+    final other = Song.fromJson({
+      'id': 2,
+      'work_id': 8,
+      'title': '第二首歌',
+      'artist': '歌手甲',
+      'album_title': '第二张专辑',
+      'album_key': 'second',
+    });
+    final bonus = Song.fromJson({
+      'id': 3,
+      'work_id': 7,
+      'title': '合作曲目',
+      'artist': '歌手乙',
+      'album_title': '第一张专辑',
+      'album_key': 'first',
+    });
     final requested = <String>[];
+    final played = <int>[];
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('zh'),
@@ -417,10 +434,13 @@ void main() {
         home: SongListPage(
           state: state,
           title: '歌手甲',
-          songs: [song],
+          songs: [song, other],
           loadArtistAlbum: (selected) async {
             requested.add(selected.albumKey);
-            return [song];
+            return selected.id == song.id ? [song, bonus] : [other];
+          },
+          onPlay: (queue, index) async {
+            played.addAll(queue.skip(index).map((track) => track.id));
           },
         ),
       ),
@@ -434,12 +454,28 @@ void main() {
     await tester.tap(find.text('全部专辑'));
     await tester.pumpAndSettle();
     expect(find.text('第一首歌'), findsNothing);
+    expect(requested, isEmpty);
+    final route = ModalRoute.of(tester.element(find.text('第一张专辑')));
     await tester.tap(find.text('第一张专辑'));
     await tester.pumpAndSettle();
     expect(requested, ['first']);
     expect(find.text('第一首歌'), findsOneWidget);
-    Navigator.of(tester.element(find.text('第一首歌'))).pop();
+    expect(ModalRoute.of(tester.element(find.text('第一首歌'))), same(route));
+    expect(find.text('合作曲目'), findsOneWidget);
+    await tester.tap(find.text('第一首歌'));
     await tester.pumpAndSettle();
+    expect(played, [1, 3]);
+    await tester.tap(find.text('第二张专辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('第一首歌'), findsNothing);
+    expect(find.text('第二首歌'), findsOneWidget);
+    await tester.tap(find.text('第一张专辑'));
+    await tester.pumpAndSettle();
+    expect(requested, ['first', 'second']);
+    expect(find.text('合作曲目'), findsOneWidget);
+    await tester.tap(find.text('第一张专辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('合作曲目'), findsNothing);
     expect(find.text('全部专辑'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     state.dispose();

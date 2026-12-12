@@ -1038,11 +1038,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('真实专辑'), findsOneWidget);
     expect(find.textContaining('专辑歌手'), findsOneWidget);
+    final artistRoute = ModalRoute.of(tester.element(find.text('真实专辑')));
     await tester.tap(find.text('真实专辑'));
     await tester.pumpAndSettle();
     expect(find.text('真实歌曲'), findsOneWidget);
     expect(find.text('另一首歌曲'), findsOneWidget);
-    Navigator.of(tester.element(find.text('真实歌曲'))).pop();
+    expect(ModalRoute.of(tester.element(find.text('真实歌曲'))), same(artistRoute));
+    await tester.tap(find.text('真实专辑'));
     await tester.pumpAndSettle();
     expect(find.text('全部专辑'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
