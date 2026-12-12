@@ -446,6 +446,14 @@ class ClientState extends ChangeNotifier {
   bool libraryMatches(String type, String view, String query, int? source) =>
       _libraryFilter == (type: type, view: view, query: query, source: source);
   ({String type, String view, String query, int? source})? _libraryFilter;
+  ({
+    String query,
+    int? source,
+    DateTime loadedAt,
+    List<Map<String, dynamic>> rows,
+    List<Song> songs,
+  })?
+  _musicLibrarySnapshot;
 
   ShelfProgress? shelfProgressFor(Work work) {
     final track = currentTrack;
@@ -463,6 +471,7 @@ class ClientState extends ChangeNotifier {
 
   void invalidateLibrary() {
     _libraryFilter = null;
+    _musicLibrarySnapshot = null;
     _libraryGeneration++;
   }
 
@@ -472,6 +481,7 @@ class ClientState extends ChangeNotifier {
     String query,
     int? source, {
     bool reset = false,
+    bool reuseMusicSongs = false,
   }) async {
     final filter = (type: type, view: view, query: query, source: source);
     if (_libraryFilter != filter || reset) {
@@ -496,16 +506,36 @@ class ClientState extends ChangeNotifier {
     final artists = type == 'music' && view == 'artists';
     try {
       if (songs || albums) {
-        final page = await api.listAll(
-          '/music/songs',
-          'songs',
-          query: {if (query.isNotEmpty) 'q': query},
-          isCurrent: () => generation == _libraryGeneration && !_disposed,
-        );
-        if (generation != _libraryGeneration || _disposed) return;
-        final visible = await _songsForSource(page.map(Song.fromJson), source);
-        if (generation != _libraryGeneration || _disposed) return;
-        libraryRows = page;
+        var snapshot = _musicLibrarySnapshot;
+        if (!reuseMusicSongs ||
+            snapshot == null ||
+            snapshot.query != query ||
+            snapshot.source != source ||
+            DateTime.now().difference(snapshot.loadedAt) >=
+                const Duration(seconds: 15)) {
+          final page = await api.listAll(
+            '/music/songs',
+            'songs',
+            query: {if (query.isNotEmpty) 'q': query},
+            isCurrent: () => generation == _libraryGeneration && !_disposed,
+          );
+          if (generation != _libraryGeneration || _disposed) return;
+          final visible = await _songsForSource(
+            page.map(Song.fromJson),
+            source,
+          );
+          if (generation != _libraryGeneration || _disposed) return;
+          snapshot = (
+            query: query,
+            source: source,
+            loadedAt: DateTime.now(),
+            rows: page,
+            songs: visible,
+          );
+          _musicLibrarySnapshot = snapshot;
+        }
+        final visible = snapshot.songs;
+        libraryRows = snapshot.rows;
         libraryHasMore = false;
         libraryTotal = visible.length;
         if (songs) librarySongs = visible;

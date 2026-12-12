@@ -958,7 +958,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (!s.showOfflineLibrary) unawaited(loadLibrary(reset: true));
   }
 
-  Future<void> loadLibrary({bool reset = false}) {
+  Future<void> loadLibrary({bool reset = false, bool reuseMusicSongs = false}) {
     _searchDebounce?.cancel();
     if (reset) {
       _musicDetailRequest++;
@@ -969,7 +969,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         });
       }
     }
-    return s.browseLibrary(contentType, musicView, query, source, reset: reset);
+    return s.browseLibrary(
+      contentType,
+      musicView,
+      query,
+      source,
+      reset: reset,
+      reuseMusicSongs: reuseMusicSongs,
+    );
   }
 
   Future<void> _openMusicDetail(
@@ -1158,7 +1165,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     ),
                     onPressed: () {
                       setState(() => musicView = tab.$1);
-                      loadLibrary(reset: true);
+                      loadLibrary(reset: true, reuseMusicSongs: true);
                     },
                     child: Text(
                       context.croonText(tab.$2),
