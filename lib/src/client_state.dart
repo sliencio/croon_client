@@ -1110,14 +1110,17 @@ class ClientState extends ChangeNotifier {
       if (offline) throw StateError('Server unavailable');
       final payload = await api.get(
         '/works/${work.id}/tracks',
-        query: {'limit': '60', 'offset': '$offset'},
+        query: {
+          'limit': work.contentType == 'audiobook' ? '200' : '60',
+          'offset': '$offset',
+        },
       );
       final rows = (payload['tracks'] as List? ?? [])
           .map((row) => Track.fromJson(Map<String, dynamic>.from(row as Map)))
           .toList();
       return (
         items: rows,
-        total: (payload['total'] as num?)?.toInt() ?? work.trackCount,
+        total: max((payload['total'] as num?)?.toInt() ?? 0, work.trackCount),
         remote: true,
       );
     } catch (_) {

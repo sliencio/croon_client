@@ -2571,6 +2571,8 @@ class WorkPage extends StatefulWidget {
 
 class _WorkPageState extends State<WorkPage> {
   final _tracks = <Track>[];
+  final _loadedTrackIds = <int>{};
+  int _trackOffset = 0;
   final _selection = _SongSelection();
   final _readMarks = <int>{};
   late Work _work = widget.work;
@@ -3047,11 +3049,15 @@ class _WorkPageState extends State<WorkPage> {
     });
     try {
       do {
-        final page = await widget.state.loadTrackPage(_work, _tracks.length);
+        final page = await widget.state.loadTrackPage(_work, _trackOffset);
         if (!mounted) return;
+        final added = page.items
+            .where((track) => _loadedTrackIds.add(track.id))
+            .toList();
+        _trackOffset += page.items.length;
         setState(() {
-          _tracks.addAll(page.items);
-          _hasMoreTracks = page.items.isNotEmpty && _tracks.length < page.total;
+          _tracks.addAll(added);
+          _hasMoreTracks = added.isNotEmpty && _trackOffset < page.total;
           _remoteTracks = page.remote;
           _tracksLoading = _work.contentType == 'audiobook' && _hasMoreTracks;
         });

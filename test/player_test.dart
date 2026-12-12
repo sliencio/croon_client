@@ -754,7 +754,7 @@ void main() {
       final summary = List.filled(12, '这是一行有声书简介。').join('\n');
       final book = Work.fromJson({
         ..._work('audiobook').toJson(),
-        'track_count': 100,
+        'track_count': 423,
         'summary': summary,
       });
       final offsets = <int>[];
@@ -762,17 +762,19 @@ void main() {
         _Audio(),
         payload: (url) {
           if (url.path != '/works/1/tracks') return {};
+          expect(url.queryParameters['limit'], '200');
           final offset = int.parse(url.queryParameters['offset']!);
           offsets.add(offset);
           return {
             'tracks': [
               for (
                 var index = offset;
-                index < offset + 60 && index < 100;
+                index < offset + 60 && index < 423;
                 index++
               )
                 {'id': index + 1, 'ordinal': index + 1, 'title': '音轨'},
             ],
+            'total': 60,
           };
         },
       );
@@ -785,7 +787,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(offsets, [0, 60]);
+      expect(offsets, [0, 60, 120, 180, 240, 300, 360, 420]);
       expect(find.text('加载更多'), findsNothing);
       final description = find.text(summary);
       final collapsedHeight = tester.getSize(description).height;
@@ -811,11 +813,11 @@ void main() {
       scroll.jumpTo(1400);
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(field).dy, closeTo(pinnedTop, 1));
-      expect(offsets, [0, 60]);
+      expect(offsets, [0, 60, 120, 180, 240, 300, 360, 420]);
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
-      expect(find.text('第 100 集'), findsOneWidget);
-      expect(offsets, [0, 60]);
+      expect(find.text('第 423 集'), findsOneWidget);
+      expect(offsets, [0, 60, 120, 180, 240, 300, 360, 420]);
       await tester.pumpWidget(const SizedBox.shrink());
       state.dispose();
     },
