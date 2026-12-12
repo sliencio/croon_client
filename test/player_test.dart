@@ -293,6 +293,60 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('book details collapse long summaries and align both actions', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _state(_Audio());
+    Future<void> openSummary(String summary) async {
+      final work = Work.fromJson({
+        ..._work('audiobook').toJson(),
+        'summary': summary,
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: croonLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: WorkPage(key: ValueKey(summary), state: state, work: work),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    const longSummary = '第一段\n第二段\n第三段\n第四段\n第五段\n第六段';
+    await openSummary(longSummary);
+    final primary = find.widgetWithText(FilledButton, '继续收听');
+    final secondary = find.widgetWithText(OutlinedButton, '加入书单');
+    expect(
+      tester.getCenter(primary).dy,
+      closeTo(tester.getCenter(secondary).dy, 1),
+    );
+    expect(
+      tester.getSize(secondary).width,
+      lessThan(tester.getSize(primary).width),
+    );
+    final summary = find.text(longSummary);
+    expect(tester.widget<Text>(summary).maxLines, 4);
+    final expand = find.text('展开');
+    await tester.ensureVisible(expand);
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(summary).maxLines, isNull);
+    final collapse = find.text('收起');
+    await tester.ensureVisible(collapse);
+    await tester.tap(collapse);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(summary).maxLines, 4);
+
+    await openSummary('简短简介');
+    expect(find.text('简短简介'), findsOneWidget);
+    expect(expand, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
+
   testWidgets('book shelf switches layout and keeps the read check', (
     tester,
   ) async {

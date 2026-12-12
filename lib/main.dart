@@ -3276,20 +3276,7 @@ class _WorkPageState extends State<WorkPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      FilledButton.icon(
-                        onPressed: _starting ? null : () => play(),
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(context.croonText(book ? "继续收听" : "继续播放")),
-                      ),
-                      if (book && !s.offline) ...[
-                        if (DesktopWindow.instance.supported)
-                          const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: addToPlaylist,
-                          icon: const Icon(Icons.playlist_add),
-                          label: Text(context.croonText("加入书单")),
-                        ),
-                      ],
+                      _workActions(book, max(0.0, box.maxWidth - 48)),
                       if (!s.offline)
                         for (final book in _ebooks.where(
                           (item) => item['format'] == 'epub',
@@ -3312,7 +3299,10 @@ class _WorkPageState extends State<WorkPage> {
                           ),
                       const SizedBox(height: 24),
                       if (w.summary.isNotEmpty) ...[
-                        Text(w.summary),
+                        if (book)
+                          _BookSummary(key: ValueKey(w.summary), text: w.summary)
+                        else
+                          Text(w.summary),
                         const SizedBox(height: 24),
                       ],
                       Text(
@@ -3435,6 +3425,41 @@ class _WorkPageState extends State<WorkPage> {
     },
   );
 
+  Widget _workActions(bool book, double width) {
+    final playButton = FilledButton.icon(
+      onPressed: _starting ? null : () => play(),
+      icon: const Icon(Icons.play_arrow),
+      label: Text(
+        context.croonText(book ? "继续收听" : "继续播放"),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    if (!book || widget.state.offline) return playButton;
+
+    final addLabel = context.croonText("加入书单");
+    return Row(
+      children: [
+        Expanded(child: playButton),
+        const SizedBox(width: 8),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width * .45),
+          child: Tooltip(
+            message: addLabel,
+            child: OutlinedButton.icon(
+              onPressed: addToPlaylist,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              icon: const Icon(Icons.playlist_add, size: 18),
+              label: Text(addLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _chapterSearchStatus() {
     if (_chapterSearching) return const CircularProgressIndicator();
     if (_chapterNumber == null) {
@@ -3454,6 +3479,59 @@ class _WorkPageState extends State<WorkPage> {
     if (_chapterResult != null) return const SizedBox.shrink();
     return Text(context.croonText("没有匹配结果"));
   }
+}
+
+class _BookSummary extends StatefulWidget {
+  const _BookSummary({super.key, required this.text});
+
+  final String text;
+
+  @override
+  State<_BookSummary> createState() => _BookSummaryState();
+}
+
+class _BookSummaryState extends State<_BookSummary> {
+  static const _previewLines = 4;
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final ambientStyle = DefaultTextStyle.of(context).style;
+      final style = MediaQuery.boldTextOf(context)
+          ? ambientStyle.merge(const TextStyle(fontWeight: FontWeight.bold))
+          : ambientStyle;
+      final measurement = TextPainter(
+        text: TextSpan(text: widget.text, style: style),
+        maxLines: _previewLines,
+        ellipsis: '…',
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+      )..layout(maxWidth: constraints.maxWidth);
+      final canExpand = measurement.didExceedMaxLines;
+      measurement.dispose();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.text,
+            maxLines: _expanded ? null : _previewLines,
+            overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
+          ),
+          if (canExpand)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+                label: Text(context.croonText(_expanded ? "收起" : "展开")),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 String formatDuration(Duration d) {
