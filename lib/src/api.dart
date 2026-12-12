@@ -276,6 +276,7 @@ class CroonApi {
     int pageSize = 200,
     Map<String, String> query = const {},
     bool Function()? isCurrent,
+    void Function(List<Map<String, dynamic>>)? onPage,
   }) async {
     final result = <Map<String, dynamic>>[];
     while (true) {
@@ -287,10 +288,10 @@ class CroonApi {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
       result.addAll(rows);
+      if (isCurrent?.call() == false) return result;
+      if (rows.isNotEmpty) onPage?.call(rows);
       final total = (page['total'] as num?)?.toInt() ?? result.length;
-      if (rows.isEmpty ||
-          result.length >= total ||
-          isCurrent?.call() == false) {
+      if (rows.isEmpty || result.length >= total) {
         return result;
       }
     }

@@ -202,7 +202,7 @@ ClientState _state(
   _Audio? podcastAudio,
   List<Position>? saved,
   Future<void> Function(Position)? beforeSave,
-  Map<String, dynamic> Function(Uri)? payload,
+  FutureOr<Map<String, dynamic>> Function(Uri)? payload,
 }) {
   var revision = 0;
   final api =
@@ -218,7 +218,7 @@ ClientState _state(
               return http.Response(jsonEncode(data), 200);
             }
             return http.Response(
-              jsonEncode(payload?.call(request.url) ?? {}),
+              jsonEncode(await payload?.call(request.url) ?? {}),
               200,
               headers: {'content-type': 'application/json; charset=utf-8'},
             );
@@ -654,6 +654,73 @@ void main() {
     });
   });
 
+  test(
+    'music shows its first page and restores it during a mode switch',
+    () async {
+      final nextPage = Completer<Map<String, dynamic>>();
+      final refresh = Completer<Map<String, dynamic>>();
+      var blockRefresh = false;
+      final state = _state(
+        _Audio(),
+        payload: (uri) {
+          if (uri.path == '/works') {
+            return {
+              'sort': 'recent',
+              'total': 1,
+              'works': [_work('audiobook').toJson()],
+            };
+          }
+          if (uri.path != '/music/songs') return {};
+          if (blockRefresh) return refresh.future;
+          if (uri.queryParameters['offset'] == '1') return nextPage.future;
+          return {
+            'total': 2,
+            'songs': [
+              {'id': 1, 'work_id': 2, 'title': '第一个可见结果'},
+            ],
+          };
+        },
+      );
+      addTearDown(state.dispose);
+      final first = state.browseLibrary(
+        'music',
+        'songs',
+        '',
+        null,
+        showCached: true,
+      );
+      await _until(() => state.librarySongs.isNotEmpty);
+      expect(state.libraryLoading, isTrue);
+      expect(state.librarySongs.single.id, 1);
+      nextPage.complete({
+        'total': 2,
+        'songs': [
+          {'id': 2, 'work_id': 2, 'title': '第二页'},
+        ],
+      });
+      await first;
+      await state.browseLibrary('audiobook', 'songs', '', null);
+      blockRefresh = true;
+      final back = state.browseLibrary(
+        'music',
+        'songs',
+        '',
+        null,
+        showCached: true,
+      );
+      expect(state.librarySongs.map((song) => song.id), [1, 2]);
+      expect(state.libraryLoading, isTrue);
+      refresh.complete({
+        'total': 1,
+        'songs': [
+          {'id': 3, 'work_id': 2, 'title': '最新结果'},
+        ],
+      });
+      await back;
+      expect(state.librarySongs.single.id, 3);
+    },
+  );
+
   test('artist details keep the full collaboration credits', () async {
     final state = _state(
       _Audio(),
@@ -871,6 +938,11 @@ void main() {
           .widget<CustomScrollView>(find.byType(CustomScrollView))
           .controller!;
       expect(find.text('第 360 集').hitTestable(), findsOneWidget);
+      final selected = find.ancestor(
+        of: find.text('第 360 集'),
+        matching: find.byType(ListTile),
+      );
+      expect(tester.widget<ListTile>(selected).selected, isTrue);
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
       final description = find.text(summary);

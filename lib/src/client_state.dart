@@ -453,6 +453,11 @@ class ClientState extends ChangeNotifier {
     List<Song> songs,
   })?
   _musicLibrarySnapshot;
+  final _libraryTypeSnapshots =
+      <
+        String,
+        ({List<Map<String, dynamic>> rows, List<Song> songs, int total})
+      >{};
   int? _serverMusicRevision;
   bool _musicRevisionAvailable = true;
   bool _checkingMusicRevision = false;
@@ -483,6 +488,7 @@ class ClientState extends ChangeNotifier {
   void invalidateLibrary() {
     _libraryFilter = null;
     _musicLibrarySnapshot = null;
+    _libraryTypeSnapshots.clear();
     _libraryGeneration++;
   }
 
@@ -559,20 +565,33 @@ class ClientState extends ChangeNotifier {
     bool reset = false,
     bool reuseMusicSongs = false,
     bool keepVisible = false,
+    bool showCached = false,
   }) async {
     final filter = (type: type, view: view, query: query, source: source);
+    final cacheKey = query.isEmpty && source == null
+        ? type == 'audiobook'
+              ? type
+              : view == 'songs'
+              ? 'music'
+              : null
+        : null;
     if (_libraryFilter != filter || reset) {
+      final cached = showCached ? _libraryTypeSnapshots[cacheKey] : null;
+      keepVisible = (keepVisible && _libraryFilter == filter) || cached != null;
       _libraryFilter = filter;
       _libraryGeneration++;
       _libraryOffset = 0;
-      if (!keepVisible) {
+      if (cached != null) {
+        libraryRows = List.of(cached.rows);
+        librarySongs = List.of(cached.songs);
+      } else if (!keepVisible) {
         libraryRows = [];
         librarySongs = [];
       }
       libraryHasMore = true;
       libraryLoading = false;
       libraryError = null;
-      libraryTotal = 0;
+      libraryTotal = cached?.total ?? 0;
     }
     if (offline || libraryLoading || !libraryHasMore) return;
     final generation = _libraryGeneration;
@@ -590,17 +609,29 @@ class ClientState extends ChangeNotifier {
             snapshot.source != source ||
             DateTime.now().difference(snapshot.loadedAt) >=
                 const Duration(seconds: 15)) {
+          final streamPages = !keepVisible && source == null;
+          final streamedRows = <Map<String, dynamic>>[];
+          final streamedSongs = <Song>[];
           final page = await api.listAll(
             '/music/songs',
             'songs',
             query: {if (query.isNotEmpty) 'q': query},
             isCurrent: () => generation == _libraryGeneration && !_disposed,
+            onPage: streamPages
+                ? (rows) {
+                    streamedRows.addAll(rows);
+                    streamedSongs.addAll(rows.map(Song.fromJson));
+                    libraryRows = streamedRows;
+                    librarySongs = streamedSongs;
+                    libraryTotal = librarySongs.length;
+                    notifyListeners();
+                  }
+                : null,
           );
           if (generation != _libraryGeneration || _disposed) return;
-          final visible = await _songsForSource(
-            page.map(Song.fromJson),
-            source,
-          );
+          final visible = streamPages
+              ? streamedSongs
+              : await _songsForSource(page.map(Song.fromJson), source);
           if (generation != _libraryGeneration || _disposed) return;
           snapshot = (
             query: query,
@@ -640,11 +671,6 @@ class ClientState extends ChangeNotifier {
                   onError: (Object _) => null,
                 )
           : null;
-      final collectionRows = await collectionsRequest;
-      if (generation != _libraryGeneration || _disposed) return;
-      if (collectionRows != null) {
-        collections = {for (final row in collectionRows) row['id'] as int: row};
-      }
       final rows = keepVisible ? <Map<String, dynamic>>[] : libraryRows;
       final seen = rows.map((row) => artists ? row['name'] : row['id']).toSet();
       do {
@@ -659,6 +685,16 @@ class ClientState extends ChangeNotifier {
             if (source != null) 'source_id': '$source',
           },
         );
+        if (generation != _libraryGeneration || _disposed) return;
+        if (_libraryOffset == 0 && collectionsRequest != null) {
+          final collectionRows = await collectionsRequest;
+          if (generation != _libraryGeneration || _disposed) return;
+          if (collectionRows != null) {
+            collections = {
+              for (final row in collectionRows) row['id'] as int: row,
+            };
+          }
+        }
         final page = (result[artists ? 'artists' : 'works'] as List? ?? [])
             .map((row) => Map<String, dynamic>.from(row as Map))
             .toList();
@@ -748,6 +784,13 @@ class ClientState extends ChangeNotifier {
     } finally {
       if (generation == _libraryGeneration) {
         libraryLoading = false;
+        if (cacheKey != null && !libraryHasMore && libraryError == null) {
+          _libraryTypeSnapshots[cacheKey] = (
+            rows: List.of(libraryRows),
+            songs: List.of(librarySongs),
+            total: libraryTotal,
+          );
+        }
         notifyListeners();
         _flushMusicRefresh();
       }

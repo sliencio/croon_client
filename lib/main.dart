@@ -655,7 +655,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       _search.clear();
       musicView = 'songs';
     });
-    if (tab == 1 && !s.showOfflineLibrary) loadLibrary(reset: true);
+    if (tab == 1 && !s.showOfflineLibrary) {
+      unawaited(loadLibrary(reset: true, showCached: true));
+    }
   }
 
   Widget _mediaTypeMenu() => ConstrainedBox(
@@ -994,6 +996,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     bool reset = false,
     bool reuseMusicSongs = false,
     bool keepVisible = false,
+    bool showCached = false,
   }) {
     _searchDebounce?.cancel();
     if (reset) {
@@ -1013,6 +1016,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       reset: reset,
       reuseMusicSongs: reuseMusicSongs,
       keepVisible: keepVisible,
+      showCached: showCached,
     );
   }
 
@@ -3395,8 +3399,14 @@ class _WorkPageState extends State<WorkPage> {
             ];
             Widget trackRow(BuildContext context, int i) {
               final track = visibleTracks[i];
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
+              final atProgress = book &&
+                  (track.id == _progressTrackId ||
+                      (_progressTrackId == null &&
+                          track.ordinal == _progressOrdinal));
+              final tile = ListTile(
+                contentPadding: atProgress
+                    ? const EdgeInsets.symmetric(horizontal: 12)
+                    : EdgeInsets.zero,
                 leading: selecting
                     ? _selection.checkbox(
                         context,
@@ -3404,14 +3414,15 @@ class _WorkPageState extends State<WorkPage> {
                         track.title,
                         setState,
                       )
+                    : atProgress
+                    ? Icon(
+                        Icons.bookmark,
+                        color: context.colors.primary,
+                        semanticLabel: context.croonText("继续收听"),
+                      )
                     : null,
-                selected: selecting && _selection.ids.contains(track.id),
-                tileColor: book &&
-                        (track.id == _progressTrackId ||
-                            (_progressTrackId == null &&
-                                track.ordinal == _progressOrdinal))
-                    ? context.colors.secondaryContainer
-                    : null,
+                selected: selecting ? _selection.ids.contains(track.id) : atProgress,
+                selectedColor: context.colors.primary,
                 title: Text(
                   w.contentType == 'music'
                       ? track.title
@@ -3434,6 +3445,14 @@ class _WorkPageState extends State<WorkPage> {
                     ? null
                     : () => play(track.id),
               );
+              return atProgress
+                  ? Material(
+                      color: context.colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                      clipBehavior: Clip.antiAlias,
+                      child: tile,
+                    )
+                  : tile;
             }
             final list = <Widget>[
               SliverPadding(

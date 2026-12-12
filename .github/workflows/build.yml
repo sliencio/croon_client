@@ -16,6 +16,10 @@ on:
         description: 上传到 GitHub Release。关闭时仅保留构建产物。
         type: boolean
         default: true
+      replace_release:
+        description: 覆盖已有 Release 的安装包，保留原版本标签
+        type: boolean
+        default: false
       platform:
         description: 选择构建平台（全部包含 Android、iOS、macOS、Windows、Linux、Web 和鸿蒙）
         type: choice
@@ -281,6 +285,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
           COMMIT_SHA: ${{ github.sha }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
+          REPLACE_RELEASE: ${{ inputs.replace_release }}
         run: |
           set -eu
           if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
@@ -288,10 +293,14 @@ jobs:
             exit 1
           fi
           if tag_sha=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha 2>/dev/null); then
-            if [ "$tag_sha" != "$COMMIT_SHA" ]; then
+            if [ "$tag_sha" != "$COMMIT_SHA" ] &&
+              { [ "$REPLACE_RELEASE" != true ] || ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; }; then
               echo '已有标签指向其他提交，请使用新的版本标签' >&2
               exit 1
             fi
+          elif [ "$REPLACE_RELEASE" = true ]; then
+            echo '覆盖安装包时，目标 Release 必须已经存在' >&2
+            exit 1
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release/* --clobber
