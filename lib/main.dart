@@ -1446,20 +1446,25 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                               final artist = filteredArtists[i];
                               final name = '${artist['name'] ?? ''}';
                               final avatarHash = artist['avatar_hash'];
+                              final hasAvatar =
+                                  avatarHash is String && avatarHash.isNotEmpty;
                               const placeholder = CircleAvatar(
                                 child: Icon(Icons.person_outline),
                               );
                               return ListTile(
                                 leading: name.isNotEmpty &&
-                                        avatarHash is String &&
-                                        avatarHash.isNotEmpty
+                                        (hasAvatar ||
+                                            artist['avatar_lookup'] == true)
                                     ? ClipOval(
                                         child: SizedBox.square(
                                           dimension: 40,
                                           child: coverImage(
                                             url: s.api.uri(
                                               '/music/artists/avatar',
-                                              {'name': name, 'v': avatarHash},
+                                              {
+                                                'name': name,
+                                                if (hasAvatar) 'v': avatarHash,
+                                              },
                                             ).toString(),
                                             scope: s.api.cacheIdentity,
                                             headers: s.api.authorization,
