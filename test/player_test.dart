@@ -293,6 +293,104 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('book shelf switches layout and keeps the read check', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(400, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _state(
+      _Audio(),
+      payload: (uri) => switch (uri.path) {
+        '/works' => {
+          'sort': 'recent',
+          'total': 1,
+          'works': [
+            {
+              ..._work('audiobook').toJson(),
+              'track_count': 4,
+              'shelf_progress': {'read_complete': true},
+            },
+          ],
+        },
+        _ => {},
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ClientShell(state: state, onSwitchAccount: () {}),
+      ),
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('媒体库'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SliverGrid), findsOneWidget);
+    expect(find.byTooltip('已读'), findsOneWidget);
+    await tester.tap(find.byTooltip('列表视图'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SliverGrid), findsNothing);
+    expect(find.byTooltip('封面视图'), findsOneWidget);
+    expect(find.byTooltip('已读'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('croon.book_library_list_mode'), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('artist defaults to songs and can browse its albums', (
+    tester,
+  ) async {
+    final state = _state(_Audio());
+    final song = Song.fromJson({
+      'id': 1,
+      'work_id': 7,
+      'title': '第一首歌',
+      'artist': '歌手甲',
+      'album_title': '第一张专辑',
+      'album_key': 'first',
+    });
+    final requested = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: SongListPage(
+          state: state,
+          title: '歌手甲',
+          songs: [song],
+          loadArtistAlbum: (selected) async {
+            requested.add(selected.albumKey);
+            return [song];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('全部歌曲'), findsOneWidget);
+    expect(find.text('第一首歌'), findsOneWidget);
+    expect(find.text('第一张专辑'), findsNothing);
+    await tester.tap(find.byTooltip('显示内容'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部专辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('第一首歌'), findsNothing);
+    await tester.tap(find.text('第一张专辑'));
+    await tester.pumpAndSettle();
+    expect(requested, ['first']);
+    expect(find.text('第一首歌'), findsOneWidget);
+    Navigator.of(tester.element(find.text('第一首歌'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('全部专辑'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
+
   testWidgets('applied scrape shows the selected cover in the work header', (
     tester,
   ) async {
@@ -1373,6 +1471,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.sleepChapters, 2);
       expect(find.text('还剩 2 章'), findsOneWidget);
+      expect(find.byIcon(Icons.bedtime), findsOneWidget);
       final cancelTimer = find.text('取消定时');
       expect(cancelTimer, findsNothing);
       await tester.tap(find.text('还剩 2 章'));
@@ -1387,6 +1486,8 @@ void main() {
       await tester.tap(find.text('15 分钟后'));
       await tester.pumpAndSettle();
       expect(state.sleepUntil, isNotNull);
+      expect(find.byIcon(Icons.bedtime), findsOneWidget);
+      expect(find.text('15:00'), findsOneWidget);
       expect(cancelTimer, findsNothing);
       await tester.tap(find.text('已定时'));
       await tester.pumpAndSettle();

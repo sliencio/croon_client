@@ -524,6 +524,76 @@ class _BookHistoryTileState extends State<_BookHistoryTile> {
   }
 }
 
+class _ReadCheck extends StatelessWidget {
+  const _ReadCheck();
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: context.croonText("已读"),
+    child: const DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color(0xff237a48),
+        shape: BoxShape.circle,
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(3),
+        child: Icon(Icons.check, size: 14, color: Colors.white),
+      ),
+    ),
+  );
+}
+
+class _BookShelfTile extends StatelessWidget {
+  const _BookShelfTile({
+    required this.state,
+    required this.work,
+    required this.onTap,
+    this.series,
+    this.cachedCount,
+  });
+
+  final ClientState state;
+  final Work work;
+  final VoidCallback onTap;
+  final String? series;
+  final int? cachedCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final read = series == null && state.isBookRead(work);
+    final details = [
+      if (series != null) context.croonText("系列"),
+      if (work.author.isNotEmpty) work.author,
+      if (work.narrator.isNotEmpty) work.narrator,
+      if (series == null)
+        context.croonText("{0} 集", [cachedCount ?? work.trackCount]),
+    ];
+    return ListTile(
+      leading: WorkCover(
+        api: state.api,
+        work: work,
+        size: 48,
+        offline: cachedCount != null,
+        progress: read
+            ? null
+            : state.shelfProgressFor(work)?.fraction(work.trackCount),
+      ),
+      title: Text(
+        series ?? bookName(work),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        details.join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: read ? const _ReadCheck() : null,
+      onTap: onTap,
+    );
+  }
+}
+
 class _SeriesPage extends StatefulWidget {
   const _SeriesPage({
     required this.state,
@@ -605,21 +675,9 @@ class _SeriesPageState extends State<_SeriesPage> {
     ),
     body: _PagedLibraryList<Work>(
       load: _load,
-      itemBuilder: (context, work) => ListTile(
-        leading: WorkCover(
-          api: widget.state.api,
-          work: work,
-          size: 48,
-          progress: widget.state
-              .shelfProgressFor(work)
-              ?.fraction(work.trackCount),
-        ),
-        title: Text(
-          bookName(work),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(context.croonText("{0} 集", [work.trackCount])),
+      itemBuilder: (context, work) => _BookShelfTile(
+        state: widget.state,
+        work: work,
         onTap: () async {
           await Navigator.of(context).push(
             MaterialPageRoute<void>(

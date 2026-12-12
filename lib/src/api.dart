@@ -350,6 +350,7 @@ class Work {
     if (coverHash.isNotEmpty) 'cover_hash': coverHash,
     'track_count': trackCount,
     'total_ms': totalMs,
+    if (shelfProgress case final progress?) 'shelf_progress': progress.toJson(),
   };
 }
 
@@ -357,12 +358,22 @@ class ShelfProgress {
   ShelfProgress(Map<String, dynamic> json)
     : ordinal = (json['chapter_ordinal'] as num?)?.toInt() ?? 0,
       offsetMs = (json['offset_ms'] as num?)?.toInt() ?? 0,
-      finished = json['finished'] == true;
+      finished = json['finished'] == true,
+      readComplete = json['read_complete'] == true;
 
-  const ShelfProgress.playing(this.ordinal, this.offsetMs) : finished = false;
+  const ShelfProgress.playing(this.ordinal, this.offsetMs)
+    : finished = false,
+      readComplete = false;
 
   final int ordinal, offsetMs;
-  final bool finished;
+  final bool finished, readComplete;
+
+  Map<String, Object?> toJson() => {
+    'chapter_ordinal': ordinal,
+    'offset_ms': offsetMs,
+    'finished': finished,
+    'read_complete': readComplete,
+  };
 
   double? fraction(int trackCount) {
     if (finished) return 1;

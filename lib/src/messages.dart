@@ -1,6 +1,10 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "列表视图": "List view",
+    "封面视图": "Cover view",
+    "显示内容": "Show",
+    "暂无专辑": "No albums",
     "搜索集数": "Find episode",
     "音源直连": "Direct from source",
     "服务端转发": "Server relay",
@@ -433,6 +437,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "列表视图": "Vista de lista",
+    "封面视图": "Vista de portadas",
+    "显示内容": "Mostrar",
+    "暂无专辑": "No hay álbumes",
     "搜索集数": "Buscar episodio",
     "音源直连": "Conexión directa",
     "服务端转发": "Retransmisión del servidor",
@@ -796,6 +804,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "列表视图": "सूची दृश्य",
+    "封面视图": "कवर दृश्य",
+    "显示内容": "दिखाएँ",
+    "暂无专辑": "कोई एल्बम नहीं",
     "搜索集数": "एपिसोड खोजें",
     "音源直连": "स्रोत से सीधे",
     "服务端转发": "सर्वर रिले",
@@ -1153,6 +1165,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "列表视图": "عرض القائمة",
+    "封面视图": "عرض الأغلفة",
+    "显示内容": "عرض",
+    "暂无专辑": "لا توجد ألبومات",
     "搜索集数": "ابحث عن حلقة",
     "音源直连": "اتصال مباشر بالمصدر",
     "服务端转发": "ترحيل عبر الخادم",
@@ -1508,6 +1524,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "列表视图": "Vue en liste",
+    "封面视图": "Vue par couvertures",
+    "显示内容": "Afficher",
+    "暂无专辑": "Aucun album",
     "搜索集数": "Rechercher un épisode",
     "音源直连": "Source directe",
     "服务端转发": "Relais serveur",
@@ -1876,6 +1896,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "列表视图": "Vista em lista",
+    "封面视图": "Vista de capas",
+    "显示内容": "Mostrar",
+    "暂无专辑": "Nenhum álbum",
     "搜索集数": "Buscar episódio",
     "音源直连": "Conexão direta",
     "服务端转发": "Retransmissão pelo servidor",
@@ -2236,6 +2260,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "列表视图": "Список",
+    "封面视图": "Обложки",
+    "显示内容": "Показать",
+    "暂无专辑": "Нет альбомов",
     "搜索集数": "Найти главу",
     "音源直连": "Напрямую с источника",
     "服务端转发": "Через сервер",
@@ -2595,6 +2623,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "列表视图": "リスト表示",
+    "封面视图": "カバー表示",
+    "显示内容": "表示内容",
+    "暂无专辑": "アルバムがありません",
     "搜索集数": "話数を検索",
     "音源直连": "音源に直接接続",
     "服务端转发": "サーバー中継",
@@ -2938,6 +2970,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "列表视图": "Listenansicht",
+    "封面视图": "Coveransicht",
+    "显示内容": "Anzeigen",
+    "暂无专辑": "Keine Alben",
     "搜索集数": "Folge suchen",
     "音源直连": "Direkt von der Quelle",
     "服务端转发": "Über den Server",
@@ -3307,6 +3343,10 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "列表视图": "列表檢視",
+    "封面视图": "封面檢視",
+    "显示内容": "顯示內容",
+    "暂无专辑": "暫無專輯",
     "搜索集数": "搜尋集數",
     "音源直连": "音源直連",
     "服务端转发": "伺服器轉發",

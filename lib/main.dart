@@ -306,6 +306,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   String query = '';
   String contentType = 'audiobook';
   String musicView = 'songs';
+  static const _bookListPreference = 'croon.book_library_list_mode';
+  bool? _bookListPreferenceValue;
+  bool get _bookListMode => _bookListPreferenceValue == true;
   final _songSelection = _SongSelection();
   Widget? _musicDetail;
   int _musicDetailRequest = 0;
@@ -320,9 +323,27 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _search.addListener(_searchEdited);
+    unawaited(_loadBookListMode());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activeClient.value = s;
     });
+  }
+
+  Future<void> _loadBookListMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted && _bookListPreferenceValue == null) {
+      setState(
+        () => _bookListPreferenceValue = prefs.getBool(_bookListPreference),
+      );
+    }
+  }
+
+  Future<void> _toggleBookListMode() async {
+    final next = !_bookListMode;
+    setState(() => _bookListPreferenceValue = next);
+    if (_libraryScroll.hasClients) _libraryScroll.jumpTo(0);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_bookListPreference, next);
   }
 
   @override
@@ -984,6 +1005,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     Future<List<Song>> Function() load, {
     MusicAlbum? album,
     int? playlistId,
+    Future<List<Song>> Function(Song)? loadArtistAlbum,
   }) async {
     final request = ++_musicDetailRequest;
     _searchFocus.unfocus();
@@ -1004,6 +1026,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           songs: songs,
           playlistId: playlistId,
           album: album == null || songs.isEmpty ? album : MusicAlbum(songs),
+          loadArtistAlbum: loadArtistAlbum,
           onBack: () => setState(() => _musicDetail = null),
           onPlay: _playLibrarySongs,
           onBrowseSongs: playlistId == null
@@ -1131,7 +1154,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       const SizedBox(width: 5),
       for (final tab in [
         ('songs', "歌曲"),
-        ('albums', "专辑"),
         ('artists', "歌手"),
         ('playlists', "歌单"),
       ])
@@ -1203,10 +1225,42 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           width: min(source == null ? 92.0 : 136.0, constraints.maxWidth * .48),
           child: _librarySource(),
         ),
-        _librarySearchButton(),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [_librarySearchButton(), _bookLayoutButton()],
+        ),
       ],
     ),
   );
+
+  Widget _bookLayoutButton() => SizedBox.square(
+    dimension: 36,
+    child: IconButton(
+      tooltip: context.croonText(_bookListMode ? "封面视图" : "列表视图"),
+      padding: EdgeInsets.zero,
+      icon: Icon(
+        _bookListMode ? Icons.grid_view_outlined : Icons.view_list_outlined,
+        size: 20,
+      ),
+      onPressed: _toggleBookListMode,
+    ),
+  );
+
+  VoidCallback _openShelfEntry(Work work, String? seriesTitle) {
+    final seriesId = work.collectionId;
+    return seriesId == null || seriesTitle == null
+        ? () => open(work)
+        : () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => _SeriesPage(
+                state: s,
+                id: seriesId,
+                title: seriesTitle,
+                sourceId: source,
+              ),
+            ),
+          );
+  }
 
   SliverGridDelegate _bookGrid(double width, double inset) {
     const gap = 12.0;
@@ -1230,14 +1284,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (music && _musicDetail != null) return _musicDetail!;
     final showSongs = music && musicView == 'songs';
     final showArtists = music && musicView == 'artists';
-    final showAlbums = music && musicView == 'albums';
     final showPlaylists = music && musicView == 'playlists';
     final matches = s.libraryMatches(contentType, musicView, query, source);
     final rows = matches ? s.libraryRows : <Map<String, dynamic>>[];
     final filteredSongs = showSongs && matches ? s.librarySongs : <Song>[];
-    final filteredAlbums = showAlbums && matches
-        ? s.libraryAlbums
-        : <MusicAlbum>[];
     final filteredArtists = showArtists ? rows : <Map<String, dynamic>>[];
     final filteredWorks = !music
         ? rows
@@ -1314,7 +1364,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             : Text(
                                 switch (musicView) {
                                   'artists' => context.croonText("全部歌手"),
-                                  'albums' => context.croonText("全部专辑"),
                                   'playlists' => context.croonText("全部歌单"),
                                   _ => context.croonText("歌曲"),
                                 },
@@ -1498,73 +1547,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                       ? context.croonText("未知歌手")
                                       : name,
                                   () => s.artistSongs(name, source),
+                                  loadArtistAlbum: (song) =>
+                                      s.albumSongs(song, source),
                                 ),
                               );
                             },
                           )
-                  else if (showAlbums && filteredAlbums.isNotEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                      sliver: SliverGrid.builder(
-                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: c.maxWidth >= 840 ? 190 : 150,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          mainAxisExtent: c.maxWidth >= 840 ? 235 : 205,
-                        ),
-                        itemCount: filteredAlbums.length,
-                        itemBuilder: (context, i) {
-                          final album = filteredAlbums[i];
-                          final first = album.first;
-                          final cover = album.cover;
-                          final title = first.album.isEmpty
-                              ? context.croonText("未知专辑")
-                              : first.album;
-                          final artist = album.artist.isEmpty
-                              ? context.croonText("未知歌手")
-                              : album.artist;
-                          return InkWell(
-                            onTap: () => _openMusicDetail(
-                              title,
-                              () => s.albumSongs(first, source),
-                              album: album,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: WorkCover(
-                                    api: s.api,
-                                    work: cover.albumWork,
-                                    trackCoverId: cover.trackCover
-                                        ? cover.id
-                                        : null,
-                                    coverHash: cover.trackCover
-                                        ? cover.coverHash
-                                        : null,
-                                  ),
-                                ),
-                                const SizedBox(height: 7),
-                                Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  '$artist · ${context.croonText("{0} 首歌曲", [album.songs.length])}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    )
                   else if (filteredWorks.isEmpty)
                     SliverToBoxAdapter(
                       child: Center(
@@ -1575,6 +1563,22 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
+                    )
+                  else if (_bookListMode)
+                    SliverList.builder(
+                      itemCount: shelf.length,
+                      itemBuilder: (context, index) {
+                        final work = shelf[index];
+                        final series =
+                            s.collections[work.collectionId]?['title']
+                                as String?;
+                        return _BookShelfTile(
+                          state: s,
+                          work: work,
+                          series: series,
+                          onTap: _openShelfEntry(work, series),
+                        );
+                      },
                     )
                   else
                     SliverPadding(
@@ -1589,25 +1593,13 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         itemCount: shelf.length,
                         itemBuilder: (context, i) {
                           final w = shelf[i];
-                          final seriesId = music ? null : w.collectionId;
-                          final series = s.collections[seriesId];
+                          final series = s.collections[w.collectionId];
                           final seriesTitle = series?['title'] as String?;
                           final fraction = s
                               .shelfProgressFor(w)
                               ?.fraction(w.trackCount);
                           return InkWell(
-                            onTap: seriesId == null || seriesTitle == null
-                                ? () => open(w)
-                                : () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => _SeriesPage(
-                                        state: s,
-                                        id: seriesId,
-                                        title: seriesTitle,
-                                        sourceId: source,
-                                      ),
-                                    ),
-                                  ),
+                            onTap: _openShelfEntry(w, seriesTitle),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -1619,6 +1611,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                         api: s.api,
                                         work: w,
                                         progress: fraction,
+                                        read:
+                                            seriesTitle == null &&
+                                            s.isBookRead(w),
                                       ),
                                       if (seriesTitle != null)
                                         PositionedDirectional(
@@ -1824,56 +1819,72 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       );
     } else {
       final shelf = books.values.toList();
-      body = SliverPadding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-        sliver: SliverGrid.builder(
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: MediaQuery.sizeOf(context).width >= 840
-                ? 190
-                : 150,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            mainAxisExtent: MediaQuery.sizeOf(context).width >= 840 ? 235 : 205,
-          ),
-          itemCount: shelf.length,
-          itemBuilder: (context, i) {
-            final book = shelf[i];
-            return InkWell(
-              onTap: () => open(book.work),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: WorkCover(
-                      api: s.api,
-                      work: book.work,
-                      offline: true,
+      body = _bookListMode
+          ? SliverList.builder(
+              itemCount: shelf.length,
+              itemBuilder: (context, index) {
+                final book = shelf[index];
+                return _BookShelfTile(
+                  state: s,
+                  work: book.work,
+                  cachedCount: book.count,
+                  onTap: () => open(book.work),
+                );
+              },
+            )
+          : SliverPadding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+              sliver: SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: MediaQuery.sizeOf(context).width >= 840
+                      ? 190
+                      : 150,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: MediaQuery.sizeOf(context).width >= 840
+                      ? 235
+                      : 205,
+                ),
+                itemCount: shelf.length,
+                itemBuilder: (context, i) {
+                  final book = shelf[i];
+                  return InkWell(
+                    onTap: () => open(book.work),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: WorkCover(
+                            api: s.api,
+                            work: book.work,
+                            offline: true,
+                            read: s.isBookRead(book.work),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          bookName(book.work),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          book.work.narrator.isEmpty
+                              ? context.croonText("{0} 集", [book.count])
+                              : '${book.work.narrator} · ${context.croonText("{0} 集", [book.count])}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    bookName(book.work),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    book.work.narrator.isEmpty
-                        ? context.croonText("{0} 集", [book.count])
-                        : '${book.work.narrator} · ${context.croonText("{0} 集", [book.count])}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.colors.onSurfaceVariant,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
+                  );
+                },
               ),
             );
-          },
-        ),
-      );
     }
     return CustomScrollView(
       slivers: [
@@ -1905,30 +1916,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                       ],
                     ),
                     typeSwitch(showPodcasts: true),
-                    TextField(
-                      controller: _search,
-                      focusNode: _searchFocus,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => _submitSearch(),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: _searchHint,
-                        suffixIcon: _search.text.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: context.croonText("清除搜索"),
-                                icon: const Icon(Icons.clear),
-                                onPressed: () {
-                                  _search.clear();
-                                  setState(() => query = '');
-                                },
-                              ),
-                        filled: true,
-                        fillColor: context.colors.surfaceContainerLow,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(child: _librarySearchField()),
+                        if (!music) _bookLayoutButton(),
+                      ],
                     ),
                   ],
                 ),
@@ -2404,6 +2396,7 @@ class WorkCover extends StatelessWidget {
     this.progress,
     this.edgeToEdge = false,
     this.scrapedCoverUrl = '',
+    this.read = false,
   });
   final CroonApi api;
   final Work work;
@@ -2416,10 +2409,11 @@ class WorkCover extends StatelessWidget {
   final double? progress;
   final bool edgeToEdge;
   final String scrapedCoverUrl;
+  final bool read;
   @override
   Widget build(BuildContext context) {
-    final fraction = progress;
-    final artwork = trackCoverId == null
+    final fraction = read ? null : progress;
+    final image = trackCoverId == null
         ? _workArtwork(context)
         : _image(
             context,
@@ -2427,6 +2421,15 @@ class WorkCover extends StatelessWidget {
             coverHash ?? '',
             () => _workArtwork(context),
           );
+    final artwork = read
+        ? Stack(
+            fit: StackFit.expand,
+            children: [
+              image,
+              const PositionedDirectional(top: 5, end: 5, child: _ReadCheck()),
+            ],
+          )
+        : image;
     return Container(
       width: size,
       height: size,
@@ -3248,6 +3251,11 @@ class _WorkPageState extends State<WorkPage> {
                           work: w,
                           size: 180,
                           scrapedCoverUrl: _scrapedCoverUrl,
+                          read:
+                              book &&
+                              (s.isBookRead(w) ||
+                                  (w.trackCount > 0 &&
+                                      _readMarks.length >= w.trackCount)),
                         ),
                       ),
                       const SizedBox(height: 18),
@@ -3892,6 +3900,7 @@ class SongListPage extends StatefulWidget {
     this.onBack,
     this.onPlay,
     this.onBrowseSongs,
+    this.loadArtistAlbum,
   });
   final ClientState state;
   final String title;
@@ -3901,6 +3910,7 @@ class SongListPage extends StatefulWidget {
   final VoidCallback? onBack;
   final Future<void> Function(List<Song>, int)? onPlay;
   final VoidCallback? onBrowseSongs;
+  final Future<List<Song>> Function(Song)? loadArtistAlbum;
 
   @override
   State<SongListPage> createState() => _SongListPageState();
@@ -3909,6 +3919,8 @@ class SongListPage extends StatefulWidget {
 class _SongListPageState extends State<SongListPage> {
   late final songs = [...widget.songs];
   bool editing = false, saving = false;
+  bool _showArtistAlbums = false;
+  late final _artistAlbums = MusicAlbum.group(songs);
   final _selection = _SongSelection();
   final _scroll = ScrollController();
   ClientState get state => widget.state;
@@ -3978,6 +3990,70 @@ class _SongListPageState extends State<SongListPage> {
     }
   });
 
+  Widget _artistViewMenu(BuildContext context) => SizedBox(
+    width: 126,
+    child: _LibraryDropdown<bool>(
+      tooltip: context.croonText("显示内容"),
+      value: _showArtistAlbums,
+      options: {
+        false: (context.croonText("全部歌曲"), Icons.music_note_outlined),
+        true: (context.croonText("全部专辑"), Icons.album_outlined),
+      },
+      onSelected: (showAlbums) =>
+          setState(() => _showArtistAlbums = showAlbums),
+    ),
+  );
+
+  Widget _artistAlbumList(BuildContext context) {
+    if (_artistAlbums.isEmpty) {
+      return Center(child: Text(context.croonText("暂无专辑")));
+    }
+    return ListView.builder(
+      itemCount: _artistAlbums.length,
+      itemBuilder: (context, index) {
+        final album = _artistAlbums[index];
+        final title = album.first.album.isEmpty
+            ? context.croonText("未知专辑")
+            : album.first.album;
+        final cover = album.cover;
+        return ListTile(
+          leading: WorkCover(
+            api: state.api,
+            work: cover.albumWork,
+            size: 48,
+            trackCoverId: cover.trackCover ? cover.id : null,
+            coverHash: cover.trackCover ? cover.coverHash : null,
+          ),
+          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: album.artist.isEmpty
+              ? null
+              : Text(
+                  album.artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: saving
+              ? null
+              : () => change(() async {
+                  final tracks = await widget.loadArtistAlbum!(album.first);
+                  if (!mounted || !_showArtistAlbums) return;
+                  await Navigator.of(this.context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SongListPage(
+                        state: state,
+                        title: title,
+                        songs: tracks,
+                        onPlay: widget.onPlay,
+                      ),
+                    ),
+                  );
+                }),
+        );
+      },
+    );
+  }
+
   Widget row(int i) {
     final song = songs[i];
     final work = song.albumWork;
@@ -4046,13 +4122,16 @@ class _SongListPageState extends State<SongListPage> {
 
   Widget _buildList(BuildContext context) {
     final actions = [
+      if (widget.loadArtistAlbum != null) _artistViewMenu(context),
       if (widget.playlistId != null && !_selection.active && songs.isNotEmpty)
         TextButton(
           onPressed: saving ? null : () => setState(() => editing = !editing),
           child: Text(context.croonText(editing ? "完成" : "编辑")),
         ),
     ];
-    final body = songs.isEmpty
+    final body = _showArtistAlbums
+        ? _artistAlbumList(context)
+        : songs.isEmpty
         ? Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,

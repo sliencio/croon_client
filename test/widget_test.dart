@@ -1025,7 +1025,16 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1100, 844));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '专辑'));
+    expect(find.widgetWithText(TextButton, '专辑'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, '歌手'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, '歌手'));
+    await tester.pumpAndSettle();
+    expect(find.text('真实歌曲'), findsOneWidget);
+    expect(find.text('全部歌曲'), findsOneWidget);
+    await tester.tap(find.byTooltip('显示内容'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部专辑'));
     await tester.pumpAndSettle();
     expect(find.text('真实专辑'), findsOneWidget);
     expect(find.textContaining('专辑歌手'), findsOneWidget);
@@ -1033,6 +1042,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('真实歌曲'), findsOneWidget);
     expect(find.text('另一首歌曲'), findsOneWidget);
+    Navigator.of(tester.element(find.text('真实歌曲'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('全部专辑'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
 

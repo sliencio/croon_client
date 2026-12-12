@@ -439,7 +439,6 @@ class ClientState extends ChangeNotifier {
   final _albums = <int, Future<Work>>{};
   List<Map<String, dynamic>> libraryRows = [];
   List<Song> librarySongs = [];
-  List<MusicAlbum> libraryAlbums = [];
   bool libraryLoading = false, libraryHasMore = true;
   int libraryTotal = 0, _libraryOffset = 0, _libraryGeneration = 0;
   String? libraryError;
@@ -469,6 +468,13 @@ class ClientState extends ChangeNotifier {
     return work.shelfProgress;
   }
 
+  bool isBookRead(Work work) =>
+      work.contentType == 'audiobook' &&
+      (work.shelfProgress?.readComplete == true ||
+          (currentWork?.id == work.id
+              ? position.finished
+              : work.shelfProgress?.finished == true));
+
   void invalidateLibrary() {
     _libraryFilter = null;
     _musicLibrarySnapshot = null;
@@ -490,7 +496,6 @@ class ClientState extends ChangeNotifier {
       _libraryOffset = 0;
       libraryRows = [];
       librarySongs = [];
-      libraryAlbums = [];
       libraryHasMore = true;
       libraryLoading = false;
       libraryError = null;
@@ -502,10 +507,9 @@ class ClientState extends ChangeNotifier {
     libraryError = null;
     notifyListeners();
     final songs = type == 'music' && view == 'songs';
-    final albums = type == 'music' && view == 'albums';
     final artists = type == 'music' && view == 'artists';
     try {
-      if (songs || albums) {
+      if (songs) {
         var snapshot = _musicLibrarySnapshot;
         if (!reuseMusicSongs ||
             snapshot == null ||
@@ -538,8 +542,7 @@ class ClientState extends ChangeNotifier {
         libraryRows = snapshot.rows;
         libraryHasMore = false;
         libraryTotal = visible.length;
-        if (songs) librarySongs = visible;
-        if (albums) libraryAlbums = MusicAlbum.group(visible);
+        librarySongs = visible;
         return;
       }
       if (type == 'music' && view == 'playlists') {

@@ -318,6 +318,7 @@ class _PlayerPageState extends State<PlayerPage> {
     String label, {
     VoidCallback? onTap,
     bool? selected,
+    Widget? detail,
   }) {
     final body = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -334,6 +335,7 @@ class _PlayerPageState extends State<PlayerPage> {
               fontSize: 12,
             ),
           ),
+          if (detail != null) ...[const SizedBox(height: 3), detail],
         ],
       ),
     );
@@ -355,7 +357,8 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Widget _tools(bool music) {
     final sleep = s.sleepChapters;
-    final timerActive = s.sleepUntil != null || sleep != null;
+    final deadline = s.sleepUntil;
+    final timerActive = deadline != null || sleep != null;
     return Wrap(
       alignment: WrapAlignment.center,
       spacing: 4,
@@ -380,11 +383,18 @@ class _PlayerPageState extends State<PlayerPage> {
               _playerTool(icon, context.croonText("音量"), onTap: toggle),
         ),
         _playerTool(
-          Icons.bedtime_outlined,
-          !music && sleep != null
-              ? context.croonText("还剩 {0} 章", [sleep])
-              : context.croonText(timerActive ? "已定时" : "定时关闭"),
+          timerActive ? Icons.bedtime : Icons.bedtime_outlined,
+          context.croonText(timerActive ? "已定时" : "定时关闭"),
+          selected: timerActive,
           onTap: () => _sleep(music),
+          detail: deadline != null
+              ? _SleepCountdown(deadline: deadline, color: _sleepDetailColor)
+              : sleep != null
+              ? Text(
+                  context.croonText("还剩 {0} 章", [sleep]),
+                  style: TextStyle(color: _sleepDetailColor, fontSize: 11),
+                )
+              : null,
         ),
         if (!_immersive)
           _playerTool(
@@ -401,6 +411,9 @@ class _PlayerPageState extends State<PlayerPage> {
       ],
     );
   }
+
+  Color get _sleepDetailColor =>
+      _immersive ? Colors.white70 : context.colors.onSecondaryContainer;
 
   Widget _timeline(Track? track, Duration duration, bool music) {
     final total = duration.inMilliseconds;
@@ -1057,6 +1070,42 @@ class _PlaybackSettingsDialogState extends State<_PlaybackSettingsDialog> {
           child: Text(context.croonText("保存")),
         ),
       ],
+    );
+  }
+}
+
+class _SleepCountdown extends StatefulWidget {
+  const _SleepCountdown({required this.deadline, required this.color});
+
+  final DateTime deadline;
+  final Color color;
+
+  @override
+  State<_SleepCountdown> createState() => _SleepCountdownState();
+}
+
+class _SleepCountdownState extends State<_SleepCountdown> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = widget.deadline.difference(DateTime.now());
+    final rounded = Duration(seconds: (remaining.inMilliseconds / 1000).ceil());
+    return Text(
+      formatDuration(rounded),
+      style: TextStyle(color: widget.color, fontSize: 11),
     );
   }
 }
