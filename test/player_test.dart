@@ -1023,6 +1023,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.sleepChapters, 2);
       expect(find.text('还剩 2 章'), findsOneWidget);
+      final cancelTimer = find.byTooltip('取消定时');
+      await tester.tap(cancelTimer);
+      await tester.pumpAndSettle();
+      expect(state.sleepChapters, isNull);
+      expect(cancelTimer, findsNothing);
+
+      await tester.tap(find.text('定时关闭'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15 分钟后'));
+      await tester.pumpAndSettle();
+      expect(state.sleepUntil, isNotNull);
+      await tester.tap(cancelTimer);
+      await tester.pumpAndSettle();
+      expect(state.sleepUntil, isNull);
+      expect(find.text('定时关闭'), findsOneWidget);
     },
   );
   testWidgets(

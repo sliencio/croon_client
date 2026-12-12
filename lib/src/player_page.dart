@@ -349,6 +349,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Widget _tools(bool music) {
     final sleep = s.sleepChapters;
+    final timerActive = s.sleepUntil != null || sleep != null;
     return Wrap(
       alignment: WrapAlignment.center,
       spacing: 4,
@@ -372,12 +373,25 @@ class _PlayerPageState extends State<PlayerPage> {
           buttonBuilder: (icon, toggle) =>
               _playerTool(icon, context.croonText("音量"), onTap: toggle),
         ),
-        _playerTool(
-          Icons.bedtime_outlined,
-          !music && sleep != null
-              ? context.croonText("还剩 {0} 章", [sleep])
-              : context.croonText(s.sleepUntil == null ? "定时关闭" : "已定时"),
-          onTap: () => _sleep(music),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _playerTool(
+              Icons.bedtime_outlined,
+              !music && sleep != null
+                  ? context.croonText("还剩 {0} 章", [sleep])
+                  : context.croonText(timerActive ? "已定时" : "定时关闭"),
+              onTap: () => _sleep(music),
+            ),
+            if (timerActive)
+              IconButton(
+                tooltip: context.croonText("取消定时"),
+                color: _immersive ? Colors.white : context.colors.onSurface,
+                iconSize: 18,
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => s.setSleepTimer(null),
+              ),
+          ],
         ),
         if (!_immersive)
           _playerTool(
