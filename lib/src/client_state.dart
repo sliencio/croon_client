@@ -453,6 +453,11 @@ class ClientState extends ChangeNotifier {
     List<Song> songs,
   })?
   _musicLibrarySnapshot;
+  int? _serverMusicRevision;
+  bool _musicRevisionAvailable = true;
+  bool _checkingMusicRevision = false;
+  bool _musicRefreshRequested = false;
+  int musicDetailsRevision = 0;
 
   ShelfProgress? shelfProgressFor(Work work) {
     final track = currentTrack;
@@ -481,6 +486,71 @@ class ClientState extends ChangeNotifier {
     _libraryGeneration++;
   }
 
+  Future<void> checkMusicLibraryRevision({bool force = false}) async {
+    final filter = _libraryFilter;
+    if (offline || _disposed || filter?.type != 'music') return;
+    if (_checkingMusicRevision || libraryLoading) {
+      _musicRefreshRequested |= force;
+      return;
+    }
+    if (!_musicRevisionAvailable && !force) return;
+    _checkingMusicRevision = true;
+    try {
+      int? revision;
+      if (_musicRevisionAvailable) {
+        try {
+          final data = await api.get('/music/revision');
+          if (!force && data['running'] == true) return;
+          revision = (data['revision'] as num?)?.toInt();
+        } on ApiException catch (error) {
+          if (error.status != 404) rethrow;
+          _musicRevisionAvailable = false;
+          if (!force) return;
+        }
+      }
+      if (_disposed || _libraryFilter != filter || libraryLoading) return;
+      if (!force && (revision == null || revision == _serverMusicRevision)) {
+        return;
+      }
+      if (!force && _serverMusicRevision == null && revision == 0) {
+        _serverMusicRevision = revision;
+        return;
+      }
+      _musicLibrarySnapshot = null;
+      _albums.clear();
+      await browseLibrary(
+        filter!.type,
+        filter.view,
+        filter.query,
+        filter.source,
+        reset: true,
+        keepVisible: true,
+      );
+      if (_disposed || _libraryFilter != filter || libraryError != null) return;
+      _serverMusicRevision = revision;
+      musicDetailsRevision++;
+      final track = currentTrack;
+      final work = currentWork;
+      if (track != null && work?.contentType == 'music' && !opening) {
+        unawaited(_loadLyrics(work!, track.id, ++_lyricsRequest));
+      }
+      notifyListeners();
+    } catch (_) {
+      // A temporary network failure should not clear the visible music list.
+    } finally {
+      _checkingMusicRevision = false;
+      _flushMusicRefresh();
+    }
+  }
+
+  void _flushMusicRefresh() {
+    if (!_musicRefreshRequested || _checkingMusicRevision || libraryLoading) {
+      return;
+    }
+    _musicRefreshRequested = false;
+    unawaited(checkMusicLibraryRevision(force: true));
+  }
+
   Future<void> browseLibrary(
     String type,
     String view,
@@ -488,14 +558,17 @@ class ClientState extends ChangeNotifier {
     int? source, {
     bool reset = false,
     bool reuseMusicSongs = false,
+    bool keepVisible = false,
   }) async {
     final filter = (type: type, view: view, query: query, source: source);
     if (_libraryFilter != filter || reset) {
       _libraryFilter = filter;
       _libraryGeneration++;
       _libraryOffset = 0;
-      libraryRows = [];
-      librarySongs = [];
+      if (!keepVisible) {
+        libraryRows = [];
+        librarySongs = [];
+      }
       libraryHasMore = true;
       libraryLoading = false;
       libraryError = null;
@@ -567,109 +640,107 @@ class ClientState extends ChangeNotifier {
                   onError: (Object _) => null,
                 )
           : null;
-      final result = await api.get(
-        artists ? '/music/artists' : '/works',
-        query: {
-          'limit': '50',
-          'offset': '$_libraryOffset',
-          if (query.isNotEmpty) 'q': query,
-          if (!artists) 'content_type': type,
-          if (type == 'audiobook') 'sort': 'recent',
-          if (!artists && source != null) 'source_id': '$source',
-        },
-      );
-      final page = (result[artists ? 'artists' : 'works'] as List? ?? [])
-          .map((row) => Map<String, dynamic>.from(row as Map))
-          .toList();
       final collectionRows = await collectionsRequest;
-      var visible = page;
-      if (!artists) {
-        visible = page
-            .where(
-              (row) =>
-                  (row['content_type'] ?? 'audiobook') == type &&
-                  (source == null || row['source_id'] == source),
-            )
-            .toList();
-      } else if (source != null) {
-        final counts = await Future.wait(
-          page.map((row) async {
-            final name = row['name'] as String? ?? '';
-            final tracks = await artistSongs(name, source);
-            return {
-              ...row,
-              'track_count': tracks.length,
-              'album_count': tracks
-                  .map((song) => song.albumGroup)
-                  .toSet()
-                  .length,
-            };
-          }),
-        );
-        visible = counts.where((row) => row['track_count'] != 0).toList();
-      }
-      final legacyShelf = type == 'audiobook' && result['sort'] != 'recent';
-      if (legacyShelf) {
-        bool isCurrent() => generation == _libraryGeneration && !_disposed;
-        if (!isCurrent()) return;
-        if ((result['total'] as num? ?? page.length) > page.length) {
-          visible =
-              (await api.listAll(
-                    '/works',
-                    'works',
-                    query: {
-                      'content_type': type,
-                      if (query.isNotEmpty) 'q': query,
-                      if (source != null) 'source_id': '$source',
-                    },
-                    isCurrent: isCurrent,
-                  ))
-                  .where(
-                    (row) =>
-                        (row['content_type'] ?? 'audiobook') == type &&
-                        (source == null || row['source_id'] == source),
-                  )
-                  .toList();
-        }
-        try {
-          final recent = await api.listAll(
-            '/recent',
-            'items',
-            pageSize: 100,
-            query: {'content_type': type},
-            isCurrent: isCurrent,
-          );
-          final remaining = {for (final row in visible) row['id']: row};
-          final ordered = <Map<String, dynamic>>[];
-          for (final item in recent) {
-            final work = item['work'];
-            final pos = item['position'];
-            if (work is! Map || pos is! Map) continue;
-            final row = remaining.remove(work['id']);
-            if (row != null) {
-              ordered.add({
-                ...row,
-                'shelf_progress': {
-                  ...pos,
-                  'chapter_ordinal': item['chapter_ordinal'],
-                },
-              });
-            }
-          }
-          visible = [...ordered, ...remaining.values];
-        } catch (_) {
-          // 旧服务端的收听记录暂时不可用时仍展示书架。
-        }
-      }
       if (generation != _libraryGeneration || _disposed) return;
       if (collectionRows != null) {
         collections = {for (final row in collectionRows) row['id'] as int: row};
       }
-      _libraryOffset += page.length;
-      libraryTotal = (result['total'] as num?)?.toInt() ?? _libraryOffset;
-      libraryHasMore =
-          !legacyShelf && page.isNotEmpty && _libraryOffset < libraryTotal;
-      libraryRows = [...libraryRows, ...visible];
+      final rows = keepVisible ? <Map<String, dynamic>>[] : libraryRows;
+      final seen = rows.map((row) => artists ? row['name'] : row['id']).toSet();
+      do {
+        final result = await api.get(
+          artists ? '/music/artists' : '/works',
+          query: {
+            'limit': '50',
+            'offset': '$_libraryOffset',
+            if (query.isNotEmpty) 'q': query,
+            if (!artists) 'content_type': type,
+            if (type == 'audiobook') 'sort': 'recent',
+            if (source != null) 'source_id': '$source',
+          },
+        );
+        final page = (result[artists ? 'artists' : 'works'] as List? ?? [])
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList();
+        var visible = page;
+        if (!artists) {
+          visible = page
+              .where(
+                (row) =>
+                    (row['content_type'] ?? 'audiobook') == type &&
+                    (source == null || row['source_id'] == source),
+              )
+              .toList();
+        }
+        final legacyShelf = type == 'audiobook' && result['sort'] != 'recent';
+        if (legacyShelf) {
+          bool isCurrent() => generation == _libraryGeneration && !_disposed;
+          if (!isCurrent()) return;
+          if ((result['total'] as num? ?? page.length) > page.length) {
+            visible =
+                (await api.listAll(
+                      '/works',
+                      'works',
+                      query: {
+                        'content_type': type,
+                        if (query.isNotEmpty) 'q': query,
+                        if (source != null) 'source_id': '$source',
+                      },
+                      isCurrent: isCurrent,
+                    ))
+                    .where(
+                      (row) =>
+                          (row['content_type'] ?? 'audiobook') == type &&
+                          (source == null || row['source_id'] == source),
+                    )
+                    .toList();
+          }
+          try {
+            final recent = await api.listAll(
+              '/recent',
+              'items',
+              pageSize: 100,
+              query: {'content_type': type},
+              isCurrent: isCurrent,
+            );
+            final remaining = {for (final row in visible) row['id']: row};
+            final ordered = <Map<String, dynamic>>[];
+            for (final item in recent) {
+              final work = item['work'];
+              final pos = item['position'];
+              if (work is! Map || pos is! Map) continue;
+              final row = remaining.remove(work['id']);
+              if (row != null) {
+                ordered.add({
+                  ...row,
+                  'shelf_progress': {
+                    ...pos,
+                    'chapter_ordinal': item['chapter_ordinal'],
+                  },
+                });
+              }
+            }
+            visible = [...ordered, ...remaining.values];
+          } catch (_) {
+            // 旧服务端的收听记录暂时不可用时仍展示书架。
+          }
+        }
+        if (generation != _libraryGeneration || _disposed) return;
+        _libraryOffset += page.length;
+        libraryTotal = (result['total'] as num?)?.toInt() ?? _libraryOffset;
+        libraryHasMore =
+            !legacyShelf && page.isNotEmpty && _libraryOffset < libraryTotal;
+        rows.addAll(
+          visible.where((row) => seen.add(artists ? row['name'] : row['id'])),
+        );
+        if (!keepVisible) notifyListeners();
+      } while (libraryHasMore &&
+          !offline &&
+          generation == _libraryGeneration &&
+          !_disposed);
+      if (keepVisible && generation == _libraryGeneration && !_disposed) {
+        libraryRows = rows;
+      }
     } catch (e) {
       if (generation == _libraryGeneration) {
         libraryError = croonText("媒体库加载失败：{0}", [e]);
@@ -678,6 +749,7 @@ class ClientState extends ChangeNotifier {
       if (generation == _libraryGeneration) {
         libraryLoading = false;
         notifyListeners();
+        _flushMusicRefresh();
       }
     }
   }
@@ -764,6 +836,20 @@ class ClientState extends ChangeNotifier {
           (_trackReady || switchingTrack)
       ? currentTrack?.id
       : null;
+
+  int? get displayedSongId => opening
+      ? (openingWork?.contentType == 'music' ? openingTrack?.id : null)
+      : currentSongId;
+
+  ({int? trackId, String? hash}) musicArtworkFor(Song song) {
+    if (displayedSongId == song.id && displayedCoverId == song.id) {
+      return (trackId: song.id, hash: displayedCoverHash);
+    }
+    return (
+      trackId: song.trackCover ? song.id : null,
+      hash: song.trackCover ? song.coverHash : null,
+    );
+  }
 
   void clearError() {
     error = null;

@@ -674,6 +674,7 @@ class _SeriesPageState extends State<_SeriesPage> {
       ],
     ),
     body: _PagedLibraryList<Work>(
+      autoLoad: true,
       load: _load,
       itemBuilder: (context, work) => _BookShelfTile(
         state: widget.state,
@@ -699,12 +700,14 @@ class _PagedLibraryList<T> extends StatefulWidget {
     this.section,
     this.groupBy,
     this.groupBuilder,
+    this.autoLoad = false,
   }) : assert(itemBuilder != null || (groupBy != null && groupBuilder != null));
   final Future<({List<T> items, int total})> Function(int offset) load;
   final Widget Function(BuildContext, T item)? itemBuilder;
   final String? Function(BuildContext, T item)? section;
   final Object Function(T item)? groupBy;
   final Widget Function(BuildContext, List<T> group)? groupBuilder;
+  final bool autoLoad;
 
   static Future<void> reload<T>(BuildContext context) async {
     await context.findAncestorStateOfType<_PagedLibraryListState<T>>()?._load(
@@ -736,20 +739,23 @@ class _PagedLibraryListState<T> extends State<_PagedLibraryList<T>>
     if (!reset && (_loading || !_hasMore)) return;
     if (reset) ++_generation;
     final generation = _generation;
-    final offset = reset ? 0 : _items.length;
+    var firstPage = reset;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final page = await widget.load(offset);
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        if (reset) _items.clear();
-        _items.addAll(page.items);
-        _hasMore = page.items.isNotEmpty && _items.length < page.total;
-        _loading = false;
-      });
+      do {
+        final page = await widget.load(firstPage ? 0 : _items.length);
+        if (!mounted || generation != _generation) return;
+        setState(() {
+          if (firstPage) _items.clear();
+          _items.addAll(page.items);
+          _hasMore = page.items.isNotEmpty && _items.length < page.total;
+          _loading = widget.autoLoad && _hasMore;
+        });
+        firstPage = false;
+      } while (_loading);
     } catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {

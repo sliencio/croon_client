@@ -561,6 +561,85 @@ void main() {
     expect(state.librarySongs.map((song) => song.id), [1]);
   });
 
+  test('books and artists load across short pages automatically', () async {
+    final offsets = <String, List<int>>{};
+    final state = _state(
+      _Audio(),
+      payload: (url) {
+        if (url.path != '/works' && url.path != '/music/artists') return {};
+        final offset = int.parse(url.queryParameters['offset']!);
+        (offsets[url.path] ??= []).add(offset);
+        return url.path == '/works'
+            ? {
+                'sort': 'recent',
+                'total': 3,
+                'works': [_work('audiobook', offset + 1).toJson()],
+              }
+            : {
+                'total': 3,
+                'artists': [
+                  {'name': 'Artist $offset'},
+                ],
+              };
+      },
+    );
+    addTearDown(state.dispose);
+    await state.browseLibrary('audiobook', 'songs', '', null);
+    expect(state.libraryRows.map((row) => row['id']), [1, 2, 3]);
+    expect(state.libraryHasMore, isFalse);
+    await state.browseLibrary('music', 'artists', '', 4);
+    expect(state.libraryRows.map((row) => row['name']), [
+      'Artist 0',
+      'Artist 1',
+      'Artist 2',
+    ]);
+    expect(offsets, {
+      '/works': [0, 1, 2],
+      '/music/artists': [0, 1, 2],
+    });
+  });
+
+  test('music artwork refreshes once scraping finishes', () async {
+    var revision = 0;
+    var running = false;
+    var songRequests = 0;
+    final state = _state(
+      _Audio(),
+      payload: (url) {
+        if (url.path == '/music/revision') {
+          return {'revision': revision, 'running': running};
+        }
+        if (url.path != '/music/songs') return {};
+        songRequests++;
+        return {
+          'songs': [
+            {
+              'id': 1,
+              'work_id': 21,
+              'title': 'Song',
+              'track_cover': revision > 0,
+              'cover_hash': revision > 0 ? 'scraped-cover' : '',
+            },
+          ],
+        };
+      },
+    );
+    addTearDown(state.dispose);
+    await state.browseLibrary('music', 'songs', '', null);
+    expect(state.librarySongs.single.trackCover, isFalse);
+    await state.checkMusicLibraryRevision();
+    revision++;
+    running = true;
+    await state.checkMusicLibraryRevision();
+    expect(songRequests, 1);
+    running = false;
+    await state.checkMusicLibraryRevision();
+    expect(state.librarySongs.single.coverHash, 'scraped-cover');
+    expect(state.musicArtworkFor(state.librarySongs.single).trackId, 1);
+    await state.checkMusicLibraryRevision();
+    expect(songRequests, 2);
+  });
+
   test(
     'unsupported remote audio falls back to seekable MP3 at the saved offset',
     () async {

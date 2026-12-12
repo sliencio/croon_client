@@ -135,7 +135,12 @@ class _ScrapePageState extends State<ScrapePage> {
       final wasRunning = _running;
       setState(() => _batch = batch);
       _syncPoll();
-      if (wasRunning && batch?.running != true) await _loadFailures();
+      if (wasRunning && batch?.running != true) {
+        if (_music && (batch?.matched ?? 0) > 0) {
+          unawaited(widget.state.checkMusicLibraryRevision(force: true));
+        }
+        await _loadFailures();
+      }
     } catch (_) {
       // 网络抖一下就等下一拍，别把正在跑的任务显示成失败。
     }
@@ -169,6 +174,9 @@ class _ScrapePageState extends State<ScrapePage> {
       try {
         final result = await _tools.scrapeTrack(failure.trackId);
         if (!mounted) return;
+        if (result['matched'] == true) {
+          unawaited(widget.state.checkMusicLibraryRevision(force: true));
+        }
         _notice(
           result['matched'] == true
               ? context.croonText("刮削完成")

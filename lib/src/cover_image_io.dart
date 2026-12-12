@@ -361,7 +361,8 @@ class _DiskCoverState extends State<_DiskCover> {
           fit: widget.fit,
           cacheWidth: widget.cacheWidth,
           frameBuilder: widget.showFallbackWhileLoading ? _coverFrame : null,
-          errorBuilder: (_, _, _) => widget.fallback(),
+          errorBuilder: (_, _, _) =>
+              widget.cacheOnly ? widget.fallback() : _network(),
         );
       }
       if (snapshot.connectionState != ConnectionState.done) {

@@ -315,6 +315,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   int _musicDetailRequest = 0;
   int? source;
   Timer? _searchDebounce;
+  Timer? _musicArtworkPoll;
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   final _libraryScroll = ScrollController();
@@ -324,6 +325,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _search.addListener(_searchEdited);
+    _musicArtworkPoll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (tab == 1 &&
+          contentType == 'music' &&
+          !_showPodcasts &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        unawaited(s.checkMusicLibraryRevision());
+      }
+    });
     unawaited(_loadBookListMode());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activeClient.value = s;
@@ -365,6 +374,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   void dispose() {
     if (_activeClient.value == s) _activeClient.value = null;
     _searchDebounce?.cancel();
+    _musicArtworkPoll?.cancel();
     _search.dispose();
     _searchFocus.dispose();
     _libraryScroll.dispose();
@@ -1028,6 +1038,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           playlistId: playlistId,
           album: album == null || songs.isEmpty ? album : MusicAlbum(songs),
           loadArtistAlbum: loadArtistAlbum,
+          reloadSongs: load,
           onBack: () => setState(() => _musicDetail = null),
           onPlay: _playLibrarySongs,
           onBrowseSongs: playlistId == null
@@ -1422,7 +1433,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             itemBuilder: (context, i) {
                               final song = filteredSongs[i],
                                   album = song.albumWork;
-                              final current = s.currentSongId == song.id;
+                              final current = s.displayedSongId == song.id;
+                              final artwork = s.musicArtworkFor(song);
                               return ListTile(
                                 minTileHeight: 54,
                                 minVerticalPadding: 6,
@@ -1449,12 +1461,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                         api: s.api,
                                         work: album,
                                         size: 38,
-                                        trackCoverId: song.trackCover
-                                            ? song.id
-                                            : null,
-                                        coverHash: song.trackCover
-                                            ? song.coverHash
-                                            : null,
+                                        trackCoverId: artwork.trackId,
+                                        coverHash: artwork.hash,
                                       ),
                                 title: Text(
                                   song.displayTitle,
@@ -1670,20 +1678,21 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         },
                       ),
                     ),
-                  if (s.libraryError != null || s.libraryHasMore)
+                  if (s.libraryError != null ||
+                      (s.libraryLoading &&
+                          s.libraryRows.isNotEmpty &&
+                          s.libraryHasMore))
                     SliverToBoxAdapter(
                       child: Center(
-                        child: TextButton(
-                          onPressed: s.libraryLoading
-                              ? null
-                              : () => loadLibrary(),
-                          child: Text(
-                            s.libraryError ??
-                                (s.libraryLoading
-                                    ? context.croonText("正在加载…")
-                                    : context.croonText("加载更多")),
-                          ),
-                        ),
+                        child: s.libraryError != null
+                            ? TextButton(
+                                onPressed: () => loadLibrary(reset: true),
+                                child: Text(s.libraryError!),
+                              )
+                            : Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(context.croonText("正在加载…")),
+                              ),
                       ),
                     ),
                 ],
@@ -3980,6 +3989,7 @@ class SongListPage extends StatefulWidget {
     this.onPlay,
     this.onBrowseSongs,
     this.loadArtistAlbum,
+    this.reloadSongs,
   });
   final ClientState state;
   final String title;
@@ -3990,6 +4000,7 @@ class SongListPage extends StatefulWidget {
   final Future<void> Function(List<Song>, int)? onPlay;
   final VoidCallback? onBrowseSongs;
   final Future<List<Song>> Function(Song)? loadArtistAlbum;
+  final Future<List<Song>> Function()? reloadSongs;
 
   @override
   State<SongListPage> createState() => _SongListPageState();
@@ -3999,16 +4010,69 @@ class _SongListPageState extends State<SongListPage> {
   late final songs = [...widget.songs];
   bool editing = false, saving = false;
   bool _showArtistAlbums = false;
-  late final _artistAlbums = MusicAlbum.group(songs);
+  late var _artistAlbums = MusicAlbum.group(songs);
   final _artistAlbumTracks = <int, Future<List<Song>>>{};
   final _artistAlbumContent = GlobalKey();
   int? _expandedArtistAlbum;
   final _selection = _SongSelection();
   final _scroll = ScrollController();
   ClientState get state => widget.state;
+  late int _musicDetailsRevision;
+  bool _reloadingSongs = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _musicDetailsRevision = state.musicDetailsRevision;
+    state.addListener(_refreshSongs);
+  }
+
+  Future<void> _refreshSongs() async {
+    final load = widget.reloadSongs;
+    final revision = state.musicDetailsRevision;
+    if (load == null ||
+        _musicDetailsRevision == revision ||
+        _reloadingSongs ||
+        editing ||
+        saving ||
+        _selection.active) {
+      return;
+    }
+    _reloadingSongs = true;
+    try {
+      final loaded = await load();
+      if (!mounted || state.musicDetailsRevision != revision) return;
+      if (editing || saving || _selection.active) return;
+      final previous = _expandedArtistAlbum;
+      final album = previous == null
+          ? null
+          : _artistAlbums[previous].first.albumGroup;
+      _musicDetailsRevision = revision;
+      setState(() {
+        songs
+          ..clear()
+          ..addAll(loaded);
+        _artistAlbums = MusicAlbum.group(songs);
+        _artistAlbumTracks.clear();
+        final index = _artistAlbums.indexWhere(
+          (item) => item.first.albumGroup == album,
+        );
+        _expandedArtistAlbum = index == -1 ? null : index;
+      });
+    } catch (_) {
+      // Keep the current list when its data cannot be reloaded.
+      _musicDetailsRevision = revision;
+    } finally {
+      _reloadingSongs = false;
+      if (mounted && revision != state.musicDetailsRevision) {
+        unawaited(_refreshSongs());
+      }
+    }
+  }
 
   @override
   void dispose() {
+    state.removeListener(_refreshSongs);
     _scroll.dispose();
     super.dispose();
   }
@@ -4138,6 +4202,7 @@ class _SongListPageState extends State<SongListPage> {
         ? context.croonText("未知专辑")
         : album.first.album;
     final cover = album.cover;
+    final artwork = state.musicArtworkFor(cover);
     return Semantics(
       expanded: expanded,
       child: ListTile(
@@ -4145,8 +4210,8 @@ class _SongListPageState extends State<SongListPage> {
           api: state.api,
           work: cover.albumWork,
           size: 48,
-          trackCoverId: cover.trackCover ? cover.id : null,
-          coverHash: cover.trackCover ? cover.coverHash : null,
+          trackCoverId: artwork.trackId,
+          coverHash: artwork.hash,
         ),
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: album.artist.isEmpty
@@ -4217,7 +4282,10 @@ class _SongListPageState extends State<SongListPage> {
         context,
         state,
         entries.map((song) => song.id),
-        setState,
+        (update) {
+          setState(update);
+          if (!_selection.active) unawaited(_refreshSongs());
+        },
         onPlayAll: () => play(0, entries),
       ),
     ),
@@ -4226,7 +4294,8 @@ class _SongListPageState extends State<SongListPage> {
   Widget row(int i, [List<Song>? entries]) {
     final song = (entries ?? songs)[i];
     final work = song.albumWork;
-    final current = state.currentSongId == song.id;
+    final current = state.displayedSongId == song.id;
+    final artwork = state.musicArtworkFor(song);
     return ListTile(
       key: ValueKey(song.id),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -4237,8 +4306,8 @@ class _SongListPageState extends State<SongListPage> {
               api: state.api,
               work: work,
               size: 44,
-              trackCoverId: song.trackCover ? song.id : null,
-              coverHash: song.trackCover ? song.coverHash : null,
+              trackCoverId: artwork.trackId,
+              coverHash: artwork.hash,
             ),
       selected: _selection.ids.contains(song.id),
       title: Text(
@@ -4294,7 +4363,12 @@ class _SongListPageState extends State<SongListPage> {
       if (widget.loadArtistAlbum != null) _artistViewMenu(context),
       if (widget.playlistId != null && !_selection.active && songs.isNotEmpty)
         TextButton(
-          onPressed: saving ? null : () => setState(() => editing = !editing),
+          onPressed: saving
+              ? null
+              : () {
+                  setState(() => editing = !editing);
+                  if (!editing) unawaited(_refreshSongs());
+                },
           child: Text(context.croonText(editing ? "完成" : "编辑")),
         ),
     ];
@@ -4347,7 +4421,12 @@ class _SongListPageState extends State<SongListPage> {
         ),
       );
     }
-    final album = widget.album;
+    final album = widget.album == null || songs.isEmpty
+        ? widget.album
+        : MusicAlbum(songs);
+    final albumArtwork = album == null
+        ? null
+        : state.musicArtworkFor(album.cover);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -4371,7 +4450,8 @@ class _SongListPageState extends State<SongListPage> {
                 api: state.api,
                 work: album.cover.albumWork,
                 size: 52,
-                trackCoverId: album.cover.trackCover ? album.cover.id : null,
+                trackCoverId: albumArtwork!.trackId,
+                coverHash: albumArtwork.hash,
               ),
               title: Text(
                 album.artist.isEmpty ? context.croonText("未知歌手") : album.artist,
