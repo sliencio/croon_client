@@ -1117,7 +1117,7 @@ class ClientState extends ChangeNotifier {
           .toList();
       return (
         items: rows,
-        total: (payload['total'] as num?)?.toInt() ?? rows.length,
+        total: (payload['total'] as num?)?.toInt() ?? work.trackCount,
         remote: true,
       );
     } catch (_) {

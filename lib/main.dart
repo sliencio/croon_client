@@ -2430,6 +2430,7 @@ class WorkCover extends StatelessWidget {
             '/tracks/$trackCoverId/cover',
             coverHash ?? '',
             () => _workArtwork(context),
+            showFallbackWhileLoading: true,
           );
     final artwork = read
         ? Stack(
@@ -2613,9 +2614,6 @@ class _WorkPageState extends State<WorkPage> {
   @override
   void initState() {
     super.initState();
-    if (_work.contentType == 'audiobook') {
-      _scroll.addListener(_loadMoreNearChapterEnd);
-    }
     unawaited(_loadMoreTracks());
     unawaited(_loadEbooks());
     unawaited(_loadReadMarks());
@@ -2823,14 +2821,7 @@ class _WorkPageState extends State<WorkPage> {
       _chapterSearchError = null;
       _chapterSearching = _chapterNumber != null;
     });
-    if (number == null || number <= 0) {
-      if (query.isEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _loadMoreNearChapterEnd(),
-        );
-      }
-      return;
-    }
+    if (number == null || number <= 0) return;
     if (immediately) {
       unawaited(_findChapter(number, request));
     } else {
@@ -3055,19 +3046,16 @@ class _WorkPageState extends State<WorkPage> {
       _trackError = null;
     });
     try {
-      final page = await widget.state.loadTrackPage(_work, _tracks.length);
-      if (!mounted) return;
-      setState(() {
-        _tracks.addAll(page.items);
-        _hasMoreTracks = page.items.isNotEmpty && _tracks.length < page.total;
-        _remoteTracks = page.remote;
-        _tracksLoading = false;
-      });
-      if (_work.contentType == 'audiobook' && _hasMoreTracks) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _loadMoreNearChapterEnd(),
-        );
-      }
+      do {
+        final page = await widget.state.loadTrackPage(_work, _tracks.length);
+        if (!mounted) return;
+        setState(() {
+          _tracks.addAll(page.items);
+          _hasMoreTracks = page.items.isNotEmpty && _tracks.length < page.total;
+          _remoteTracks = page.remote;
+          _tracksLoading = _work.contentType == 'audiobook' && _hasMoreTracks;
+        });
+      } while (_tracksLoading);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -3075,22 +3063,6 @@ class _WorkPageState extends State<WorkPage> {
           _tracksLoading = false;
         });
       }
-    }
-  }
-
-  void _loadMoreNearChapterEnd() {
-    if (!mounted ||
-        !_scroll.hasClients ||
-        _chapterQuery.isNotEmpty ||
-        _tracksLoading ||
-        !_hasMoreTracks ||
-        _trackError != null) {
-      return;
-    }
-    final position = _scroll.position;
-    if (position.hasContentDimensions &&
-        position.extentAfter <= position.viewportDimension) {
-      unawaited(_loadMoreTracks());
     }
   }
 
@@ -3308,9 +3280,12 @@ class _WorkPageState extends State<WorkPage> {
                             ),
                           ),
                       const SizedBox(height: 24),
-                      if (w.summary.isNotEmpty) ...[
+                      if (w.summary.trim().isNotEmpty) ...[
                         if (book)
-                          _BookSummary(key: ValueKey(w.summary), text: w.summary)
+                          _BookSummary(
+                            key: ValueKey(w.summary),
+                            text: w.summary.trim(),
+                          )
                         else
                           Text(w.summary),
                         const SizedBox(height: 24),
@@ -3502,6 +3477,7 @@ class _BookSummary extends StatefulWidget {
 
 class _BookSummaryState extends State<_BookSummary> {
   static const _previewLines = 4;
+  static const _padding = EdgeInsets.all(16);
   bool _expanded = false;
 
   @override
@@ -3518,27 +3494,37 @@ class _BookSummaryState extends State<_BookSummary> {
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
         locale: Localizations.maybeLocaleOf(context),
-      )..layout(maxWidth: constraints.maxWidth);
+      )..layout(maxWidth: max(0, constraints.maxWidth - _padding.horizontal));
       final canExpand = measurement.didExceedMaxLines;
       measurement.dispose();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.text,
-            maxLines: _expanded ? null : _previewLines,
-            overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
-          ),
-          if (canExpand)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => setState(() => _expanded = !_expanded),
-                icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
-                label: Text(context.croonText(_expanded ? "收起" : "展开")),
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: context.colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: context.colors.outlineVariant),
+        ),
+        child: Padding(
+          padding: _padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.text,
+                maxLines: _expanded ? null : _previewLines,
+                overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
               ),
-            ),
-        ],
+              if (_expanded || canExpand)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+                    label: Text(context.croonText(_expanded ? "收起" : "展开")),
+                  ),
+                ),
+            ],
+          ),
+        ),
       );
     },
   );

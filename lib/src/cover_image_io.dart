@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -149,7 +150,7 @@ class _CoverCache {
     return file;
   }
 
-  Future<File?> save(String key, String hash, int work, List<int> bytes) async {
+  Future<void> save(String key, String hash, int work, List<int> bytes) async {
     final name = '${md5.convert(utf8.encode('$key|$hash'))}.img';
     final file = File('${dir.path}/$name');
     final temp = File('${file.path}.part');
@@ -158,7 +159,7 @@ class _CoverCache {
       await temp.rename(file.path);
     } catch (_) {
       if (await temp.exists()) await temp.delete();
-      return null;
+      return;
     }
 
     final old = entries[key];
@@ -172,7 +173,6 @@ class _CoverCache {
     await _flush();
     if (old != null && old.name != name) await _delete(old.name);
     await _enforceLimit();
-    return file;
   }
 
   Future<void> discard(bool Function(String, _Entry) matches) async {
@@ -286,58 +286,73 @@ class _DiskCover extends StatefulWidget {
 }
 
 class _DiskCoverState extends State<_DiskCover> {
-  late final Future<File?> _file = _load();
+  late final Future<ImageProvider?> _image = _load();
 
   static final _coverPath = RegExp(r'/(works|tracks)/(\d+)/cover$');
 
-  Uri get _uri => Uri.parse(widget.url);
-  String get _hash => _uri.queryParameters['v'] ?? '';
-
   /// 作品封面按作品归类，单曲封面按歌曲归类，顺带记住所属作品，
   /// 这样整本书被删时能一起清干净。
-  String get _entity {
-    final match = _coverPath.firstMatch(_uri.path);
+  String _entity(Uri uri, String url) {
+    final match = _coverPath.firstMatch(uri.path);
     if (match == null) {
-      return 'url:${md5.convert(utf8.encode(widget.url))}';
+      return 'url:${md5.convert(utf8.encode(url))}';
     }
     return '${match.group(1) == 'works' ? 'work' : 'track'}:${match.group(2)}';
   }
 
-  static final _downloads = <String, Future<File?>>{};
+  static final _downloads = <String, Future<ImageProvider?>>{};
 
-  Future<File?> _load() async {
+  Future<ImageProvider?> _load() async {
+    final cover = widget;
+    final uri = Uri.parse(cover.url);
     final cache = await _CoverCache.open();
     if (cache == null) return null;
-    final entity = _entity;
-    final hash = _hash;
-    final key = '${_scopeKey(widget.scope)}$entity|$hash';
+    final entity = _entity(uri, cover.url);
+    final hash = uri.queryParameters['v'] ?? '';
+    final key = '${_scopeKey(cover.scope)}$entity|$hash';
     final hit = await cache.lookup(key);
-    if (hit != null) return hit;
+    if (hit != null) return FileImage(hit);
     if (hash.isNotEmpty && cache.entries[entity]?.hash == hash) {
       final legacy = await cache.lookup(entity);
-      if (legacy != null) return legacy;
+      if (legacy != null) return FileImage(legacy);
     }
-    if (widget.cacheOnly) return null;
-    return _downloads.putIfAbsent(
-      key,
-      () => _download(cache, key).whenComplete(() => _downloads.remove(key)),
-    );
+    if (cover.cacheOnly) return null;
+    return _downloads.putIfAbsent(key, () {
+      final image = Completer<ImageProvider?>();
+      unawaited(
+        _download(
+          cache,
+          key,
+          uri,
+          hash,
+          cover,
+          image,
+        ).whenComplete(() => _downloads.remove(key)),
+      );
+      return image.future;
+    });
   }
 
-  Future<File?> _download(_CoverCache cache, String key) async {
+  static Future<void> _download(
+    _CoverCache cache,
+    String key,
+    Uri uri,
+    String hash,
+    _DiskCover cover,
+    Completer<ImageProvider?> image,
+  ) async {
     try {
       final response = await http
-          .get(_uri, headers: widget.headers)
+          .get(uri, headers: cover.headers)
           .timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
-      return await cache.save(
-        key,
-        _hash,
-        widget.workId ?? 0,
-        response.bodyBytes,
-      );
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return;
+      // The visible row can decode the response while the cache writes it.
+      image.complete(MemoryImage(response.bodyBytes));
+      await cache.save(key, hash, cover.workId ?? 0, response.bodyBytes);
     } catch (_) {
-      return null;
+      // The widget can use the network fallback if the download failed.
+    } finally {
+      if (!image.isCompleted) image.complete(null);
     }
   }
 
@@ -351,15 +366,14 @@ class _DiskCoverState extends State<_DiskCover> {
   );
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<File?>(
-    future: _file,
+  Widget build(BuildContext context) => FutureBuilder<ImageProvider?>(
+    future: _image,
     builder: (context, snapshot) {
-      final file = snapshot.data;
-      if (file != null) {
-        return Image.file(
-          file,
+      final provider = snapshot.data;
+      if (provider != null) {
+        return Image(
+          image: ResizeImage.resizeIfNeeded(widget.cacheWidth, null, provider),
           fit: widget.fit,
-          cacheWidth: widget.cacheWidth,
           frameBuilder: widget.showFallbackWhileLoading ? _coverFrame : null,
           errorBuilder: (_, _, _) =>
               widget.cacheOnly ? widget.fallback() : _network(),

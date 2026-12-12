@@ -747,13 +747,15 @@ void main() {
   );
 
   testWidgets(
-    'audiobook chapters page on scroll and keep the search bar pinned',
+    'audiobook details collapse long summaries and load every chapter page',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
+      final summary = List.filled(12, '这是一行有声书简介。').join('\n');
       final book = Work.fromJson({
         ..._work('audiobook').toJson(),
         'track_count': 100,
+        'summary': summary,
       });
       final offsets = <int>[];
       final state = _state(
@@ -771,7 +773,6 @@ void main() {
               )
                 {'id': index + 1, 'ordinal': index + 1, 'title': '音轨'},
             ],
-            'total': 100,
           };
         },
       );
@@ -784,11 +785,24 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(offsets, [0]);
+      expect(offsets, [0, 60]);
       expect(find.text('加载更多'), findsNothing);
+      final description = find.text(summary);
+      final collapsedHeight = tester.getSize(description).height;
+      expect(tester.widget<Text>(description).maxLines, 4);
+      await tester.ensureVisible(find.text('展开'));
+      await tester.tap(find.text('展开'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(description).height, greaterThan(collapsedHeight));
+      await tester.ensureVisible(find.text('收起'));
+      await tester.tap(find.text('收起'));
+      await tester.pumpAndSettle();
       final scroll = tester
           .widget<CustomScrollView>(find.byType(CustomScrollView))
           .controller!;
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(description).height, collapsedHeight);
       final field = find.byType(TextField);
       scroll.jumpTo(750);
       await tester.pumpAndSettle();
@@ -797,12 +811,7 @@ void main() {
       scroll.jumpTo(1400);
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(field).dy, closeTo(pinnedTop, 1));
-      expect(offsets, [0]);
-
-      scroll.jumpTo(scroll.position.maxScrollExtent - 20);
-      await tester.pumpAndSettle();
       expect(offsets, [0, 60]);
-      expect(tester.getTopLeft(field).dy, closeTo(pinnedTop, 1));
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
       expect(find.text('第 100 集'), findsOneWidget);
@@ -842,6 +851,9 @@ void main() {
               'total': 1,
             };
           }
+          if (url.queryParameters['offset'] != '0') {
+            return {'tracks': [], 'total': 5000};
+          }
           return {
             'tracks': [
               for (var number = 1; number <= 60; number++)
@@ -863,7 +875,7 @@ void main() {
       final field = find.byType(TextField);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -350));
       await tester.pumpAndSettle();
-      expect(requests.length, 1, reason: '$requests');
+      expect(requests.length, 2, reason: '$requests');
       expect(find.byTooltip('编辑'), findsOneWidget);
       expect(find.byTooltip('按集数标记已读'), findsOneWidget);
       expect(
@@ -873,7 +885,7 @@ void main() {
       await tester.enterText(field, '第 ２９８７ 集');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
-      expect(requests.length, 2, reason: '$requests');
+      expect(requests.length, 3, reason: '$requests');
       expect(requests.last.queryParameters, {
         'limit': '1',
         'offset': '2986',
@@ -896,7 +908,7 @@ void main() {
       await tester.tap(find.byTooltip('清除搜索'));
       await tester.pumpAndSettle();
       expect(find.text('第 2987 集'), findsNothing);
-      expect(requests.length, 2);
+      expect(requests.length, 3);
       await tester.pumpWidget(const SizedBox.shrink());
       state.dispose();
     },
