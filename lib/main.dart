@@ -2589,6 +2589,9 @@ class _WorkPageState extends State<WorkPage> {
   @override
   void initState() {
     super.initState();
+    if (_work.contentType == 'audiobook') {
+      _scroll.addListener(_loadMoreNearChapterEnd);
+    }
     unawaited(_loadMoreTracks());
     unawaited(_loadEbooks());
     unawaited(_loadReadMarks());
@@ -2804,7 +2807,14 @@ class _WorkPageState extends State<WorkPage> {
       _chapterSearchError = null;
       _chapterSearching = _chapterNumber != null;
     });
-    if (number == null || number <= 0) return;
+    if (number == null || number <= 0) {
+      if (query.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _loadMoreNearChapterEnd(),
+        );
+      }
+      return;
+    }
     if (immediately) {
       unawaited(_findChapter(number, request));
     } else {
@@ -3037,6 +3047,11 @@ class _WorkPageState extends State<WorkPage> {
         _remoteTracks = page.remote;
         _tracksLoading = false;
       });
+      if (_work.contentType == 'audiobook' && _hasMoreTracks) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _loadMoreNearChapterEnd(),
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -3044,6 +3059,22 @@ class _WorkPageState extends State<WorkPage> {
           _tracksLoading = false;
         });
       }
+    }
+  }
+
+  void _loadMoreNearChapterEnd() {
+    if (!mounted ||
+        !_scroll.hasClients ||
+        _chapterQuery.isNotEmpty ||
+        _tracksLoading ||
+        !_hasMoreTracks ||
+        _trackError != null) {
+      return;
+    }
+    final position = _scroll.position;
+    if (position.hasContentDimensions &&
+        position.extentAfter <= position.viewportDimension) {
+      unawaited(_loadMoreTracks());
     }
   }
 
@@ -3285,7 +3316,6 @@ class _WorkPageState extends State<WorkPage> {
                           setState,
                           onPlayAll: () => play(_tracks.first.id),
                         ),
-                      if (book) _chapterToolbar(visibleTracks),
                     ],
                   ),
                 ),
@@ -3354,7 +3384,7 @@ class _WorkPageState extends State<WorkPage> {
                               ),
                             ],
                           )
-                        : _hasMoreTracks
+                        : _hasMoreTracks && !book
                         ? TextButton(
                             onPressed: _loadMoreTracks,
                             child: Text(context.croonText("加载更多")),
@@ -3368,7 +3398,20 @@ class _WorkPageState extends State<WorkPage> {
             ];
             return CustomScrollView(
               controller: _scroll,
-              slivers: [...header, ...list],
+              slivers: [
+                ...header,
+                if (book)
+                  PinnedHeaderSliver(
+                    child: ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: _chapterToolbar(visibleTracks),
+                      ),
+                    ),
+                  ),
+                ...list,
+              ],
             );
           },
         ),

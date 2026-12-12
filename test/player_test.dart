@@ -420,6 +420,72 @@ void main() {
   );
 
   testWidgets(
+    'audiobook chapters page on scroll and keep the search bar pinned',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final book = Work.fromJson({
+        ..._work('audiobook').toJson(),
+        'track_count': 100,
+      });
+      final offsets = <int>[];
+      final state = _state(
+        _Audio(),
+        payload: (url) {
+          if (url.path != '/works/1/tracks') return {};
+          final offset = int.parse(url.queryParameters['offset']!);
+          offsets.add(offset);
+          return {
+            'tracks': [
+              for (
+                var index = offset;
+                index < offset + 60 && index < 100;
+                index++
+              )
+                {'id': index + 1, 'ordinal': index + 1, 'title': '音轨'},
+            ],
+            'total': 100,
+          };
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: croonLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: WorkPage(state: state, work: book),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(offsets, [0]);
+      expect(find.text('加载更多'), findsNothing);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      final field = find.byType(TextField);
+      scroll.jumpTo(750);
+      await tester.pumpAndSettle();
+      final pinnedTop = tester.getTopLeft(field).dy;
+      expect(pinnedTop, greaterThan(tester.getTopLeft(find.byType(AppBar)).dy));
+      scroll.jumpTo(1400);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(field).dy, closeTo(pinnedTop, 1));
+      expect(offsets, [0]);
+
+      scroll.jumpTo(scroll.position.maxScrollExtent - 20);
+      await tester.pumpAndSettle();
+      expect(offsets, [0, 60]);
+      expect(tester.getTopLeft(field).dy, closeTo(pinnedTop, 1));
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(find.text('第 100 集'), findsOneWidget);
+      expect(offsets, [0, 60]);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    },
+  );
+
+  testWidgets(
     'audiobook chapter search opens a distant episode on a narrow screen',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 660));
@@ -450,7 +516,10 @@ void main() {
             };
           }
           return {
-            'tracks': [_tracks.first.toJson()],
+            'tracks': [
+              for (var number = 1; number <= 60; number++)
+                {'id': number, 'ordinal': number, 'title': '音轨'},
+            ],
             'total': 5000,
           };
         },
@@ -465,8 +534,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       final field = find.byType(TextField);
-      await tester.ensureVisible(field);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -350));
       await tester.pumpAndSettle();
+      expect(requests.length, 1, reason: '$requests');
       expect(find.byTooltip('编辑'), findsOneWidget);
       expect(find.byTooltip('按集数标记已读'), findsOneWidget);
       expect(
@@ -476,7 +546,7 @@ void main() {
       await tester.enterText(field, '第 ２９８７ 集');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
-      expect(requests.length, 2);
+      expect(requests.length, 2, reason: '$requests');
       expect(requests.last.queryParameters, {
         'limit': '1',
         'offset': '2986',
@@ -496,7 +566,6 @@ void main() {
       await tester.tap(markRead);
       await tester.pumpAndSettle();
       expect(marked, ['/works/1/read-marks/9201']);
-      await tester.ensureVisible(field);
       await tester.tap(find.byTooltip('清除搜索'));
       await tester.pumpAndSettle();
       expect(find.text('第 2987 集'), findsNothing);
