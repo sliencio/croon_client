@@ -123,7 +123,9 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _trackQueue(BuildContext sheet) => ListView.builder(
+  Widget _trackQueue(BuildContext sheet) => _PositionedChapterList(
+    key: const ValueKey('tracks'),
+    currentIndex: s.trackIndex,
     itemCount: s.tracks.length,
     itemBuilder: (context, i) {
       final track = s.tracks[i];
@@ -156,7 +158,9 @@ class _PlayerPageState extends State<PlayerPage> {
     valueListenable: _position,
     builder: (context, position, _) {
       final current = chapters.lastIndexWhere((item) => item.start <= position);
-      return ListView.builder(
+      return _PositionedChapterList(
+        key: const ValueKey('embedded'),
+        currentIndex: current,
         itemCount: chapters.length,
         itemBuilder: (context, index) {
           final chapter = chapters[index];
@@ -996,6 +1000,44 @@ class _PlayerPageState extends State<PlayerPage> {
 }
 
 typedef _BookPlaybackSettings = ({ChapterSkips skips, int rewind, int forward});
+
+class _PositionedChapterList extends StatefulWidget {
+  const _PositionedChapterList({
+    super.key,
+    required this.currentIndex,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int currentIndex, itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  State<_PositionedChapterList> createState() => _PositionedChapterListState();
+}
+
+class _PositionedChapterListState extends State<_PositionedChapterList> {
+  double get _rowExtent =>
+      max(64, MediaQuery.textScalerOf(context).scale(32) + 24);
+  late final _scroll = ScrollController(
+    initialScrollOffset: max(0, widget.currentIndex) * _rowExtent,
+    keepScrollOffset: false,
+  );
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView.builder(
+    controller: _scroll,
+    itemExtent: _rowExtent,
+    itemCount: widget.itemCount,
+    itemBuilder: widget.itemBuilder,
+  );
+}
 
 class _PlaybackSettingsDialog extends StatefulWidget {
   const _PlaybackSettingsDialog({

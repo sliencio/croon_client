@@ -739,6 +739,7 @@ class _PagedLibraryListState<T> extends State<_PagedLibraryList<T>>
     if (!reset && (_loading || !_hasMore)) return;
     if (reset) ++_generation;
     final generation = _generation;
+    final rows = reset && widget.autoLoad ? <T>[] : _items;
     var firstPage = reset;
     setState(() {
       _loading = true;
@@ -746,13 +747,18 @@ class _PagedLibraryListState<T> extends State<_PagedLibraryList<T>>
     });
     try {
       do {
-        final page = await widget.load(firstPage ? 0 : _items.length);
+        final page = await widget.load(firstPage ? 0 : rows.length);
         if (!mounted || generation != _generation) return;
         setState(() {
-          if (firstPage) _items.clear();
-          _items.addAll(page.items);
-          _hasMore = page.items.isNotEmpty && _items.length < page.total;
+          if (firstPage) rows.clear();
+          rows.addAll(page.items);
+          _hasMore = page.items.isNotEmpty && rows.length < page.total;
           _loading = widget.autoLoad && _hasMore;
+          if (!_loading && !identical(rows, _items)) {
+            _items
+              ..clear()
+              ..addAll(rows);
+          }
         });
         firstPage = false;
       } while (_loading);

@@ -402,7 +402,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           !_showPodcasts &&
           contentType == 'audiobook' &&
           !s.offline) {
-        unawaited(loadLibrary(reset: true));
+        unawaited(loadLibrary(reset: true, keepVisible: true));
       }
     } catch (e) {
       if (mounted) tell(context.croonText("打开失败：{0}", [e]));
@@ -990,7 +990,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (!s.showOfflineLibrary) unawaited(loadLibrary(reset: true));
   }
 
-  Future<void> loadLibrary({bool reset = false, bool reuseMusicSongs = false}) {
+  Future<void> loadLibrary({
+    bool reset = false,
+    bool reuseMusicSongs = false,
+    bool keepVisible = false,
+  }) {
     _searchDebounce?.cancel();
     if (reset) {
       _musicDetailRequest++;
@@ -1008,6 +1012,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       source,
       reset: reset,
       reuseMusicSongs: reuseMusicSongs,
+      keepVisible: keepVisible,
     );
   }
 
@@ -1355,6 +1360,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             child: RefreshIndicator(
               onRefresh: () => loadLibrary(reset: true),
               child: CustomScrollView(
+                key: PageStorageKey((contentType, musicView, query, source)),
                 controller: _libraryScroll,
                 slivers: [
                   if (music &&
@@ -2582,6 +2588,9 @@ class _WorkPageState extends State<WorkPage> {
   Object? _trackError;
   List<Map<String, dynamic>> _ebooks = [];
   final _scroll = ScrollController();
+  final _detailHeader = GlobalKey();
+  int? _progressTrackId, _progressOrdinal;
+  bool _jumpToProgress = false;
   final _chapterSearch = TextEditingController();
   Timer? _chapterSearchDebounce;
   String _chapterQuery = '';
@@ -2619,6 +2628,66 @@ class _WorkPageState extends State<WorkPage> {
     unawaited(_loadMoreTracks());
     unawaited(_loadEbooks());
     unawaited(_loadReadMarks());
+    if (_work.contentType == 'audiobook') unawaited(_loadChapterProgress());
+  }
+
+  Future<void> _loadChapterProgress() async {
+    final state = widget.state;
+    Position? saved;
+    if (!state.offline) {
+      try {
+        saved = Position.fromJson(
+          await state.api.get('/works/${_work.id}/position'),
+        );
+      } catch (_) {
+        // The cached position and the shelf entry remain available offline.
+      }
+    }
+    await state.cache.ready;
+    if (!mounted) return;
+    final pending = state.cache.pendingPositions[_work.id];
+    final trackId = state.currentWork?.id == _work.id &&
+            (state.player.playing ||
+                state.position.revision >= (saved?.revision ?? 0))
+        ? state.currentTrack?.id
+        : null;
+    final ordinal = _work.shelfProgress?.ordinal ?? 0;
+    setState(() {
+      _progressTrackId =
+          trackId ??
+          (pending != null && pending.revision >= (saved?.revision ?? 0)
+              ? pending.trackId
+              : saved?.trackId ?? state.cache.localPosition(_work.id)?.trackId);
+      _progressOrdinal = ordinal > 0 ? ordinal : null;
+      _jumpToProgress = _progressTrackId != null || _progressOrdinal != null;
+    });
+    _revealProgress();
+  }
+
+  double _chapterRowExtent() =>
+      max(72, MediaQuery.textScalerOf(context).scale(30) + 42);
+
+  void _revealProgress() {
+    if (!_jumpToProgress || _chapterQuery.isNotEmpty) return;
+    final index = _tracks.indexWhere(
+      (track) => _progressTrackId != null
+          ? track.id == _progressTrackId
+          : track.ordinal == _progressOrdinal,
+    );
+    if (index < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_jumpToProgress ||
+          !_scroll.hasClients ||
+          _chapterQuery.isNotEmpty) {
+        return;
+      }
+      final header = _detailHeader.currentContext?.findRenderObject();
+      if (header is! RenderSliver || header.geometry == null) return;
+      _jumpToProgress = false;
+      final target = header.geometry!.scrollExtent + index * _chapterRowExtent();
+      _scroll.jumpTo(min(target, _scroll.position.maxScrollExtent));
+    });
   }
 
   Future<void> _loadReadMarks() async {
@@ -3061,6 +3130,7 @@ class _WorkPageState extends State<WorkPage> {
           _remoteTracks = page.remote;
           _tracksLoading = _work.contentType == 'audiobook' && _hasMoreTracks;
         });
+        _revealProgress();
       } while (_tracksLoading);
     } catch (e) {
       if (mounted) {
@@ -3095,6 +3165,9 @@ class _WorkPageState extends State<WorkPage> {
         return;
       }
       await shown;
+      if (mounted && _work.contentType == 'audiobook') {
+        unawaited(_loadChapterProgress());
+      }
       await widget.state.saveProgress();
       await widget.state.refresh();
     } catch (e) {
@@ -3163,6 +3236,7 @@ class _WorkPageState extends State<WorkPage> {
       MaterialPageRoute<void>(builder: (_) => PlayerPage(state: widget.state)),
     );
     if (!mounted) return;
+    if (_work.contentType == 'audiobook') unawaited(_loadChapterProgress());
     await widget.state.saveProgress();
     await widget.state.refresh();
   }
@@ -3228,6 +3302,7 @@ class _WorkPageState extends State<WorkPage> {
           builder: (context, box) {
             final header = <Widget>[
               SliverPadding(
+                key: _detailHeader,
                 padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
                 sliver: SliverToBoxAdapter(
                   child: Column(
@@ -3318,48 +3393,61 @@ class _WorkPageState extends State<WorkPage> {
                 ),
               ),
             ];
+            Widget trackRow(BuildContext context, int i) {
+              final track = visibleTracks[i];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: selecting
+                    ? _selection.checkbox(
+                        context,
+                        track.id,
+                        track.title,
+                        setState,
+                      )
+                    : null,
+                selected: selecting && _selection.ids.contains(track.id),
+                tileColor: book &&
+                        (track.id == _progressTrackId ||
+                            (_progressTrackId == null &&
+                                track.ordinal == _progressOrdinal))
+                    ? context.colors.secondaryContainer
+                    : null,
+                title: Text(
+                  w.contentType == 'music'
+                      ? track.title
+                      : chapterLabel(
+                          context,
+                          searching
+                              ? _chapterNumber
+                              : trackNumber(track, i),
+                        ),
+                ),
+                subtitle: book && _readMarks.contains(track.id)
+                    ? Text(context.croonText("已读"))
+                    : null,
+                trailing: selecting
+                    ? null
+                    : TrackCacheButton(state: s, work: w, track: track),
+                onTap: selecting
+                    ? () => setState(() => _selection.toggle(track.id))
+                    : _starting
+                    ? null
+                    : () => play(track.id),
+              );
+            }
             final list = <Widget>[
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                sliver: SliverList.builder(
-                  itemCount: visibleTracks.length,
-                  itemBuilder: (context, i) {
-                    final track = visibleTracks[i];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: selecting
-                          ? _selection.checkbox(
-                              context,
-                              track.id,
-                              track.title,
-                              setState,
-                            )
-                          : null,
-                      selected: selecting && _selection.ids.contains(track.id),
-                      title: Text(
-                        w.contentType == 'music'
-                            ? track.title
-                            : chapterLabel(
-                                context,
-                                searching
-                                    ? _chapterNumber
-                                    : trackNumber(track, i),
-                              ),
+                sliver: book
+                    ? SliverFixedExtentList.builder(
+                        itemExtent: _chapterRowExtent(),
+                        itemCount: visibleTracks.length,
+                        itemBuilder: trackRow,
+                      )
+                    : SliverList.builder(
+                        itemCount: visibleTracks.length,
+                        itemBuilder: trackRow,
                       ),
-                      subtitle: book && _readMarks.contains(track.id)
-                          ? Text(context.croonText("已读"))
-                          : null,
-                      trailing: selecting
-                          ? null
-                          : TrackCacheButton(state: s, work: w, track: track),
-                      onTap: selecting
-                          ? () => setState(() => _selection.toggle(track.id))
-                          : _starting
-                          ? null
-                          : () => play(track.id),
-                    );
-                  },
-                ),
               ),
               SliverToBoxAdapter(
                 child: Padding(

@@ -396,6 +396,61 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('returning from an artist restores the filtered list position', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(400, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _state(
+      _Audio(),
+      payload: (uri) => switch (uri.path) {
+        '/music/artists' => {
+          'total': 40,
+          'artists': [
+            for (var i = 0; i < 40; i++)
+              {'name': '歌手 $i', 'album_count': 1, 'track_count': 1},
+          ],
+        },
+        _ => {},
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ClientShell(state: state, onSwitchAccount: () {}),
+      ),
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('媒体库'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('内容类型'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('音乐').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('歌手'));
+    await tester.pumpAndSettle();
+    final library = find.byType(CustomScrollView);
+    final scroll = tester.widget<CustomScrollView>(library).controller!;
+    scroll.jumpTo(1200);
+    await tester.pumpAndSettle();
+    final artist = find.textContaining(RegExp(r'^歌手 \d+$')).hitTestable().first;
+    final name = tester.widget<Text>(artist).data!;
+    await tester.tap(artist);
+    await tester.pumpAndSettle();
+    expect(find.byType(SongListPage), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, closeTo(1200, 1));
+    expect(find.text(name).hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('artist albums expand in place and cache their track lists', (
     tester,
   ) async {
@@ -761,6 +816,9 @@ void main() {
       final state = _state(
         _Audio(),
         payload: (url) {
+          if (url.path == '/works/1/position') {
+            return {'track_id': 360, 'offset_ms': 14200};
+          }
           if (url.path != '/works/1/tracks') return {};
           expect(url.queryParameters['limit'], '200');
           final offset = int.parse(url.queryParameters['offset']!);
@@ -789,6 +847,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(offsets, [0, 60, 120, 180, 240, 300, 360, 420]);
       expect(find.text('加载更多'), findsNothing);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      expect(find.text('第 360 集').hitTestable(), findsOneWidget);
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
       final description = find.text(summary);
       final collapsedHeight = tester.getSize(description).height;
       expect(tester.widget<Text>(description).maxLines, 4);
@@ -799,9 +863,6 @@ void main() {
       await tester.ensureVisible(find.text('收起'));
       await tester.tap(find.text('收起'));
       await tester.pumpAndSettle();
-      final scroll = tester
-          .widget<CustomScrollView>(find.byType(CustomScrollView))
-          .controller!;
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
       expect(tester.getSize(description).height, collapsedHeight);
@@ -1757,9 +1818,22 @@ void main() {
       final playIcon = tester.element(find.byIcon(Icons.play_arrow_rounded));
       expect(IconTheme.of(playIcon).color, Colors.white);
     }
+    state.tracks = [
+      for (var i = 1; i <= 50; i++)
+        Track.fromJson({'id': i, 'ordinal': i, 'title': '音轨 $i'}),
+    ];
+    state.trackIndex = 32;
     await tester.tap(find.byTooltip('章节目录'));
     await tester.pumpAndSettle();
-    expect(find.text('第 2 集'), findsOneWidget);
+    expect(
+      find
+          .descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('第 33 集'),
+          )
+          .hitTestable(),
+      findsOneWidget,
+    );
     await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(720, 600);
