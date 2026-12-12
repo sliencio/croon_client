@@ -1445,10 +1445,31 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             itemBuilder: (context, i) {
                               final artist = filteredArtists[i];
                               final name = '${artist['name'] ?? ''}';
+                              final avatarHash = artist['avatar_hash'];
+                              const placeholder = CircleAvatar(
+                                child: Icon(Icons.person_outline),
+                              );
                               return ListTile(
-                                leading: const CircleAvatar(
-                                  child: Icon(Icons.person_outline),
-                                ),
+                                leading: name.isNotEmpty &&
+                                        avatarHash is String &&
+                                        avatarHash.isNotEmpty
+                                    ? ClipOval(
+                                        child: SizedBox.square(
+                                          dimension: 40,
+                                          child: coverImage(
+                                            url: s.api.uri(
+                                              '/music/artists/avatar',
+                                              {'name': name, 'v': avatarHash},
+                                            ).toString(),
+                                            scope: s.api.cacheIdentity,
+                                            headers: s.api.authorization,
+                                            cacheOnly: s.offline,
+                                            cacheWidth: 120,
+                                            fallback: () => placeholder,
+                                          ),
+                                        ),
+                                      )
+                                    : placeholder,
                                 title: Text(
                                   name.isEmpty
                                       ? context.croonText("未知歌手")
