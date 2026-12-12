@@ -103,6 +103,38 @@ void main() {
     expect(result.failures.single, contains('empty result'));
   });
 
+  test('应用候选直接返回更新后的作品和封面指纹', () async {
+    final api = _api(
+      MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/works/7/scrape/apply');
+        final body = jsonDecode(request.body) as Map;
+        expect(body['replace_metadata'], isTrue);
+        expect(body['cover_url'], 'https://example.com/c.jpg');
+        return _json({
+          'id': 7,
+          'source_id': 3,
+          'title': '三体',
+          'narrator': '有声社',
+          'cover_path': 'covers/7.png',
+          'cover_hash': 'new-cover',
+        });
+      }),
+    );
+    addTearDown(api.close);
+    final work = await ScrapeTools(api).applyWork(
+      7,
+      ScrapeCandidate.fromJson({
+        'title': '三体',
+        'narrator': '有声社',
+        'cover_url': 'https://example.com/c.jpg',
+      }),
+    );
+    expect(work.narrator, '有声社');
+    expect(work.cover, isTrue);
+    expect(work.coverHash, 'new-cover');
+  });
+
   test('开始批量刮削只带需要的字段', () async {
     late Map<String, dynamic> body;
     final api = _api(

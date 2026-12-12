@@ -2717,21 +2717,10 @@ class _WorkPageState extends State<WorkPage> {
       workId: _work.id,
       title: _work.title,
     );
-    if (!applied || !mounted) return;
-    try {
-      final data = await state.api.get('/works/${_work.id}');
-      if (mounted) {
-        setState(
-          () => _work = Work.fromJson(
-            Map<String, dynamic>.from(data['work'] as Map),
-          ),
-        );
-      }
-    } catch (_) {
-      // 详情刷新失败不影响已经落库的刮削结果。
-    }
-    unawaited(state.refresh());
-    if (mounted) _showWorkMessage(context.croonText("已应用刮削结果"));
+    if (applied == null || !mounted) return;
+    setState(() => _work = applied);
+    state.applyScrapedWork(applied);
+    _showWorkMessage(context.croonText("已应用刮削结果"));
   }
 
   Future<void> _markThrough() async {

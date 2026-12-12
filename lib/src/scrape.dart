@@ -126,12 +126,15 @@ class ScrapeTools {
     );
   }
 
-  Future<void> applyWork(int workId, ScrapeCandidate candidate) => api.request(
-    'POST',
-    '/works/$workId/scrape/apply',
-    body: candidate.toJson(),
-    timeout: _applyTimeout,
-  );
+  Future<Work> applyWork(int workId, ScrapeCandidate candidate) async {
+    final saved = await api.request(
+      'POST',
+      '/works/$workId/scrape/apply',
+      body: {...candidate.toJson(), 'replace_metadata': true},
+      timeout: _applyTimeout,
+    );
+    return Work.fromJson(Map<String, dynamic>.from(saved as Map));
+  }
 
   /// 音乐按单曲刮削，服务端命中后直接落库，不用再选候选。
   Future<Map<String, dynamic>> scrapeTrack(int trackId) async =>

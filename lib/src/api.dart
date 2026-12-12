@@ -311,7 +311,7 @@ class CroonApi {
 }
 
 class Work {
-  Work.fromJson(Map<String, dynamic> json)
+  Work.fromJson(Map<String, dynamic> json, {ShelfProgress? previousProgress})
     : id = json['id'] as int,
       sourceId = json['source_id'] as int,
       title = (json['title'] ?? '').toString(),
@@ -328,7 +328,7 @@ class Work {
           ? ShelfProgress(
               Map<String, dynamic>.from(json['shelf_progress'] as Map),
             )
-          : null;
+          : previousProgress;
   final int id, sourceId, trackCount, totalMs;
   final int? collectionId;
   final String title, author, narrator, summary, contentType;
@@ -378,8 +378,9 @@ class RecentItem {
     this.song,
     this.chapterOrdinal,
     this.trackDurationMs,
-  }) : chapter = '',
-       canLoadBookHistory = false;
+    this.chapter = '',
+    this.canLoadBookHistory = false,
+  });
 
   RecentItem.fromJson(
     Map<String, dynamic> json, {
@@ -402,6 +403,16 @@ class RecentItem {
   final int? chapterOrdinal;
   final int? trackDurationMs;
   final bool canLoadBookHistory;
+
+  RecentItem withWork(Work updated) => RecentItem(
+    work: updated,
+    position: position,
+    song: song,
+    chapter: chapter,
+    chapterOrdinal: chapterOrdinal,
+    trackDurationMs: trackDurationMs,
+    canLoadBookHistory: canLoadBookHistory,
+  );
 }
 
 class Song {

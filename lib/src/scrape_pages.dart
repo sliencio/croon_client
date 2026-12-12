@@ -7,21 +7,20 @@ import 'client_state.dart';
 import 'localization.dart';
 import 'scrape.dart';
 
-/// 打开一本书的刮削面板，返回是否把结果应用到了这本书。
-Future<bool> showWorkScrapeSheet(
+/// 打开一本书的刮削面板，返回服务端保存后的作品。
+Future<Work?> showWorkScrapeSheet(
   BuildContext context,
   CroonApi api, {
   required int workId,
   required String title,
-}) async {
-  final applied = await showModalBottomSheet<bool>(
+}) {
+  return showModalBottomSheet<Work>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     builder: (_) => _WorkScrapeSheet(api: api, workId: workId, title: title),
   );
-  return applied == true;
 }
 
 /// 客户端里的刮削页：只读插件列表、批量刮削和失败清单。
@@ -188,9 +187,9 @@ class _ScrapePageState extends State<ScrapePage> {
       workId: failure.workId,
       title: failure.title,
     );
-    if (!applied || !mounted) return;
+    if (applied == null || !mounted) return;
+    widget.state.applyScrapedWork(applied);
     await _loadFailures();
-    unawaited(widget.state.refresh());
   }
 
   /// 名字刮不对的时候就地改名再刮，不用回网页端。
@@ -234,9 +233,9 @@ class _ScrapePageState extends State<ScrapePage> {
         workId: failure.workId,
         title: title,
       );
-      if (!applied) return;
+      if (applied == null || !mounted) return;
+      widget.state.applyScrapedWork(applied);
       await _loadFailures();
-      unawaited(widget.state.refresh());
     } on ApiException catch (e) {
       _notice(e.message);
     } catch (e) {
@@ -612,8 +611,8 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
     if (_applying != null) return;
     setState(() => _applying = index);
     try {
-      await _tools.applyWork(widget.workId, candidate);
-      if (mounted) Navigator.pop(context, true);
+      final saved = await _tools.applyWork(widget.workId, candidate);
+      if (mounted) Navigator.pop(context, saved);
     } catch (e) {
       if (!mounted) return;
       setState(() => _applying = null);
@@ -695,10 +694,7 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
                         ].where((x) => x.isNotEmpty).join(' · ');
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
-                          leading: CircleAvatar(
-                            backgroundColor: scheme.secondaryContainer,
-                            child: Text('${index + 1}'),
-                          ),
+                          leading: _ScrapeCandidateCover(candidate.coverUrl),
                           title: Text(
                             candidate.title,
                             maxLines: 2,
@@ -720,13 +716,54 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
                                   ),
                                 )
                               : const Icon(Icons.chevron_right),
-                          onTap: () => unawaited(_apply(candidate, index)),
+                          onTap: _applying == null
+                              ? () => unawaited(_apply(candidate, index))
+                              : null,
                         );
                       },
                     ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ScrapeCandidateCover extends StatelessWidget {
+  const _ScrapeCandidateCover(this.url);
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(url.trim());
+    final loadable =
+        uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+    final colors = Theme.of(context).colorScheme;
+    final placeholder = ColoredBox(
+      color: colors.secondaryContainer,
+      child: Center(
+        child: Icon(Icons.headphones, color: colors.onSecondaryContainer),
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: 46,
+        height: 56,
+        child: loadable
+            ? Image.network(
+                uri.toString(),
+                fit: BoxFit.cover,
+                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                frameBuilder: (_, child, frame, _) =>
+                    frame == null ? placeholder : child,
+                errorBuilder: (_, _, _) => placeholder,
+              )
+            : placeholder,
       ),
     );
   }

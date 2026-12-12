@@ -767,6 +767,39 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void applyScrapedWork(Work saved) {
+    final data = {...saved.toJson(), 'cover_hash': saved.coverHash};
+    Work replace(Work work) => work.id == saved.id
+        ? Work.fromJson(data, previousProgress: work.shelfProgress)
+        : work;
+    RecentItem replaceRecent(RecentItem item) =>
+        item.work.id == saved.id ? item.withWork(replace(item.work)) : item;
+
+    final type = saved.contentType;
+    if (currentWork?.id == saved.id) currentWork = replace(currentWork!);
+    if (openingRecent?.work.id == saved.id) {
+      openingRecent = replaceRecent(openingRecent!);
+    }
+    final previousRecent = recent[type];
+    if (previousRecent != null) recent[type] = replaceRecent(previousRecent);
+    final selected = _recentSelections[type];
+    if (selected != null) _recentSelections[type] = replaceRecent(selected);
+    final history = recentLists[type];
+    if (history != null) {
+      recentLists[type] = history.map(replaceRecent).toList();
+    }
+    favorites = favorites.map(replace).toList();
+    seriesSuggestions = seriesSuggestions.map(replace).toList();
+    if (_libraryFilter?.type == type) {
+      libraryRows = [
+        for (final row in libraryRows)
+          if (row['id'] == saved.id) {...row, ...data} else row,
+      ];
+    }
+    notifyListeners();
+    unawaited(LibrarySync.run(api, cache: cache));
+  }
+
   Future<void> refresh() async {
     loading = true;
     error = null;
