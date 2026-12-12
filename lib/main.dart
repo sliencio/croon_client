@@ -1452,6 +1452,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                             itemBuilder: (context, i) {
                               final artist = filteredArtists[i];
                               final name = '${artist['name'] ?? ''}';
+                              final displayName =
+                                  artist['display_name'] as String? ?? name;
                               final avatarHash = artist['avatar_hash'];
                               final hasAvatar =
                                   avatarHash is String && avatarHash.isNotEmpty;
@@ -1483,9 +1485,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                       )
                                     : placeholder,
                                 title: Text(
-                                  name.isEmpty
+                                  displayName.isEmpty
                                       ? context.croonText("未知歌手")
-                                      : name,
+                                      : displayName,
                                 ),
                                 subtitle: Text(
                                   context.croonText("{0} 张专辑 · {1} 首歌", [
