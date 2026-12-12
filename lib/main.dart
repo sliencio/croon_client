@@ -2555,9 +2555,19 @@ class _WorkPageState extends State<WorkPage> {
   Object? _trackError;
   List<Map<String, dynamic>> _ebooks = [];
   final _scroll = ScrollController();
+  final _chapterSearch = TextEditingController();
+  Timer? _chapterSearchDebounce;
+  String _chapterQuery = '';
+  Track? _chapterResult;
+  int _chapterSearchRequest = 0;
+  int? _chapterNumber;
+  bool _chapterSearching = false;
+  Object? _chapterSearchError;
 
   @override
   void dispose() {
+    _chapterSearchDebounce?.cancel();
+    _chapterSearch.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -2733,6 +2743,7 @@ class _WorkPageState extends State<WorkPage> {
             key: form,
             child: TextFormField(
               autofocus: true,
+              initialValue: _chapterNumber?.toString(),
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 labelText: dialog.croonText("集数（包含该集）"),
@@ -2769,6 +2780,62 @@ class _WorkPageState extends State<WorkPage> {
       ];
       await _markRead(through);
     });
+  }
+
+  void _searchChapter(String value, {bool immediately = false}) {
+    _chapterSearchDebounce?.cancel();
+    final query = value.trim();
+    final digits = String.fromCharCodes(
+      query.runes.map(
+        (rune) =>
+            rune >= 0xff10 && rune <= 0xff19 ? rune - 0xff10 + 0x30 : rune,
+      ),
+    );
+    final match = RegExp(
+      r'^(?:第\s*)?([0-9]+)\s*(?:集|章|话|話)?$',
+    ).firstMatch(digits);
+    final number = int.tryParse(match?.group(1) ?? '');
+    final request = ++_chapterSearchRequest;
+    setState(() {
+      if (_chapterQuery != query) _selection.ids.clear();
+      _chapterQuery = query;
+      _chapterNumber = number != null && number > 0 ? number : null;
+      _chapterResult = null;
+      _chapterSearchError = null;
+      _chapterSearching = _chapterNumber != null;
+    });
+    if (number == null || number <= 0) return;
+    if (immediately) {
+      unawaited(_findChapter(number, request));
+    } else {
+      _chapterSearchDebounce = Timer(
+        const Duration(milliseconds: 240),
+        () => unawaited(_findChapter(number, request)),
+      );
+    }
+  }
+
+  Future<void> _findChapter(int number, int request) async {
+    try {
+      final chapter = _tracks.indexed
+          .where((entry) => trackNumber(entry.$2, entry.$1) == number)
+          .firstOrNull;
+      final result =
+          chapter?.$2 ?? await widget.state.findChapter(_work, number);
+      if (mounted && request == _chapterSearchRequest) {
+        setState(() {
+          _chapterResult = result;
+          _chapterSearching = false;
+        });
+      }
+    } catch (error) {
+      if (mounted && request == _chapterSearchRequest) {
+        setState(() {
+          _chapterSearchError = error;
+          _chapterSearching = false;
+        });
+      }
+    }
   }
 
   Future<void> _runChapterAction(Future<void> Function() action) async {
@@ -2812,65 +2879,144 @@ class _WorkPageState extends State<WorkPage> {
     );
   }
 
-  Widget _chapterActions() {
+  Widget _chapterToolbar(List<Track> visibleTracks) {
+    final offline = widget.state.offline;
+    final selecting = _selection.active && !offline;
+    final enabled = !_selection.busy;
+    final edit = context.croonText(selecting ? "完成" : "编辑");
+    final mark = context.croonText("按集数标记已读");
+    void toggleSelection() => setState(() {
+      if (selecting) {
+        _selection.clear();
+      } else {
+        _selection.active = true;
+      }
+    });
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 520;
+        Widget action(String label, IconData icon, VoidCallback? onPressed) =>
+            compact
+            ? IconButton.outlined(
+                tooltip: label,
+                onPressed: onPressed,
+                icon: Icon(icon),
+              )
+            : Tooltip(
+                message: label,
+                child: OutlinedButton.icon(
+                  onPressed: onPressed,
+                  icon: Icon(icon, size: 18),
+                  label: Text(label),
+                ),
+              );
+        return Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (!offline) ...[
+                    action(
+                      edit,
+                      selecting ? Icons.check_rounded : Icons.edit_outlined,
+                      enabled ? toggleSelection : null,
+                    ),
+                    const SizedBox(width: 6),
+                    if (!selecting) ...[
+                      action(
+                        mark,
+                        Icons.playlist_add_check_rounded,
+                        enabled ? _markThrough : null,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                  Expanded(
+                    child: TextField(
+                      controller: _chapterSearch,
+                      enabled: enabled,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: context.croonText("搜索集数"),
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: _chapterQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: context.croonText("清除搜索"),
+                                onPressed: enabled
+                                    ? () {
+                                        _chapterSearch.clear();
+                                        _searchChapter('');
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.close, size: 18),
+                              ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                      onChanged: _searchChapter,
+                      onSubmitted: (value) =>
+                          _searchChapter(value, immediately: true),
+                    ),
+                  ),
+                ],
+              ),
+              if (selecting) _chapterSelectionActions(visibleTracks),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _chapterSelectionActions(List<Track> visibleTracks) {
     final cache = widget.state.cache;
     final enabled = !_selection.busy;
-    final selected = _tracks.where(
+    final selected = visibleTracks.where(
       (track) => _selection.ids.contains(track.id),
     );
-    final allSelected = _selection.ids.length == _tracks.length;
+    final allSelected = selected.length == visibleTracks.length;
     return Wrap(
       spacing: 8,
       children: [
         TextButton(
-          onPressed: !enabled
+          onPressed: !enabled || visibleTracks.isEmpty
               ? null
               : () => setState(() {
-                  if (_selection.active) {
-                    _selection.clear();
+                  if (allSelected) {
+                    _selection.ids.clear();
                   } else {
-                    _selection.active = true;
+                    _selection.ids.addAll(
+                      visibleTracks.map((track) => track.id),
+                    );
                   }
                 }),
-          child: Text(context.croonText(_selection.active ? "完成" : "选择")),
+          child: Text(context.croonText(allSelected ? "取消全选" : "全选")),
         ),
-        if (_selection.active) ...[
-          TextButton(
-            onPressed: !enabled
-                ? null
-                : () => setState(() {
-                    if (allSelected) {
-                      _selection.ids.clear();
-                    } else {
-                      _selection.ids.addAll(_tracks.map((track) => track.id));
-                    }
-                  }),
-            child: Text(context.croonText(allSelected ? "取消全选" : "全选")),
-          ),
-          FilledButton(
+        FilledButton(
+          onPressed: !enabled || selected.isEmpty
+              ? null
+              : () => _runChapterAction(
+                  () => _markRead(selected.map((track) => track.id)),
+                ),
+          child: Text(context.croonText("标记已读")),
+        ),
+        if (cache.available)
+          OutlinedButton.icon(
             onPressed: !enabled || selected.isEmpty
                 ? null
-                : () => _runChapterAction(
-                    () => _markRead(selected.map((track) => track.id)),
-                  ),
-            child: Text(context.croonText("标记已读")),
-          ),
-          if (cache.available)
-            OutlinedButton.icon(
-              onPressed: !enabled || selected.isEmpty
-                  ? null
-                  : () => _runChapterAction(() async {
-                      for (final track in selected.toList().reversed) {
-                        await cache.enqueue(_work, track);
-                      }
-                    }),
-              icon: const Icon(Icons.download_outlined),
-              label: Text(context.croonText("下载所选")),
-            ),
-        ] else
-          TextButton(
-            onPressed: enabled ? _markThrough : null,
-            child: Text(context.croonText("按集数标记已读")),
+                : () => _runChapterAction(() async {
+                    for (final track in selected.toList().reversed) {
+                      await cache.enqueue(_work, track);
+                    }
+                  }),
+            icon: const Icon(Icons.download_outlined),
+            label: Text(context.croonText("下载所选")),
           ),
       ],
     );
@@ -3003,6 +3149,10 @@ class _WorkPageState extends State<WorkPage> {
       final s = widget.state, w = _work;
       final book = w.contentType == 'audiobook';
       final selecting = !s.offline && _selection.active;
+      final searching = book && _chapterQuery.isNotEmpty;
+      final visibleTracks = searching
+          ? [?_chapterResult]
+          : _tracks;
       final favorite = s.favorites.any((x) => x.id == w.id);
       return Scaffold(
         bottomNavigationBar: SafeArea(
@@ -3135,8 +3285,7 @@ class _WorkPageState extends State<WorkPage> {
                           setState,
                           onPlayAll: () => play(_tracks.first.id),
                         ),
-                      if (book && _tracks.isNotEmpty && !s.offline)
-                        _chapterActions(),
+                      if (book) _chapterToolbar(visibleTracks),
                     ],
                   ),
                 ),
@@ -3146,9 +3295,9 @@ class _WorkPageState extends State<WorkPage> {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 sliver: SliverList.builder(
-                  itemCount: _tracks.length,
+                  itemCount: visibleTracks.length,
                   itemBuilder: (context, i) {
-                    final track = _tracks[i];
+                    final track = visibleTracks[i];
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: selecting
@@ -3163,7 +3312,12 @@ class _WorkPageState extends State<WorkPage> {
                       title: Text(
                         w.contentType == 'music'
                             ? track.title
-                            : chapterLabel(context, trackNumber(track, i)),
+                            : chapterLabel(
+                                context,
+                                searching
+                                    ? _chapterNumber
+                                    : trackNumber(track, i),
+                              ),
                       ),
                       subtitle: book && _readMarks.contains(track.id)
                           ? Text(context.croonText("已读"))
@@ -3184,7 +3338,9 @@ class _WorkPageState extends State<WorkPage> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                   child: Center(
-                    child: _tracksLoading
+                    child: searching
+                        ? _chapterSearchStatus()
+                        : _tracksLoading
                         ? const CircularProgressIndicator()
                         : _trackError != null
                         ? Column(
@@ -3219,6 +3375,26 @@ class _WorkPageState extends State<WorkPage> {
       );
     },
   );
+
+  Widget _chapterSearchStatus() {
+    if (_chapterSearching) return const CircularProgressIndicator();
+    if (_chapterNumber == null) {
+      return Text(context.croonText("请输入大于 0 的集数"));
+    }
+    if (_chapterSearchError != null) {
+      return Column(
+        children: [
+          Text(context.croonText("加载章节失败：{0}", [_chapterSearchError])),
+          TextButton(
+            onPressed: () => _searchChapter(_chapterQuery, immediately: true),
+            child: Text(context.croonText("重试")),
+          ),
+        ],
+      );
+    }
+    if (_chapterResult != null) return const SizedBox.shrink();
+    return Text(context.croonText("没有匹配结果"));
+  }
 }
 
 String formatDuration(Duration d) {

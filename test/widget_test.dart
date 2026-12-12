@@ -897,7 +897,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('新作品名'), findsWidgets);
     expect(requests, contains('PATCH /works/7'));
-    final markThrough = find.text('按集数标记已读');
+    final markThrough = find.byTooltip('按集数标记已读');
     await tester.ensureVisible(markThrough);
     await tester.tap(markThrough);
     await tester.pumpAndSettle();

@@ -420,6 +420,93 @@ void main() {
   );
 
   testWidgets(
+    'audiobook chapter search opens a distant episode on a narrow screen',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 660));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final book = Work.fromJson({
+        ..._work('audiobook').toJson(),
+        'track_count': 5000,
+      });
+      final requests = <Uri>[];
+      final marked = <String>[];
+      final distant = Track.fromJson({
+        'id': 9201,
+        'ordinal': 2987,
+        'title': '远端音轨',
+      });
+      final state = _state(
+        _Audio(),
+        payload: (url) {
+          if (url.path.startsWith('/works/1/read-marks/')) {
+            marked.add(url.path);
+          }
+          if (url.path != '/works/1/tracks') return {};
+          requests.add(url);
+          if (url.queryParameters['chapter'] == '2987') {
+            return {
+              'tracks': [distant.toJson()],
+              'total': 1,
+            };
+          }
+          return {
+            'tracks': [_tracks.first.toJson()],
+            'total': 5000,
+          };
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: croonLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: WorkPage(state: state, work: book),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('编辑'), findsOneWidget);
+      expect(find.byTooltip('按集数标记已读'), findsOneWidget);
+      expect(
+        tester.getCenter(field).dy,
+        closeTo(tester.getCenter(find.byTooltip('编辑')).dy, 2),
+      );
+      await tester.enterText(field, '第 ２９８７ 集');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(requests.length, 2);
+      expect(requests.last.queryParameters, {
+        'limit': '1',
+        'offset': '2986',
+        'chapter': '2987',
+      });
+      final episode = find.text('第 2987 集');
+      await tester.ensureVisible(episode);
+      expect(episode, findsOneWidget);
+      expect(find.text('第 1 集'), findsNothing);
+      await tester.tap(find.byTooltip('编辑'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(episode);
+      await tester.tap(episode);
+      await tester.pumpAndSettle();
+      final markRead = find.widgetWithText(FilledButton, '标记已读');
+      await tester.ensureVisible(markRead);
+      await tester.tap(markRead);
+      await tester.pumpAndSettle();
+      expect(marked, ['/works/1/read-marks/9201']);
+      await tester.ensureVisible(field);
+      await tester.tap(find.byTooltip('清除搜索'));
+      await tester.pumpAndSettle();
+      expect(find.text('第 2987 集'), findsNothing);
+      expect(requests.length, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    },
+  );
+
+  testWidgets(
     'work detail opens the player with the selected cover before audio is ready',
     (tester) async {
       final gate = Completer<void>();

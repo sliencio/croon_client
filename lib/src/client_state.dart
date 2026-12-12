@@ -1013,6 +1013,25 @@ class ClientState extends ChangeNotifier {
     'tracks',
   )).map(Track.fromJson).toList();
 
+  Future<Track?> findChapter(Work work, int number) async {
+    if (!offline) {
+      final rows = await api.list(
+        '/works/${work.id}/tracks',
+        'tracks',
+        // Older servers ignore chapter and return this position instead.
+        query: {'chapter': '$number', 'limit': '1', 'offset': '${number - 1}'},
+      );
+      if (rows.isEmpty) return null;
+      final track = Track.fromJson(rows.first);
+      return track.ordinal == number || track.ordinal <= 0 ? track : null;
+    }
+    await cache.ready;
+    return cache
+        .tracksFor(work.id)
+        .where((track) => track.ordinal == number)
+        .firstOrNull;
+  }
+
   Future<Set<int>> loadReadMarks(Work work) async {
     final data = await api.get('/works/${work.id}/read-marks');
     return (data['track_ids'] as List? ?? const []).whereType<int>().toSet();

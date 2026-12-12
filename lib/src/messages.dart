@@ -1,6 +1,7 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "搜索集数": "Find episode",
     "音源直连": "Direct from source",
     "服务端转发": "Server relay",
     "服务端转码": "Server transcoding",
@@ -432,6 +433,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "搜索集数": "Buscar episodio",
     "音源直连": "Conexión directa",
     "服务端转发": "Retransmisión del servidor",
     "服务端转码": "Transcodificación del servidor",
@@ -794,6 +796,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "搜索集数": "एपिसोड खोजें",
     "音源直连": "स्रोत से सीधे",
     "服务端转发": "सर्वर रिले",
     "服务端转码": "सर्वर ट्रांसकोडिंग",
@@ -1150,6 +1153,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "搜索集数": "ابحث عن حلقة",
     "音源直连": "اتصال مباشر بالمصدر",
     "服务端转发": "ترحيل عبر الخادم",
     "服务端转码": "تحويل الترميز عبر الخادم",
@@ -1504,6 +1508,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "搜索集数": "Rechercher un épisode",
     "音源直连": "Source directe",
     "服务端转发": "Relais serveur",
     "服务端转码": "Transcodage serveur",
@@ -1871,6 +1876,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "搜索集数": "Buscar episódio",
     "音源直连": "Conexão direta",
     "服务端转发": "Retransmissão pelo servidor",
     "服务端转码": "Transcodificação no servidor",
@@ -2230,6 +2236,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "搜索集数": "Найти главу",
     "音源直连": "Напрямую с источника",
     "服务端转发": "Через сервер",
     "服务端转码": "Транскодирование на сервере",
@@ -2588,6 +2595,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "搜索集数": "話数を検索",
     "音源直连": "音源に直接接続",
     "服务端转发": "サーバー中継",
     "服务端转码": "サーバーで変換",
@@ -2930,6 +2938,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "搜索集数": "Folge suchen",
     "音源直连": "Direkt von der Quelle",
     "服务端转发": "Über den Server",
     "服务端转码": "Server-Transkodierung",
@@ -3298,6 +3307,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "搜索集数": "搜尋集數",
     "音源直连": "音源直連",
     "服务端转发": "伺服器轉發",
     "服务端转码": "伺服器轉碼",
