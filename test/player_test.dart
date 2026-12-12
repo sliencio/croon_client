@@ -654,6 +654,26 @@ void main() {
     });
   });
 
+  test('artist details keep the full collaboration credits', () async {
+    final state = _state(
+      _Audio(),
+      payload: (url) {
+        if (url.path != '/music/songs') return {};
+        expect(url.queryParameters['primary_artist'], '周杰伦');
+        return {
+          'songs': [
+            {'id': 1, 'work_id': 20, 'title': '独唱', 'artist': '周杰伦'},
+            {'id': 2, 'work_id': 21, 'title': '合唱', 'artist': '周杰伦 & 费玉清'},
+          ],
+          'total': 2,
+        };
+      },
+    );
+    addTearDown(state.dispose);
+    final songs = await state.artistSongs('周杰伦', null);
+    expect(songs.map((song) => song.artist), ['周杰伦', '周杰伦 & 费玉清']);
+  });
+
   test('music artwork refreshes once scraping finishes', () async {
     var revision = 0;
     var running = false;

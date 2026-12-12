@@ -758,10 +758,16 @@ class ClientState extends ChangeNotifier {
     final rows = await api.listAll(
       '/music/songs',
       'songs',
-      query: {'artist': name},
+      query: {
+        'artist': name,
+        'primary_artist': name,
+        if (source != null) 'source_id': '$source',
+      },
     );
     return _songsForSource(
-      rows.map(Song.fromJson).where((song) => song.artist == name),
+      rows
+          .map(Song.fromJson)
+          .where((song) => name.isNotEmpty || song.artist.trim().isEmpty),
       source,
     );
   }
