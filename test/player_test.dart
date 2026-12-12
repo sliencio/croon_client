@@ -25,6 +25,7 @@ class _Audio extends Fake implements AudioPlayer {
   final _states = StreamController<PlayerState>.broadcast();
   final _positions = StreamController<Duration>.broadcast();
   final loaded = <String>[];
+  final loadedHeaders = <Map<String, String>?>[];
   bool rejectRemote = false;
   bool rejectDirectFormat = false;
   Completer<void>? sourceLoading;
@@ -70,6 +71,7 @@ class _Audio extends Fake implements AudioPlayer {
     if (rejectRemote) throw StateError('模拟远端音源不可用');
     final uri = Uri.parse(url);
     loaded.add(uri.path);
+    loadedHeaders.add(headers);
     if (rejectDirectFormat && uri.path.endsWith('/audio')) {
       throw PlayerException(-11828, 'Unsupported audio format', null);
     }
@@ -338,6 +340,21 @@ void main() {
     await state.openWork(_work('audiobook'), knownTracks: [track]);
     expect(audio.loaded, ['/tracks/1/transcode']);
     expect(audio.playing, isTrue);
+  });
+
+  test('native STRM loads the upstream without Croon authorization', () async {
+    final audio = _Audio();
+    final state = _state(
+      audio,
+      payload: (uri) => uri.path == '/tracks/1/strm-target'
+          ? {'url': 'https://media.example.test/direct.mp3'}
+          : {},
+    );
+    addTearDown(state.dispose);
+    final track = Track.fromJson({..._tracks.first.toJson(), 'strm': true});
+    await state.openWork(_work('audiobook'), knownTracks: [track]);
+    expect(audio.loaded, ['/direct.mp3']);
+    expect(audio.loadedHeaders, [null]);
   });
 
   testWidgets(
@@ -658,6 +675,40 @@ void main() {
     expect(state.currentSongId, isNull);
   });
 
+  test(
+    'music resume restores queue order and the home card follows playback',
+    () async {
+      final songs = [
+        for (final id in [10, 11, 12])
+          Song.fromJson({
+            'id': id,
+            'work_id': id,
+            'title': 'Song $id',
+            'album_title': 'Album',
+          }),
+      ];
+      final state = _state(_Audio());
+      addTearDown(state.dispose);
+      await state.openSongs(songs, 1);
+      expect(state.recent['music']?.song?.id, 11);
+      final prefs = await SharedPreferences.getInstance();
+      await _until(
+        () =>
+            prefs.getKeys().any((key) => key.startsWith('croon.music_queue.')),
+      );
+
+      final audio = _Audio();
+      final restored = _state(audio);
+      addTearDown(restored.dispose);
+      await restored.resumeSongs(songs[1]);
+      expect(restored.tracks.map((track) => track.id), [10, 11, 12]);
+      expect(restored.trackIndex, 1);
+      audio.end();
+      await _until(() => restored.recent['music']?.song?.id == 12);
+      expect(restored.tracks.map((track) => track.id), [10, 11, 12]);
+    },
+  );
+
   test('只有有声书实际暂停达到阈值时才回退，手动跳转后保留位置', () async {
     final audio = _Audio();
     final state = _state(audio);
@@ -819,6 +870,45 @@ void main() {
       expect(audio.playing, isTrue);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'music queue reveals the current song and search keeps queue order',
+    (tester) async {
+      final state = _state(_Audio())
+        ..currentWork = _work('music')
+        ..tracks = [
+          for (var i = 1; i <= 32; i++)
+            Track.fromJson({
+              'id': i,
+              'title': 'Song ${i.toString().padLeft(2, '0')}',
+            }),
+        ]
+        ..trackIndex = 23;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 720);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(_PlayerFixture(state));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('播放队列'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(ListTile, 'Song 24').hitTestable(),
+        findsOneWidget,
+      );
+
+      await tester.enterText(find.byType(TextField), 'song 30');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Song 24'), findsNothing);
+      await tester.tap(find.widgetWithText(ListTile, 'Song 30'));
+      await tester.pumpAndSettle();
+      expect(state.trackIndex, 29);
+      expect(
+        state.tracks.map((track) => track.id),
+        List.generate(32, (i) => i + 1),
+      );
     },
   );
 

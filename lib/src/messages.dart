@@ -1,6 +1,9 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "最高倍速": "Maximum speed",
+    "搜索队列": "Search queue",
+    "没有匹配结果": "No matches",
     "问题反馈": "Send feedback",
     "在浏览器中打开": "Open in browser",
     "音量": "Volume",
@@ -426,6 +429,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "最高倍速": "Velocidad máxima",
+    "搜索队列": "Buscar en la cola",
+    "没有匹配结果": "No hay coincidencias",
     "问题反馈": "Enviar comentarios",
     "在浏览器中打开": "Abrir en el navegador",
     "音量": "Volumen",
@@ -782,6 +788,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "最高倍速": "अधिकतम गति",
+    "搜索队列": "कतार में खोजें",
+    "没有匹配结果": "कोई परिणाम नहीं",
     "问题反馈": "प्रतिक्रिया भेजें",
     "在浏览器中打开": "ब्राउज़र में खोलें",
     "音量": "वॉल्यूम",
@@ -1132,6 +1141,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "最高倍速": "السرعة القصوى",
+    "搜索队列": "البحث في قائمة الانتظار",
+    "没有匹配结果": "لا توجد نتائج مطابقة",
     "问题反馈": "إرسال ملاحظات",
     "在浏览器中打开": "فتح في المتصفح",
     "音量": "مستوى الصوت",
@@ -1480,6 +1492,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "最高倍速": "Vitesse maximale",
+    "搜索队列": "Rechercher dans la file",
+    "没有匹配结果": "Aucun résultat",
     "问题反馈": "Envoyer un retour",
     "在浏览器中打开": "Ouvrir dans le navigateur",
     "音量": "Volume",
@@ -1841,6 +1856,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "最高倍速": "Velocidade máxima",
+    "搜索队列": "Pesquisar na fila",
+    "没有匹配结果": "Nenhum resultado",
     "问题反馈": "Enviar feedback",
     "在浏览器中打开": "Abrir no navegador",
     "音量": "Volume",
@@ -2194,6 +2212,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "最高倍速": "Максимальная скорость",
+    "搜索队列": "Поиск в очереди",
+    "没有匹配结果": "Совпадений нет",
     "问题反馈": "Отправить отзыв",
     "在浏览器中打开": "Открыть в браузере",
     "音量": "Громкость",
@@ -2546,6 +2567,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "最高倍速": "最大再生速度",
+    "搜索队列": "キューを検索",
+    "没有匹配结果": "一致する曲がありません",
     "问题反馈": "フィードバックを送信",
     "在浏览器中打开": "ブラウザーで開く",
     "音量": "音量",
@@ -2882,6 +2906,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "最高倍速": "Maximale Geschwindigkeit",
+    "搜索队列": "Warteschlange durchsuchen",
+    "没有匹配结果": "Keine Treffer",
     "问题反馈": "Feedback senden",
     "在浏览器中打开": "Im Browser öffnen",
     "音量": "Lautstärke",
@@ -3244,6 +3271,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "最高倍速": "最高倍速",
+    "搜索队列": "搜尋佇列",
+    "没有匹配结果": "沒有符合的結果",
     "问题反馈": "問題回報",
     "在浏览器中打开": "在瀏覽器中開啟",
     "音量": "音量",

@@ -741,7 +741,16 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right, color: context.colors.onPrimary),
+                Icon(
+                  music
+                      ? s.currentSongId == song?.id &&
+                                song != null &&
+                                s.intendsToPlay
+                            ? Icons.graphic_eq
+                            : Icons.play_arrow_rounded
+                      : Icons.chevron_right,
+                  color: context.colors.onPrimary,
+                ),
               ],
             ),
           ),

@@ -261,6 +261,10 @@ class ClientState extends ChangeNotifier {
   /// 当前歌曲封面的内容指纹，锁屏和播放条用它拼缓存 URL。
   String musicCoverHash = '';
   double bookSpeed = 1;
+  double maxBookSpeed = 3;
+  static const _bookSpeedKey = 'croon.book_speed';
+  static const _maxBookSpeedKey = 'croon.max_book_speed';
+
   /// 播放音量，跨端统一由播放条上的控件调整并记住。
   double volume = 1;
   double _lastVolume = 1;
@@ -289,6 +293,8 @@ class ClientState extends ChangeNotifier {
   Future<void> _loadSeekSteps() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      maxBookSpeed = (prefs.getDouble(_maxBookSpeedKey) ?? 3).clamp(1.0, 5.0);
+      bookSpeed = (prefs.getDouble(_bookSpeedKey) ?? 1).clamp(.5, maxBookSpeed);
       final resume = prefs.getStringList(_resumeRewindKey);
       if (resume != null && resume.length == 2) {
         resumeAfterSeconds = (int.tryParse(resume[0]) ?? 60).clamp(1, 3600);
@@ -688,7 +694,7 @@ class ClientState extends ChangeNotifier {
 
   Work? currentWork;
   List<Track> tracks = [];
-  final _queueWorks = <int, Work>{};
+  final _queueSongs = <int, Song>{};
   final _musicPositions = <int, Position>{};
   final _songOffsets = <int, int>{};
   int trackIndex = -1;
@@ -853,6 +859,15 @@ class ClientState extends ChangeNotifier {
 
   Future<void> _loadHomeRecent(String type) async {
     final saved = await loadRecent(type, limit: 6);
+    final playing = type == 'music' ? recent[type] : null;
+    final songId = playing?.song?.id;
+    if (playing != null && songId != null && songId == currentSongId) {
+      recentLists[type] = [
+        playing,
+        ...saved.items.where((item) => item.song?.id != songId).take(5),
+      ];
+      return;
+    }
     recent[type] = saved.items.firstOrNull;
     if (type == 'audiobook' && api.serverId != null) {
       try {
@@ -963,7 +978,7 @@ class ClientState extends ChangeNotifier {
       }
       await stopPlayback();
       if (ticket != _openTicket) return;
-      _queueWorks.clear();
+      _queueSongs.clear();
       await _openTracks(
         entry.work,
         local,
@@ -1073,7 +1088,7 @@ class ClientState extends ChangeNotifier {
         await syncPendingProgress();
       }
       if (ticket != _openTicket) return;
-      _queueWorks.clear();
+      _queueSongs.clear();
       List<Track> newTracks = const [];
       var pos = Position();
       Set<int> readMarks = {};
@@ -1158,12 +1173,9 @@ class ClientState extends ChangeNotifier {
       if (ticket != _openTicket) return;
       final resume = offset ?? await _rememberedSongOffset(selected.track);
       if (ticket != _openTicket || _disposed) return;
-      _queueWorks
+      _queueSongs
         ..clear()
-        ..[selected.id] = work;
-      for (final song in songs) {
-        _queueWorks.putIfAbsent(song.id, () => song.albumWork);
-      }
+        ..addEntries(songs.map((song) => MapEntry(song.id, song)));
       await _openTracks(
         work,
         songs.map((song) => song.track).toList(),
@@ -1175,6 +1187,86 @@ class ClientState extends ChangeNotifier {
     } finally {
       _endOpening(ticket);
     }
+  }
+
+  String get _musicQueueKey =>
+      'croon.music_queue.${sha256.convert(utf8.encode(api.cacheIdentity))}';
+
+  Future<void> resumeSongs(Song song) async {
+    List<Song> songs = [];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_musicQueueKey);
+      if (raw != null) {
+        final saved = jsonDecode(raw) as Map;
+        if (saved['track_id'] == song.id) {
+          songs = (saved['songs'] as List)
+              .map(
+                (entry) =>
+                    Song.fromJson(Map<String, dynamic>.from(entry as Map)),
+              )
+              .toList();
+        }
+      }
+    } catch (_) {
+      // A missing or invalid local queue still permits single-song playback.
+    }
+    if (_disposed) return;
+    final index = songs.indexWhere((entry) => entry.id == song.id);
+    if (index < 0) {
+      await openSongs([song], 0);
+    } else {
+      songs[index] = song;
+      await openSongs(songs, index);
+    }
+  }
+
+  void _saveMusicQueue() {
+    final trackId = currentTrack?.id;
+    if (!_queueSongs.containsKey(trackId)) return;
+    final key = _musicQueueKey;
+    final snapshot = jsonEncode({
+      'track_id': trackId,
+      'songs': [
+        for (final track in tracks)
+          if (_queueSongs[track.id] case final song?) song.toJson(),
+      ],
+    });
+    unawaited(
+      SharedPreferences.getInstance()
+          .then((prefs) async {
+            await prefs.setString(key, snapshot);
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  String queueSearchText(Track track) {
+    final song = _queueSongs[track.id];
+    return [
+      track.title,
+      song?.displayTitle,
+      song?.artist,
+      song?.album,
+    ].whereType<String>().join(' ');
+  }
+
+  void _updateRecentSong(Song song, Duration offset) {
+    final item = RecentItem.fromJson({
+      'work': song.albumWork.toJson(),
+      'song': song.toJson(),
+      'position': Position(
+        trackId: song.id,
+        offsetMs: offset.inMilliseconds,
+      ).toJson(),
+    });
+    recent['music'] = item;
+    recentLists['music'] = [
+      item,
+      ...(recentLists['music'] ?? [])
+          .where((entry) => entry.song?.id != song.id)
+          .take(5),
+    ];
   }
 
   Future<Duration> _rememberedSongOffset(Track track) async {
@@ -1231,8 +1323,9 @@ class ClientState extends ChangeNotifier {
       tracks.removeAt(existing);
       if (existing < trackIndex) trackIndex--;
     }
-    _queueWorks[song.id] = song.albumWork;
+    _queueSongs[song.id] = song;
     tracks.insert(trackIndex + 1, song.track);
+    _saveMusicQueue();
     notifyListeners();
   }
 
@@ -1346,7 +1439,7 @@ class ClientState extends ChangeNotifier {
     trackIndex = index;
     playbackEnded = false;
     final track = tracks[index];
-    final work = _queueWorks[track.id] ?? currentWork!;
+    final work = _queueSongs[track.id]?.albumWork ?? currentWork!;
     if (currentWork?.id != work.id) {
       position = Position();
       syncingConflict = false;
@@ -1400,6 +1493,11 @@ class ClientState extends ChangeNotifier {
       _trackReady = true;
       _openingTrack = null;
       cache.updatePlayback(work, tracks, index);
+      if (_queueSongs[track.id] case final song?) {
+        _updateRecentSong(song, player.position);
+        _saveMusicQueue();
+        if (!recovering) unawaited(_savePosition(finished: false));
+      }
       if (_wantsPlayback && !player.playing) {
         unawaited(
           player.play().catchError((Object e) {
@@ -1432,8 +1530,34 @@ class ClientState extends ChangeNotifier {
     int request,
   ) async {
     final headers = kIsWeb ? null : api.authorization;
+    if (track.strm && !kIsWeb) {
+      try {
+        final data = await api.request(
+          'GET',
+          '/tracks/${track.id}/strm-target',
+          timeout: const Duration(seconds: 5),
+        );
+        if (_disposed || request != _trackRequest) return;
+        final url = data is Map && data['url'] is String
+            ? Uri.tryParse(data['url'] as String)
+            : null;
+        if (url != null &&
+            (url.scheme == 'https' || url.scheme == 'http') &&
+            url.host.isNotEmpty &&
+            url.userInfo.isEmpty) {
+          await player
+              .setUrl(url.toString(), initialPosition: resume)
+              .timeout(const Duration(seconds: 8));
+          return;
+        }
+      } on Exception {
+        // The upstream may only be reachable from the server.
+      }
+      if (_disposed || request != _trackRequest) return;
+    }
     final prefersMp3 =
         !kIsWeb &&
+        !track.strm &&
         {
           TargetPlatform.iOS,
           TargetPlatform.macOS,
@@ -1601,10 +1725,16 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setBookSpeed(double value) async {
+  Future<void> setBookSpeed(double value, {double? maximum}) async {
+    final limit = (maximum ?? maxBookSpeed).clamp(1.0, 5.0);
+    value = double.parse(value.clamp(.5, limit).toStringAsFixed(2));
     await player.setSpeed(value);
     bookSpeed = value;
+    maxBookSpeed = limit;
     notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_bookSpeedKey, value);
+    await prefs.setDouble(_maxBookSpeedKey, limit);
   }
 
   Future<void> _loadLyrics(Work work, int trackId, int request) async {
@@ -1773,7 +1903,7 @@ class ClientState extends ChangeNotifier {
         finished: finished,
       ),
     );
-    if (_queueWorks.isNotEmpty) {
+    if (_queueSongs.isNotEmpty) {
       _songOffsets[track.id] = finished ? 0 : offset;
       if (offline || _localOnly) return _saveQueue;
       _saveQueue = _saveQueue.then((_) async {

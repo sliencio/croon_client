@@ -159,7 +159,7 @@ Future<void> _openRecent(
           ? state.currentWork?.id == item.work.id &&
                 state.currentTrack != null &&
                 state.currentWork?.contentType == 'audiobook'
-          : state.currentTrack?.id == song.id);
+          : state.currentSongId == song.id);
   final navigator = Navigator.of(context);
   final messenger = ScaffoldMessenger.of(context);
   final route = MaterialPageRoute<void>(
@@ -177,19 +177,21 @@ Future<void> _openRecent(
               ? Duration(milliseconds: item.position.offsetMs)
               : null,
         );
-      } else {
+      } else if (fromHistory) {
         await state.openSongs(
           [song],
           0,
-          offset: fromHistory
-              ? Duration(milliseconds: item.position.offsetMs)
-              : null,
+          offset: Duration(milliseconds: item.position.offsetMs),
         );
+      } else {
+        await state.resumeSongs(song);
       }
       if (state.tracks.isEmpty) {
         if (route.isActive) navigator.removeRoute(route);
         return;
       }
+    } else if (song != null && !state.intendsToPlay) {
+      await state.togglePlayback();
     }
     await shown;
     await state.saveProgress();

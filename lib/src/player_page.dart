@@ -55,8 +55,33 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _queue(bool music) {
+    if (music) {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheet) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheet).bottom,
+          ),
+          child: FractionallySizedBox(
+            heightFactor: .75,
+            child: _MusicQueue(
+              state: s,
+              onSelect: (index) {
+                Navigator.pop(sheet);
+                if (index != s.trackIndex) {
+                  unawaited(_run(() => s.selectTrack(index)));
+                }
+              },
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     final track = s.currentTrack;
-    final embedded = !music && s.tracks.length == 1 && track != null
+    final embedded = s.tracks.length == 1 && track != null
         ? s.loadEmbeddedChapters(track.id)
         : Future.value(const <EmbeddedChapter>[]);
     showModalBottomSheet<void>(
@@ -86,7 +111,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   ),
                   Expanded(
                     child: chapters.isEmpty
-                        ? _trackQueue(sheet, music)
+                        ? _trackQueue(sheet)
                         : _embeddedQueue(sheet, track!.id, chapters),
                   ),
                 ],
@@ -98,7 +123,7 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _trackQueue(BuildContext sheet, bool music) => ListView.builder(
+  Widget _trackQueue(BuildContext sheet) => ListView.builder(
     itemCount: s.tracks.length,
     itemBuilder: (context, i) {
       final track = s.tracks[i];
@@ -107,13 +132,12 @@ class _PlayerPageState extends State<PlayerPage> {
       return ListTile(
         leading: Icon(selected ? Icons.graphic_eq : Icons.play_arrow_rounded),
         title: Text(
-          music ? track.title : chapterLabel(context, trackNumber(track, i)),
+          chapterLabel(context, trackNumber(track, i)),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
         selected: selected,
-        trailing:
-            !music && work != null && (!s.offline || s.cache.contains(track.id))
+        trailing: work != null && (!s.offline || s.cache.contains(track.id))
             ? TrackCacheButton(state: s, work: work, track: track)
             : null,
         onTap: () {
@@ -220,16 +244,68 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _speed() => PopupMenuButton<double>(
-    tooltip: context.croonText("播放倍速"),
-    initialValue: s.bookSpeed,
-    onSelected: (value) => _run(() => s.setBookSpeed(value)),
-    itemBuilder: (_) => [
-      for (final speed in [0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
-        PopupMenuItem(value: speed, child: Text('$speed×')),
-    ],
-    child: _playerTool(Icons.speed, '${s.bookSpeed}×'),
+  Widget _speed() => Tooltip(
+    message: context.croonText("播放倍速"),
+    child: _playerTool(
+      Icons.speed,
+      '${s.bookSpeed}×',
+      onTap: () => _run(_changeSpeed),
+    ),
   );
+
+  Future<void> _changeSpeed() async {
+    var speed = s.bookSpeed;
+    var maximum = s.maxBookSpeed;
+    final applied = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: Text(context.croonText("播放倍速")),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${speed.toStringAsFixed(2)}×'),
+              Slider(
+                value: speed,
+                min: .5,
+                max: maximum,
+                divisions: ((maximum - .5) * 20).round(),
+                onChanged: (value) => update(() => speed = value),
+              ),
+              Text(
+                '${context.croonText("最高倍速")} · ${maximum.toStringAsFixed(2)}×',
+              ),
+              Slider(
+                value: maximum,
+                min: 1,
+                max: 5,
+                divisions: 16,
+                onChanged: (value) => update(() {
+                  maximum = value;
+                  speed = min(speed, maximum);
+                }),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.croonText("取消")),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.croonText("保存")),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (applied == true && mounted) {
+      await s.setBookSpeed(speed, maximum: maximum);
+    }
+  }
 
   Widget _playerTool(
     IconData icon,
@@ -1085,6 +1161,136 @@ class _SleepOptionsState extends State<_SleepOptions> {
       ),
     ),
   );
+}
+
+class _MusicQueue extends StatefulWidget {
+  const _MusicQueue({required this.state, required this.onSelect});
+
+  final ClientState state;
+  final ValueChanged<int> onSelect;
+
+  @override
+  State<_MusicQueue> createState() => _MusicQueueState();
+}
+
+class _MusicQueueState extends State<_MusicQueue> {
+  final _scroll = ScrollController();
+  var _search = '';
+  var _itemExtent = 60.0;
+  late int _current = widget.state.trackIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.state.addListener(_onPlaybackChanged);
+    _revealCurrent();
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_onPlaybackChanged);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onPlaybackChanged() {
+    final index = widget.state.trackIndex;
+    if (_current == index) return;
+    _current = index;
+    if (_search.isEmpty) _revealCurrent();
+  }
+
+  void _revealCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scroll.hasClients ||
+          _search.isNotEmpty ||
+          _current < 0) {
+        return;
+      }
+      final position = _scroll.position;
+      final center =
+          _itemExtent * (_current + .5) - position.viewportDimension / 2;
+      _scroll.jumpTo(center.clamp(0.0, position.maxScrollExtent));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _itemExtent = max(60, MediaQuery.textScalerOf(context).scale(32) + 20);
+    final state = widget.state;
+    return SafeArea(
+      child: Column(
+        children: [
+          ListTile(
+            title: Text(
+              context.croonText("播放队列"),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              decoration: InputDecoration(
+                hintText: context.croonText("搜索队列"),
+                prefixIcon: const Icon(Icons.search),
+                isDense: true,
+              ),
+              onChanged: (value) {
+                setState(() => _search = value.trim().toLowerCase());
+                if (_search.isEmpty) {
+                  _revealCurrent();
+                } else if (_scroll.hasClients) {
+                  _scroll.jumpTo(0);
+                }
+              },
+            ),
+          ),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: state,
+              builder: (context, _) {
+                final tracks = state.tracks;
+                final matches = [
+                  for (final (index, track) in tracks.indexed)
+                    if (_search.isEmpty ||
+                        state
+                            .queueSearchText(track)
+                            .toLowerCase()
+                            .contains(_search))
+                      index,
+                ];
+                if (matches.isEmpty) {
+                  return Center(child: Text(context.croonText("没有匹配结果")));
+                }
+                return ListView.builder(
+                  controller: _scroll,
+                  itemCount: matches.length,
+                  itemExtent: _itemExtent,
+                  itemBuilder: (context, i) {
+                    final index = matches[i];
+                    final selected = index == state.trackIndex;
+                    return ListTile(
+                      leading: Icon(
+                        selected ? Icons.graphic_eq : Icons.play_arrow_rounded,
+                      ),
+                      selected: selected,
+                      title: Text(
+                        tracks[index].title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => widget.onSelect(index),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class LyricsView extends StatefulWidget {

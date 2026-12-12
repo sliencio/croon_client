@@ -411,13 +411,14 @@ class Song {
       albumKey = (json['album_key'] ?? '').toString(),
       artist = (json['artist'] ?? '').toString(),
       audioFormat = json['audio_format'] as String? ?? '',
+      strm = json['strm'] == true,
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
       ordinal = (json['ordinal'] as num?)?.toInt() ?? 0,
       trackCover = json['track_cover'] == true,
       albumCover = json['cover_path'] != null,
       coverHash = (json['cover_hash'] ?? '').toString();
   final int id, workId, durationMs, ordinal;
-  final bool trackCover, albumCover;
+  final bool trackCover, albumCover, strm;
   final String coverHash;
   String get albumGroup => albumKey.isEmpty ? 'directory:$workId' : albumKey;
   Work get albumWork => Work.fromJson({
@@ -437,7 +438,19 @@ class Song {
     'track_cover': trackCover,
     if (trackCover) 'cover_hash': coverHash,
     'audio_format': audioFormat,
+    'strm': strm,
   });
+  Map<String, Object?> toJson() => {
+    ...track.toJson(),
+    'work_id': workId,
+    'display_title': displayTitle,
+    'album_title': album,
+    'artist': artist,
+    'album_artist': albumArtist,
+    'album_key': albumKey,
+    'cover_path': albumCover ? 'available' : null,
+    'cover_hash': coverHash,
+  };
   final String title,
       displayTitle,
       album,
@@ -509,10 +522,11 @@ class Track {
       durationMs = (json['duration_ms'] as num?)?.toInt() ?? 0,
       cover = json['track_cover'] == true,
       coverHash = (json['cover_hash'] ?? '').toString(),
-      audioFormat = json['audio_format'] as String? ?? '';
+      audioFormat = json['audio_format'] as String? ?? '',
+      strm = json['strm'] == true;
   final int id, ordinal, durationMs;
   final String title, audioFormat;
-  final bool cover;
+  final bool cover, strm;
   final String coverHash;
   Map<String, Object?> toJson() => {
     'id': id,
@@ -522,6 +536,7 @@ class Track {
     if (cover) 'track_cover': true,
     if (coverHash.isNotEmpty) 'cover_hash': coverHash,
     if (audioFormat.isNotEmpty) 'audio_format': audioFormat,
+    if (strm) 'strm': true,
   };
 }
 
