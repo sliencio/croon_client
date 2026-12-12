@@ -1461,9 +1461,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                 child: Icon(Icons.person_outline),
                               );
                               return ListTile(
-                                leading: name.isNotEmpty &&
-                                        (hasAvatar ||
-                                            artist['avatar_lookup'] == true)
+                                leading: name.isNotEmpty && hasAvatar
                                     ? ClipOval(
                                         child: SizedBox.square(
                                           dimension: 40,
