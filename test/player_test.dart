@@ -28,6 +28,7 @@ class _Audio extends Fake implements AudioPlayer {
   final loadedHeaders = <Map<String, String>?>[];
   bool rejectRemote = false;
   bool rejectDirectFormat = false;
+  bool rejectStrmUpstream = false;
   Completer<void>? sourceLoading;
   int stops = 0;
 
@@ -55,6 +56,9 @@ class _Audio extends Fake implements AudioPlayer {
   @override
   Future<void> setVolume(double value) async => volume = value;
 
+  @override
+  Future<void> setSpeed(double value) async => speed = value;
+
   void _publish(ProcessingState value) {
     processingState = value;
     _states.add(PlayerState(playing, value));
@@ -72,7 +76,8 @@ class _Audio extends Fake implements AudioPlayer {
     final uri = Uri.parse(url);
     loaded.add(uri.path);
     loadedHeaders.add(headers);
-    if (rejectDirectFormat && uri.path.endsWith('/audio')) {
+    if ((rejectDirectFormat && uri.path.endsWith('/audio')) ||
+        (rejectStrmUpstream && uri.host == 'media.example.test')) {
       throw PlayerException(-11828, 'Unsupported audio format', null);
     }
     await sourceLoading?.future;
@@ -355,7 +360,64 @@ void main() {
     await state.openWork(_work('audiobook'), knownTracks: [track]);
     expect(audio.loaded, ['/direct.mp3']);
     expect(audio.loadedHeaders, [null]);
+    expect(state.strmPlaybackRoute, StrmPlaybackRoute.direct);
+
+    audio.rejectStrmUpstream = true;
+    await state.openWork(_work('audiobook'), knownTracks: [track]);
+    expect(audio.loaded.skip(1), ['/direct.mp3', '/tracks/1/audio']);
+    expect(state.strmPlaybackRoute, StrmPlaybackRoute.relay);
   });
+
+  test('shuffle next and track completion share one shuffled round', () async {
+    final audio = _Audio();
+    final state = _state(audio);
+    addTearDown(state.dispose);
+    final songs = [
+      for (var id = 1; id <= 6; id++)
+        Song.fromJson({'id': id, 'work_id': id, 'title': 'Song $id'}),
+    ];
+    await state.openSongs(songs, 5);
+    state.cyclePlaybackMode();
+    state.cyclePlaybackMode();
+    expect(state.canSkipTrack(1), isTrue);
+    final played = [state.trackIndex];
+    await state.skipTrack(1);
+    played.add(state.trackIndex);
+    expect(state.trackIndex, lessThan(5));
+    for (var i = 0; i < 4; i++) {
+      final previous = state.trackIndex;
+      audio.end();
+      await _until(
+        () =>
+            !state.switchingTrack &&
+            audio.playing &&
+            state.trackIndex != previous,
+      );
+      played.add(state.trackIndex);
+    }
+    expect(played.toSet(), {0, 1, 2, 3, 4, 5});
+    await state.skipTrack(-1);
+    expect(state.trackIndex, played[4]);
+    await state.skipTrack(1);
+    expect(state.trackIndex, played[5]);
+  });
+
+  test(
+    'custom audiobook speed raises and persists the slider ceiling',
+    () async {
+      final audio = _Audio();
+      final state = _state(audio);
+      addTearDown(state.dispose);
+      await state.setBookSpeed(3.8);
+      expect(audio.speed, 3.8);
+      expect(state.maxBookSpeed, 3.8);
+      await state.setBookSpeed(1.7);
+      final restored = _state(_Audio());
+      addTearDown(restored.dispose);
+      await _until(() => restored.bookSpeed == 1.7);
+      expect(restored.maxBookSpeed, 3.8);
+    },
+  );
 
   testWidgets(
     'work detail shows the playback bar before remote audio is ready',
@@ -1023,7 +1085,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.sleepChapters, 2);
       expect(find.text('还剩 2 章'), findsOneWidget);
-      final cancelTimer = find.byTooltip('取消定时');
+      final cancelTimer = find.text('取消定时');
+      expect(cancelTimer, findsNothing);
+      await tester.tap(find.text('还剩 2 章'));
+      await tester.pumpAndSettle();
       await tester.tap(cancelTimer);
       await tester.pumpAndSettle();
       expect(state.sleepChapters, isNull);
@@ -1034,6 +1099,9 @@ void main() {
       await tester.tap(find.text('15 分钟后'));
       await tester.pumpAndSettle();
       expect(state.sleepUntil, isNotNull);
+      expect(cancelTimer, findsNothing);
+      await tester.tap(find.text('已定时'));
+      await tester.pumpAndSettle();
       await tester.tap(cancelTimer);
       await tester.pumpAndSettle();
       expect(state.sleepUntil, isNull);

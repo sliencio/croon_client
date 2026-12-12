@@ -1,6 +1,9 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "音源直连": "Direct from source",
+    "服务端转发": "Server relay",
+    "服务端转码": "Server transcoding",
     "最高倍速": "Maximum speed",
     "搜索队列": "Search queue",
     "没有匹配结果": "No matches",
@@ -429,6 +432,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Play in order",
   },
   "es": {
+    "音源直连": "Conexión directa",
+    "服务端转发": "Retransmisión del servidor",
+    "服务端转码": "Transcodificación del servidor",
     "最高倍速": "Velocidad máxima",
     "搜索队列": "Buscar en la cola",
     "没有匹配结果": "No hay coincidencias",
@@ -788,6 +794,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Juega secuencialmente",
   },
   "hi": {
+    "音源直连": "स्रोत से सीधे",
+    "服务端转发": "सर्वर रिले",
+    "服务端转码": "सर्वर ट्रांसकोडिंग",
     "最高倍速": "अधिकतम गति",
     "搜索队列": "कतार में खोजें",
     "没有匹配结果": "कोई परिणाम नहीं",
@@ -1141,6 +1150,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "क्रमानुसार खेलें",
   },
   "ar": {
+    "音源直连": "اتصال مباشر بالمصدر",
+    "服务端转发": "ترحيل عبر الخادم",
+    "服务端转码": "تحويل الترميز عبر الخادم",
     "最高倍速": "السرعة القصوى",
     "搜索队列": "البحث في قائمة الانتظار",
     "没有匹配结果": "لا توجد نتائج مطابقة",
@@ -1492,6 +1504,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "العب بالتسلسل",
   },
   "fr": {
+    "音源直连": "Source directe",
+    "服务端转发": "Relais serveur",
+    "服务端转码": "Transcodage serveur",
     "最高倍速": "Vitesse maximale",
     "搜索队列": "Rechercher dans la file",
     "没有匹配结果": "Aucun résultat",
@@ -1856,6 +1871,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jouer séquentiellement",
   },
   "pt": {
+    "音源直连": "Conexão direta",
+    "服务端转发": "Retransmissão pelo servidor",
+    "服务端转码": "Transcodificação no servidor",
     "最高倍速": "Velocidade máxima",
     "搜索队列": "Pesquisar na fila",
     "没有匹配结果": "Nenhum resultado",
@@ -2212,6 +2230,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Jogue sequencialmente",
   },
   "ru": {
+    "音源直连": "Напрямую с источника",
+    "服务端转发": "Через сервер",
+    "服务端转码": "Транскодирование на сервере",
     "最高倍速": "Максимальная скорость",
     "搜索队列": "Поиск в очереди",
     "没有匹配结果": "Совпадений нет",
@@ -2567,6 +2588,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Играть последовательно",
   },
   "ja": {
+    "音源直连": "音源に直接接続",
+    "服务端转发": "サーバー中継",
+    "服务端转码": "サーバーで変換",
     "最高倍速": "最大再生速度",
     "搜索队列": "キューを検索",
     "没有匹配结果": "一致する曲がありません",
@@ -2906,6 +2930,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "順番に再生する",
   },
   "de": {
+    "音源直连": "Direkt von der Quelle",
+    "服务端转发": "Über den Server",
+    "服务端转码": "Server-Transkodierung",
     "最高倍速": "Maximale Geschwindigkeit",
     "搜索队列": "Warteschlange durchsuchen",
     "没有匹配结果": "Keine Treffer",
@@ -3271,6 +3298,9 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "音源直连": "音源直連",
+    "服务端转发": "伺服器轉發",
+    "服务端转码": "伺服器轉碼",
     "最高倍速": "最高倍速",
     "搜索队列": "搜尋佇列",
     "没有匹配结果": "沒有符合的結果",

@@ -184,13 +184,13 @@ class CroonMediaHandler extends BaseAudioHandler {
   @override
   Future<void> skipToNext() async {
     final client = _client;
-    if (client != null) await client.startTrack(client.trackIndex + 1);
+    if (client != null) await client.skipTrack(1);
   }
 
   @override
   Future<void> skipToPrevious() async {
     final client = _client;
-    if (client != null) await client.startTrack(client.trackIndex - 1);
+    if (client != null) await client.skipTrack(-1);
   }
 
   @override

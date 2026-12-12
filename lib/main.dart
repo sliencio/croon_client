@@ -645,6 +645,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     final latest = recent?.work;
     final song = recent?.song;
     final music = contentType == 'music';
+    final homeSongPlaying = song != null &&
+        s.currentSongId == song.id &&
+        (s.player.playing || s.waitingForPlayback);
     final main = <Widget>[
       Text(
         context.croonText("你好，{0}", [
@@ -741,16 +744,25 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-                Icon(
-                  music
-                      ? s.currentSongId == song?.id &&
-                                song != null &&
-                                s.intendsToPlay
-                            ? Icons.graphic_eq
-                            : Icons.play_arrow_rounded
-                      : Icons.chevron_right,
-                  color: context.colors.onPrimary,
-                ),
+                if (music && song != null)
+                  IconButton(
+                    tooltip: context.croonText(homeSongPlaying ? "暂停" : "播放"),
+                    color: context.colors.onPrimary,
+                    icon: Icon(homeSongPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                    onPressed: () async {
+                      try {
+                        if (s.currentSongId == song.id) {
+                          await s.togglePlayback();
+                        } else {
+                          await s.resumeSongs(song);
+                        }
+                      } catch (e) {
+                        if (mounted) tell(context.croonText("播放失败：{0}", [e]));
+                      }
+                    },
+                  )
+                else
+                  Icon(Icons.chevron_right, color: context.colors.onPrimary),
               ],
             ),
           ),
@@ -2117,11 +2129,11 @@ class _AudioPlaybackBar extends StatelessWidget {
           : state.currentTrack?.title;
       final music = work.contentType == 'music';
       final canSkip = !state.opening && !loading && state.tracks.length > 1;
-      final canPrevious = canSkip && state.trackIndex > 0;
-      final canNext = canSkip && state.trackIndex + 1 < state.tracks.length;
+      final canPrevious = canSkip && state.canSkipTrack(-1);
+      final canNext = canSkip && state.canSkipTrack(1);
       Future<void> skip(int delta) async {
         try {
-          await state.startTrack(state.trackIndex + delta);
+          await state.skipTrack(delta);
         } catch (e) {
           if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(

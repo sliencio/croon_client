@@ -220,9 +220,7 @@ List<Widget> _transportButtons(
       style: _compactButton(),
       iconSize: size,
       icon: const Icon(Icons.skip_previous_rounded),
-      onPressed: ready && s.trackIndex > 0
-          ? () => s.startTrack(s.trackIndex - 1)
-          : null,
+      onPressed: ready && s.canSkipTrack(-1) ? () => s.skipTrack(-1) : null,
     ),
     SizedBox(width: gap),
     IconButton.filled(
@@ -236,9 +234,7 @@ List<Widget> _transportButtons(
       style: _compactButton(),
       iconSize: size,
       icon: const Icon(Icons.skip_next_rounded),
-      onPressed: ready && s.trackIndex + 1 < s.tracks.length
-          ? () => s.startTrack(s.trackIndex + 1)
-          : null,
+      onPressed: ready && s.canSkipTrack(1) ? () => s.skipTrack(1) : null,
     ),
   ];
 }

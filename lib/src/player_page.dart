@@ -255,8 +255,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _changeSpeed() async {
     var speed = s.bookSpeed;
-    var maximum = s.maxBookSpeed;
-    final applied = await showDialog<bool>(
+    var sliderRevision = 0;
+    final maximum = s.maxBookSpeed;
+    final applied = await showDialog<double>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
@@ -266,25 +267,30 @@ class _PlayerPageState extends State<PlayerPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${speed.toStringAsFixed(2)}×'),
               Slider(
-                value: speed,
+                value: speed.isFinite ? speed.clamp(.5, maximum) : .5,
                 min: .5,
                 max: maximum,
-                divisions: ((maximum - .5) * 20).round(),
-                onChanged: (value) => update(() => speed = value),
-              ),
-              Text(
-                '${context.croonText("最高倍速")} · ${maximum.toStringAsFixed(2)}×',
-              ),
-              Slider(
-                value: maximum,
-                min: 1,
-                max: 5,
-                divisions: 16,
+                label: '$speed×',
                 onChanged: (value) => update(() {
-                  maximum = value;
-                  speed = min(speed, maximum);
+                  speed = double.parse(value.toStringAsFixed(2));
+                  sliderRevision++;
+                }),
+              ),
+              TextFormField(
+                // Recreate only after slider changes, not while editing.
+                key: ValueKey(sliderRevision),
+                initialValue: '$speed',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: context.croonText("播放倍速"),
+                  suffixText: '×',
+                ),
+                onChanged: (value) => update(() {
+                  speed =
+                      double.tryParse(value.replaceAll(',', '.')) ?? double.nan;
                 }),
               ),
             ],
@@ -295,16 +301,16 @@ class _PlayerPageState extends State<PlayerPage> {
               child: Text(context.croonText("取消")),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: speed.isFinite && speed >= .5
+                  ? () => Navigator.pop(context, speed)
+                  : null,
               child: Text(context.croonText("保存")),
             ),
           ],
         ),
       ),
     );
-    if (applied == true && mounted) {
-      await s.setBookSpeed(speed, maximum: maximum);
-    }
+    if (applied != null && mounted) await s.setBookSpeed(applied);
   }
 
   Widget _playerTool(
@@ -373,25 +379,12 @@ class _PlayerPageState extends State<PlayerPage> {
           buttonBuilder: (icon, toggle) =>
               _playerTool(icon, context.croonText("音量"), onTap: toggle),
         ),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _playerTool(
-              Icons.bedtime_outlined,
-              !music && sleep != null
-                  ? context.croonText("还剩 {0} 章", [sleep])
-                  : context.croonText(timerActive ? "已定时" : "定时关闭"),
-              onTap: () => _sleep(music),
-            ),
-            if (timerActive)
-              IconButton(
-                tooltip: context.croonText("取消定时"),
-                color: _immersive ? Colors.white : context.colors.onSurface,
-                iconSize: 18,
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => s.setSleepTimer(null),
-              ),
-          ],
+        _playerTool(
+          Icons.bedtime_outlined,
+          !music && sleep != null
+              ? context.croonText("还剩 {0} 章", [sleep])
+              : context.croonText(timerActive ? "已定时" : "定时关闭"),
+          onTap: () => _sleep(music),
         ),
         if (!_immersive)
           _playerTool(
@@ -530,9 +523,7 @@ class _PlayerPageState extends State<PlayerPage> {
       tooltip: context.croonText(music ? "上一首" : "上一章"),
       color: Colors.white,
       disabledColor: Colors.white38,
-      onPressed: s.trackIndex > 0
-          ? () => _run(() => s.startTrack(s.trackIndex - 1))
-          : null,
+      onPressed: s.canSkipTrack(-1) ? () => _run(() => s.skipTrack(-1)) : null,
       icon: const Icon(Icons.skip_previous_rounded),
       iconSize: 29,
     );
@@ -564,9 +555,7 @@ class _PlayerPageState extends State<PlayerPage> {
       tooltip: context.croonText(music ? "下一首" : "下一章"),
       color: Colors.white,
       disabledColor: Colors.white38,
-      onPressed: track != null && s.trackIndex + 1 < s.tracks.length
-          ? () => _run(() => s.startTrack(s.trackIndex + 1))
-          : null,
+      onPressed: s.canSkipTrack(1) ? () => _run(() => s.skipTrack(1)) : null,
       icon: const Icon(Icons.skip_next_rounded),
       iconSize: 29,
     );
@@ -634,6 +623,20 @@ class _PlayerPageState extends State<PlayerPage> {
             child: Text(
               context.croonText("正在重新连接…"),
               textAlign: TextAlign.center,
+            ),
+          ),
+        if (s.strmPlaybackRoute case final route? when !s.loadingPlayback)
+          Text(
+            'STRM · ${context.croonText(switch (route) {
+              StrmPlaybackRoute.cached => "本地缓存",
+              StrmPlaybackRoute.direct => "音源直连",
+              StrmPlaybackRoute.relay => "服务端转发",
+              StrmPlaybackRoute.transcode => "服务端转码",
+            })}',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: immersive
+                  ? Colors.white70
+                  : context.colors.onSurfaceVariant,
             ),
           ),
         if (s.playbackIssue case final issue?)
@@ -1167,9 +1170,10 @@ class _SleepOptionsState extends State<_SleepOptions> {
             ],
           ),
           if (widget.active)
-            TextButton(
+            TextButton.icon(
               onPressed: () => _select(0),
-              child: Text(context.croonText("取消定时")),
+              icon: const Icon(Icons.close_rounded),
+              label: Text(context.croonText("取消定时")),
             ),
         ],
       ),

@@ -17,6 +17,8 @@ import 'media_controls.dart';
 import 'podcast_playback.dart';
 import 'server_connection.dart';
 
+enum StrmPlaybackRoute { cached, direct, relay, transcode }
+
 class ClientState extends ChangeNotifier {
   ClientState(
     this.api, {
@@ -135,6 +137,7 @@ class ClientState extends ChangeNotifier {
   Duration? _manualRetryOffset;
   Duration _lastTrackPosition = Duration.zero;
   String? playbackIssue;
+  StrmPlaybackRoute? strmPlaybackRoute;
 
   Future<void> _probeServer() async {
     if (!_routeVerified && alternateConnection != null) {
@@ -293,7 +296,11 @@ class ClientState extends ChangeNotifier {
   Future<void> _loadSeekSteps() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      maxBookSpeed = (prefs.getDouble(_maxBookSpeedKey) ?? 3).clamp(1.0, 5.0);
+      playbackMode = (prefs.getInt(_playbackModeKey) ?? 0).clamp(0, 2);
+      final savedMaximum = prefs.getDouble(_maxBookSpeedKey);
+      if (savedMaximum != null && savedMaximum.isFinite) {
+        maxBookSpeed = max(1.0, savedMaximum);
+      }
       bookSpeed = (prefs.getDouble(_bookSpeedKey) ?? 1).clamp(.5, maxBookSpeed);
       final resume = prefs.getStringList(_resumeRewindKey);
       if (resume != null && resume.length == 2) {
@@ -702,6 +709,10 @@ class ClientState extends ChangeNotifier {
   String? error;
   bool loading = false, syncingConflict = false, _trackReady = false;
   int playbackMode = 0;
+  static const _playbackModeKey = 'croon.music_playback_mode';
+  final _shuffleRandom = Random();
+  final _shuffleRemaining = <int>[];
+  final _shuffleHistory = <int>[];
   Future<void> _saveQueue = Future.value();
   bool _disposed = false;
 
@@ -1311,6 +1322,7 @@ class ClientState extends ChangeNotifier {
         ? Duration(milliseconds: position.offsetMs)
         : Duration.zero;
     if (!_disposed && request == _trackRequest) {
+      if (_shuffling && index != trackIndex) _recordShuffleChoice(index);
       await startTrack(index, resume: offset);
     }
   }
@@ -1325,6 +1337,7 @@ class ClientState extends ChangeNotifier {
     }
     _queueSongs[song.id] = song;
     tracks.insert(trackIndex + 1, song.track);
+    _resetShuffle();
     _saveMusicQueue();
     notifyListeners();
   }
@@ -1350,6 +1363,7 @@ class ClientState extends ChangeNotifier {
     chapterSkips = skips;
     currentWork = work;
     tracks = newTracks;
+    _resetShuffle();
     position = pos;
     syncingConflict = false;
     _localOnly = localOnly;
@@ -1438,6 +1452,7 @@ class ClientState extends ChangeNotifier {
     if (_disposed || request != _trackRequest) return;
     trackIndex = index;
     playbackEnded = false;
+    strmPlaybackRoute = null;
     final track = tracks[index];
     final work = _queueSongs[track.id]?.albumWork ?? currentWork!;
     if (currentWork?.id != work.id) {
@@ -1460,6 +1475,9 @@ class ClientState extends ChangeNotifier {
       if (_disposed || request != _trackRequest) return;
       if (local != null) {
         await player.setFilePath(local.toFilePath(), initialPosition: resume);
+        if (track.strm && request == _trackRequest) {
+          strmPlaybackRoute = StrmPlaybackRoute.cached;
+        }
       } else {
         if (_localOnly && !remoteOnly) {
           throw StateError(croonText("此音轨未缓存"));
@@ -1547,7 +1565,10 @@ class ClientState extends ChangeNotifier {
             url.userInfo.isEmpty) {
           await player
               .setUrl(url.toString(), initialPosition: resume)
-              .timeout(const Duration(seconds: 8));
+              .timeout(const Duration(seconds: 20));
+          if (request == _trackRequest) {
+            strmPlaybackRoute = StrmPlaybackRoute.direct;
+          }
           return;
         }
       } on Exception {
@@ -1564,16 +1585,23 @@ class ClientState extends ChangeNotifier {
           TargetPlatform.windows,
         }.contains(defaultTargetPlatform) &&
         {'ogg', 'opus'}.contains(track.audioFormat);
-    Future<void> load({required bool transcode}) => player
-        .setUrl(
-          (transcode
-                  ? api.transcodedAudioUri(track.id, includeToken: kIsWeb)
-                  : api.audioUri(track.id, includeToken: kIsWeb))
-              .toString(),
-          headers: headers,
-          initialPosition: resume,
-        )
-        .timeout(Duration(seconds: transcode ? 90 : 20));
+    Future<void> load({required bool transcode}) async {
+      await player
+          .setUrl(
+            (transcode
+                    ? api.transcodedAudioUri(track.id, includeToken: kIsWeb)
+                    : api.audioUri(track.id, includeToken: kIsWeb))
+                .toString(),
+            headers: headers,
+            initialPosition: resume,
+          )
+          .timeout(Duration(seconds: transcode ? 90 : 20));
+      if (track.strm && request == _trackRequest) {
+        strmPlaybackRoute = transcode
+            ? StrmPlaybackRoute.transcode
+            : StrmPlaybackRoute.relay;
+      }
+    }
 
     try {
       await load(transcode: prefersMp3);
@@ -1725,16 +1753,15 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setBookSpeed(double value, {double? maximum}) async {
-    final limit = (maximum ?? maxBookSpeed).clamp(1.0, 5.0);
-    value = double.parse(value.clamp(.5, limit).toStringAsFixed(2));
+  Future<void> setBookSpeed(double value) async {
+    if (!value.isFinite || value < .5) return;
     await player.setSpeed(value);
     bookSpeed = value;
-    maxBookSpeed = limit;
+    maxBookSpeed = max(maxBookSpeed, value);
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_bookSpeedKey, value);
-    await prefs.setDouble(_maxBookSpeedKey, limit);
+    await prefs.setDouble(_maxBookSpeedKey, maxBookSpeed);
   }
 
   Future<void> _loadLyrics(Work work, int trackId, int request) async {
@@ -1800,7 +1827,71 @@ class ClientState extends ChangeNotifier {
 
   void cyclePlaybackMode() {
     playbackMode = (playbackMode + 1) % 3;
+    _resetShuffle();
+    final mode = playbackMode;
+    unawaited(
+      SharedPreferences.getInstance()
+          .then((prefs) async {
+            await prefs.setInt(_playbackModeKey, mode);
+          })
+          .catchError((Object _) {}),
+    );
     notifyListeners();
+  }
+
+  bool get _shuffling =>
+      currentWork?.contentType == 'music' && playbackMode == 2;
+
+  void _resetShuffle() {
+    _shuffleRemaining.clear();
+    _shuffleHistory.clear();
+  }
+
+  void _fillShuffle() {
+    if (_shuffleRemaining.isNotEmpty) return;
+    _shuffleRemaining.addAll(
+      [
+        for (var i = 0; i < tracks.length; i++)
+          if (i != trackIndex) i,
+      ]..shuffle(_shuffleRandom),
+    );
+  }
+
+  void _recordShuffleChoice(int index) {
+    _fillShuffle();
+    _shuffleRemaining.remove(index);
+    _shuffleHistory.add(trackIndex);
+  }
+
+  int _nextShuffleIndex() {
+    _fillShuffle();
+    final index = _shuffleRemaining.removeLast();
+    _shuffleHistory.add(trackIndex);
+    return index;
+  }
+
+  bool canSkipTrack(int delta) {
+    if (currentTrack == null || opening || switchingTrack) return false;
+    if (_shuffling) {
+      return delta > 0 ? tracks.length > 1 : _shuffleHistory.isNotEmpty;
+    }
+    final index = trackIndex + delta;
+    return index >= 0 && index < tracks.length;
+  }
+
+  Future<void> skipTrack(int delta) async {
+    if (!canSkipTrack(delta)) return;
+    if (!_shuffling) {
+      await startTrack(trackIndex + delta);
+    } else if (delta > 0) {
+      await startTrack(_nextShuffleIndex());
+    } else {
+      final previous = _shuffleHistory.removeLast();
+      _shuffleRemaining.remove(previous);
+      _shuffleRemaining.remove(trackIndex);
+      _shuffleRemaining.add(trackIndex);
+      await startTrack(previous);
+    }
   }
 
   void _finishCurrentTrack() {
@@ -1843,9 +1934,7 @@ class ClientState extends ChangeNotifier {
       if (music && playbackMode == 1) {
         advanceTo = trackIndex;
       } else if (music && playbackMode == 2 && tracks.length > 1) {
-        advanceTo =
-            (trackIndex + 1 + Random().nextInt(tracks.length - 1)) %
-            tracks.length;
+        advanceTo = _nextShuffleIndex();
       } else if (canAdvance && !shouldStop) {
         advanceTo = trackIndex + 1;
       }
