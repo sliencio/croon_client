@@ -2403,6 +2403,7 @@ class WorkCover extends StatelessWidget {
     this.offline = false,
     this.progress,
     this.edgeToEdge = false,
+    this.scrapedCoverUrl = '',
   });
   final CroonApi api;
   final Work work;
@@ -2414,6 +2415,7 @@ class WorkCover extends StatelessWidget {
   final bool offline;
   final double? progress;
   final bool edgeToEdge;
+  final String scrapedCoverUrl;
   @override
   Widget build(BuildContext context) {
     final fraction = progress;
@@ -2502,12 +2504,14 @@ class WorkCover extends StatelessWidget {
     BuildContext context,
     String path,
     String hash,
-    Widget Function() fallback,
-  ) => coverImage(
+    Widget Function() fallback, {
+    bool showFallbackWhileLoading = false,
+  }) => coverImage(
     url: api.uri(path, hash.isEmpty ? null : {'v': hash}).toString(),
     headers: api.authorization,
     scope: api.cacheIdentity,
     cacheOnly: offline,
+    showFallbackWhileLoading: showFallbackWhileLoading,
     fit: BoxFit.cover,
     fallback: fallback,
     workId: work.id,
@@ -2517,7 +2521,13 @@ class WorkCover extends StatelessWidget {
   );
 
   Widget _workArtwork(BuildContext context) => work.cover
-      ? _image(context, '/works/${work.id}/cover', work.coverHash, _placeholder)
+      ? _image(
+          context,
+          '/works/${work.id}/cover',
+          work.coverHash,
+          () => scrapeCoverPreview(scrapedCoverUrl, fallback: _placeholder),
+          showFallbackWhileLoading: scrapedCoverUrl.isNotEmpty,
+        )
       : _placeholder();
 
   Widget _placeholder() => Builder(
@@ -2550,6 +2560,7 @@ class _WorkPageState extends State<WorkPage> {
   final _selection = _SongSelection();
   final _readMarks = <int>{};
   late Work _work = widget.work;
+  String _scrapedCoverUrl = '';
   bool _tracksLoading = false, _hasMoreTracks = true, _remoteTracks = false;
   bool _starting = false, _editingMetadata = false;
   Object? _trackError;
@@ -2718,8 +2729,11 @@ class _WorkPageState extends State<WorkPage> {
       title: _work.title,
     );
     if (applied == null || !mounted) return;
-    setState(() => _work = applied);
-    state.applyScrapedWork(applied);
+    setState(() {
+      _work = applied.work;
+      _scrapedCoverUrl = applied.coverUrl;
+    });
+    state.applyScrapedWork(applied.work);
     _showWorkMessage(context.croonText("已应用刮削结果"));
   }
 
@@ -3229,7 +3243,12 @@ class _WorkPageState extends State<WorkPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Center(
-                        child: WorkCover(api: s.api, work: w, size: 180),
+                        child: WorkCover(
+                          api: s.api,
+                          work: w,
+                          size: 180,
+                          scrapedCoverUrl: _scrapedCoverUrl,
+                        ),
                       ),
                       const SizedBox(height: 18),
                       Text(

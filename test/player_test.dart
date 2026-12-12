@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:croon_client/main.dart';
@@ -291,6 +292,65 @@ class _PlayerFixtureState extends State<_PlayerFixture> {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('applied scrape shows the selected cover in the work header', (
+    tester,
+  ) async {
+    const url = 'https://provider.invalid/selected.png';
+    const imageProvider = NetworkImage(url);
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const Color(0xff23a87e), BlendMode.src);
+    final picture = recorder.endRecording();
+    final preview = picture.toImageSync(7, 9);
+    picture.dispose();
+    PaintingBinding.instance.imageCache.putIfAbsent(
+      imageProvider,
+      () => OneFrameImageStreamCompleter(
+        SynchronousFuture(ImageInfo(image: preview)),
+      ),
+    );
+    addTearDown(imageProvider.evict);
+
+    final book = _work('audiobook');
+    final state = _state(
+      _Audio(),
+      payload: (request) => switch (request.path) {
+        '/works/1/scrape' => {
+          'candidates': [
+            {'title': '候选版本', 'cover_url': url},
+          ],
+        },
+        '/works/1/scrape/apply' => {
+          ...book.toJson(),
+          'cover_path': 'covers/1.png',
+          'cover_hash': 'saved-cover',
+        },
+        _ => {},
+      },
+    );
+    state.api.member!['admin'] = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: WorkPage(state: state, work: book),
+      ),
+    );
+    await tester.tap(find.byTooltip('刮削'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('候选版本'));
+    await tester.pumpAndSettle();
+    final header = find.byType(WorkCover);
+    expect(tester.widget<WorkCover>(header).work.coverHash, 'saved-cover');
+    final art = find.descendant(of: header, matching: find.byType(RawImage));
+    expect(
+      tester.widgetList<RawImage>(art).any((img) => img.image?.width == 7),
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
 
   test('music source filter reads wrapped and legacy work responses', () async {
     final state = _state(

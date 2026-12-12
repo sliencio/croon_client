@@ -18,6 +18,7 @@ Widget coverImage({
   required String url,
   required String scope,
   bool cacheOnly = false,
+  bool showFallbackWhileLoading = false,
   required Map<String, String> headers,
   required Widget Function() fallback,
   int? cacheWidth,
@@ -28,6 +29,7 @@ Widget coverImage({
   url: url,
   scope: scope,
   cacheOnly: cacheOnly,
+  showFallbackWhileLoading: showFallbackWhileLoading,
   headers: headers,
   fallback: fallback,
   cacheWidth: cacheWidth,
@@ -262,6 +264,7 @@ class _DiskCover extends StatefulWidget {
     required this.url,
     required this.scope,
     required this.cacheOnly,
+    required this.showFallbackWhileLoading,
     required this.headers,
     required this.fallback,
     required this.cacheWidth,
@@ -271,6 +274,7 @@ class _DiskCover extends StatefulWidget {
 
   final String url, scope;
   final bool cacheOnly;
+  final bool showFallbackWhileLoading;
   final Map<String, String> headers;
   final Widget Function() fallback;
   final int? cacheWidth;
@@ -342,6 +346,7 @@ class _DiskCoverState extends State<_DiskCover> {
     headers: widget.headers,
     fit: widget.fit,
     cacheWidth: widget.cacheWidth,
+    frameBuilder: widget.showFallbackWhileLoading ? _coverFrame : null,
     errorBuilder: (_, _, _) => widget.fallback(),
   );
 
@@ -355,6 +360,7 @@ class _DiskCoverState extends State<_DiskCover> {
           file,
           fit: widget.fit,
           cacheWidth: widget.cacheWidth,
+          frameBuilder: widget.showFallbackWhileLoading ? _coverFrame : null,
           errorBuilder: (_, _, _) => widget.fallback(),
         );
       }
@@ -364,4 +370,11 @@ class _DiskCoverState extends State<_DiskCover> {
       return widget.cacheOnly ? widget.fallback() : _network();
     },
   );
+
+  Widget _coverFrame(
+    BuildContext context,
+    Widget child,
+    int? frame,
+    bool sync,
+  ) => frame == null ? widget.fallback() : child;
 }

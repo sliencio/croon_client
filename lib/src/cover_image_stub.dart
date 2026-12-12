@@ -5,6 +5,7 @@ Widget coverImage({
   required String url,
   required String scope,
   bool cacheOnly = false,
+  bool showFallbackWhileLoading = false,
   required Map<String, String> headers,
   required Widget Function() fallback,
   int? cacheWidth,
@@ -17,6 +18,9 @@ Widget coverImage({
         headers: headers,
         fit: fit,
         cacheWidth: cacheWidth,
+        frameBuilder: showFallbackWhileLoading
+            ? (_, child, frame, _) => frame == null ? fallback() : child
+            : null,
         errorBuilder: (_, _, _) => fallback(),
       );
 

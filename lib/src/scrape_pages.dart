@@ -7,14 +7,16 @@ import 'client_state.dart';
 import 'localization.dart';
 import 'scrape.dart';
 
-/// 打开一本书的刮削面板，返回服务端保存后的作品。
-Future<Work?> showWorkScrapeSheet(
+typedef AppliedWorkScrape = ({Work work, String coverUrl});
+
+/// 打开一本书的刮削面板，返回服务端保存后的作品和刚选中的封面。
+Future<AppliedWorkScrape?> showWorkScrapeSheet(
   BuildContext context,
   CroonApi api, {
   required int workId,
   required String title,
 }) {
-  return showModalBottomSheet<Work>(
+  return showModalBottomSheet<AppliedWorkScrape>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -188,7 +190,7 @@ class _ScrapePageState extends State<ScrapePage> {
       title: failure.title,
     );
     if (applied == null || !mounted) return;
-    widget.state.applyScrapedWork(applied);
+    widget.state.applyScrapedWork(applied.work);
     await _loadFailures();
   }
 
@@ -234,7 +236,7 @@ class _ScrapePageState extends State<ScrapePage> {
         title: title,
       );
       if (applied == null || !mounted) return;
-      widget.state.applyScrapedWork(applied);
+      widget.state.applyScrapedWork(applied.work);
       await _loadFailures();
     } on ApiException catch (e) {
       _notice(e.message);
@@ -612,7 +614,12 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
     setState(() => _applying = index);
     try {
       final saved = await _tools.applyWork(widget.workId, candidate);
-      if (mounted) Navigator.pop(context, saved);
+      if (mounted) {
+        Navigator.pop(context, (
+          work: saved,
+          coverUrl: saved.cover ? candidate.coverUrl : '',
+        ));
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _applying = null);
@@ -737,11 +744,6 @@ class _ScrapeCandidateCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uri = Uri.tryParse(url.trim());
-    final loadable =
-        uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.isNotEmpty;
     final colors = Theme.of(context).colorScheme;
     final placeholder = ColoredBox(
       color: colors.secondaryContainer,
@@ -754,17 +756,26 @@ class _ScrapeCandidateCover extends StatelessWidget {
       child: SizedBox(
         width: 46,
         height: 56,
-        child: loadable
-            ? Image.network(
-                uri.toString(),
-                fit: BoxFit.cover,
-                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-                frameBuilder: (_, child, frame, _) =>
-                    frame == null ? placeholder : child,
-                errorBuilder: (_, _, _) => placeholder,
-              )
-            : placeholder,
+        child: scrapeCoverPreview(url, fallback: () => placeholder),
       ),
     );
   }
+}
+
+/// Reuses the candidate image already decoded in the result list while the
+/// saved cover is fetched from the server.
+Widget scrapeCoverPreview(String url, {required Widget Function() fallback}) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null ||
+      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      uri.host.isEmpty) {
+    return fallback();
+  }
+  return Image.network(
+    uri.toString(),
+    fit: BoxFit.cover,
+    webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+    frameBuilder: (_, child, frame, _) => frame == null ? fallback() : child,
+    errorBuilder: (_, _, _) => fallback(),
+  );
 }
