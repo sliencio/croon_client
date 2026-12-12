@@ -11,6 +11,8 @@ import 'cover_image_stub.dart'
 /// Web 端交给浏览器缓存（服务端对这些 URL 回 immutable）。
 Widget coverImage({
   required String url,
+  required String scope,
+  bool cacheOnly = false,
   required Map<String, String> headers,
   required Widget Function() fallback,
   int? cacheWidth,
@@ -18,6 +20,8 @@ Widget coverImage({
   int? workId,
 }) => platform.coverImage(
   url: url,
+  scope: scope,
+  cacheOnly: cacheOnly,
   headers: headers,
   fallback: fallback,
   cacheWidth: cacheWidth,
@@ -26,15 +30,19 @@ Widget coverImage({
 );
 
 /// 作品被删除或封面变了，让本地缓存失效。
-Future<void> forgetCoverWork(int workId) => platform.forgetCoverWork(workId);
+Future<void> forgetCoverWork(String scope, int workId) =>
+    platform.forgetCoverWork(scope, workId);
 
 /// 歌曲被删除或封面变了。
-Future<void> forgetCoverTrack(int trackId) =>
-    platform.forgetCoverTrack(trackId);
+Future<void> forgetCoverTrack(String scope, int trackId) =>
+    platform.forgetCoverTrack(scope, trackId);
 
 /// 服务端同步过来新指纹时调用：和本地存的指纹不一样就丢掉旧图。
-Future<void> invalidateCover({required String entity, required String hash}) =>
-    platform.invalidateCover(entity: entity, hash: hash);
+Future<void> invalidateCover({
+  required String scope,
+  required String entity,
+  required String hash,
+}) => platform.invalidateCover(scope: scope, entity: entity, hash: hash);
 
 /// 清空所有封面缓存（服务端说记录已被清理时的兜底）。
 Future<void> clearCoverCache() => platform.clearCoverCache();

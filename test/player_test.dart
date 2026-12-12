@@ -420,11 +420,15 @@ void main() {
   );
 
   testWidgets(
-    'work detail shows the playback bar before remote audio is ready',
+    'work detail opens the player with the selected cover before audio is ready',
     (tester) async {
       final gate = Completer<void>();
       final audio = _Audio()..sourceLoading = gate;
-      final book = _work('audiobook');
+      final book = Work.fromJson({
+        ..._work('audiobook').toJson(),
+        'cover_path': 'book-a',
+        'cover_hash': 'book-a',
+      });
       final state = _state(
         audio,
         payload: (url) => switch (url.path) {
@@ -446,13 +450,29 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('继续收听'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(state.loadingPlayback, isTrue);
+      expect(state.homeRecent('audiobook')?.work.coverHash, 'book-a');
+      expect(find.byType(PlayerPage), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PlayerPage),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is WorkCover && widget.work.coverHash == 'book-a',
+          ),
+        ),
+        findsWidgets,
+      );
       final spinner = find.byWidgetPredicate(
         (widget) =>
             widget is CircularProgressIndicator &&
             widget.semanticsLabel == '正在加载…',
       );
-      expect(spinner, findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(PlayerPage), matching: spinner),
+        findsWidgets,
+      );
       gate.complete();
       await tester.pumpAndSettle();
       expect(state.loadingPlayback, isFalse);
@@ -461,6 +481,58 @@ void main() {
       state.dispose();
     },
   );
+
+  test('song cover and lyrics update while audio is still loading', () async {
+    final audio = _Audio();
+    final state = _state(
+      audio,
+      payload: (url) => switch (url.path) {
+        '/tracks/10/music-metadata' => {
+          'lyrics': '新歌歌词',
+          'cover_path': 'song',
+          'cover_hash': 'song-hash',
+        },
+        '/recent' when url.queryParameters['content_type'] == 'audiobook' => {
+          'items': [
+            {
+              'work': _work('audiobook', 2).toJson(),
+              'position': {
+                'track_id': 20,
+                'touched_at': '2099-01-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+        _ => {},
+      },
+    );
+    addTearDown(state.dispose);
+    final book = _work('audiobook');
+    await state.openWork(book, knownTracks: _tracks);
+    await state.refresh();
+    expect(state.homeRecent('audiobook')?.work.id, book.id);
+    final song = Song.fromJson({
+      'id': 10,
+      'work_id': 3,
+      'title': '新歌',
+      'track_cover': true,
+      'cover_hash': 'song-hash',
+    });
+    final gate = Completer<void>();
+    audio.sourceLoading = gate;
+    final playback = state.openSongs([song], 0);
+    try {
+      expect(state.homeRecent('music')?.song?.id, song.id);
+      expect(state.displayedCoverId, song.id);
+      await _until(() => state.displayedLyrics == '新歌歌词');
+      expect(state.displayedCoverHash, 'song-hash');
+      expect(state.homeRecent('audiobook')?.work.id, book.id);
+      expect(state.loadingPlayback, isTrue);
+    } finally {
+      gate.complete();
+      await playback;
+    }
+  });
 
   test(
     'system media metadata includes authenticated book and song covers',

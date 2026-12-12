@@ -372,6 +372,15 @@ class ShelfProgress {
 }
 
 class RecentItem {
+  RecentItem({
+    required this.work,
+    required this.position,
+    this.song,
+    this.chapterOrdinal,
+    this.trackDurationMs,
+  }) : chapter = '',
+       canLoadBookHistory = false;
+
   RecentItem.fromJson(
     Map<String, dynamic> json, {
     this.canLoadBookHistory = false,

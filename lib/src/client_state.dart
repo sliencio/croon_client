@@ -870,16 +870,33 @@ class ClientState extends ChangeNotifier {
 
   Future<void> _loadHomeRecent(String type) async {
     final saved = await loadRecent(type, limit: 6);
-    final playing = type == 'music' ? recent[type] : null;
-    final songId = playing?.song?.id;
-    if (playing != null && songId != null && songId == currentSongId) {
+    final selected = _recentSelections[type];
+    final remote = saved.items.firstOrNull;
+    final remoteTime = remote?.position.touchedAt;
+    final stillSelected =
+        currentWork?.contentType == type &&
+        currentTrack?.id == selected?.position.trackId &&
+        !playbackEnded &&
+        (_trackReady || switchingTrack);
+    if (selected != null &&
+        (stillSelected ||
+            remoteTime == null ||
+            !remoteTime.isAfter(selected.position.touchedAt!))) {
+      recent[type] = selected;
       recentLists[type] = [
-        playing,
-        ...saved.items.where((item) => item.song?.id != songId).take(5),
+        selected,
+        ...saved.items
+            .where(
+              (item) => type == 'music'
+                  ? item.song?.id != selected.song?.id
+                  : item.work.id != selected.work.id,
+            )
+            .take(5),
       ];
       return;
     }
-    recent[type] = saved.items.firstOrNull;
+    _recentSelections.remove(type);
+    recent[type] = remote;
     if (type == 'audiobook' && api.serverId != null) {
       try {
         final activity = await loadRecent(
@@ -888,6 +905,7 @@ class ClientState extends ChangeNotifier {
           activity: true,
           groupBooks: true,
         );
+        if (_recentSelections.containsKey(type)) return;
         if (activity.items.isNotEmpty) {
           recentLists[type] = activity.items;
           return;
@@ -896,7 +914,7 @@ class ClientState extends ChangeNotifier {
         // Fall through to the plain recent list.
       }
     }
-    recentLists[type] = saved.items;
+    if (!_recentSelections.containsKey(type)) recentLists[type] = saved.items;
   }
 
   Future<({List<RecentItem> items, int total})> loadRecent(
@@ -979,7 +997,7 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> openCached(CachedTrack entry) async {
-    final ticket = _beginOpening(entry.work, trackTitle: entry.track.title);
+    final ticket = _beginOpening(entry.work, track: entry.track);
     try {
       await cache.ready;
       if (ticket != _openTicket || _disposed) return;
@@ -1063,23 +1081,61 @@ class ClientState extends ChangeNotifier {
 
   /// True from the moment a work or song is requested until its player state
   /// is ready to show, so the player page can open before audio finishes loading.
-  Work? openingWork;
-  String? openingTrackTitle;
+  RecentItem? openingRecent;
+  Track? openingTrack;
+  Work? get openingWork => openingRecent?.work;
+  String? get openingTrackTitle => openingTrack?.title;
+  final _recentSelections = <String, RecentItem>{};
+
+  RecentItem? homeRecent(String type) =>
+      openingRecent?.work.contentType == type ? openingRecent : recent[type];
+
+  final _musicMetadata = <int, Map<String, dynamic>>{};
+  final _pendingMusicMetadata = <int, Future<Map<String, dynamic>?>>{};
+  String? get displayedLyrics => opening
+      ? (_musicMetadata[openingTrack?.id]?['lyrics'] as String?)
+      : lyrics;
+  int? get displayedCoverId {
+    if (!opening) return musicCoverId;
+    final track = openingTrack;
+    return track != null &&
+            (track.cover || _musicMetadata[track.id]?['cover_path'] != null)
+        ? track.id
+        : null;
+  }
+
+  String get displayedCoverHash => opening
+      ? (_musicMetadata[openingTrack?.id]?['cover_hash'] as String?) ??
+            openingTrack?.coverHash ??
+            ''
+      : musicCoverHash;
   bool get opening => openingWork != null;
   int _openTicket = 0;
 
-  int _beginOpening(Work work, {String? trackTitle}) {
+  int _beginOpening(Work work, {Track? track, Song? song}) {
     final ticket = ++_openTicket;
-    openingWork = work;
-    openingTrackTitle = trackTitle;
+    openingRecent = RecentItem(
+      work: work,
+      song: song,
+      position: Position(trackId: track?.id),
+      chapterOrdinal: track?.ordinal,
+    );
+    openingTrack = track;
+    if (song != null && !offline) {
+      unawaited(
+        _getMusicMetadata(song.id).then((_) {
+          if (ticket == _openTicket && opening) notifyListeners();
+        }),
+      );
+    }
     notifyListeners();
     return ticket;
   }
 
   void _endOpening(int ticket, {bool notify = true}) {
     if (ticket != _openTicket || !opening) return;
-    openingWork = null;
-    openingTrackTitle = null;
+    openingRecent = null;
+    openingTrack = null;
     if (notify) notifyListeners();
   }
 
@@ -1089,7 +1145,12 @@ class ClientState extends ChangeNotifier {
     Duration? requestedOffset,
     List<Track>? knownTracks,
   }) async {
-    final ticket = _beginOpening(work);
+    final ticket = _beginOpening(
+      work,
+      track: knownTracks
+          ?.where((track) => track.id == requestedTrack)
+          .firstOrNull,
+    );
     try {
       await stopPlayback();
       if (ticket != _openTicket) return;
@@ -1178,9 +1239,9 @@ class ClientState extends ChangeNotifier {
   }) async {
     final selected = songs[index];
     final work = selected.albumWork;
-    final ticket = _beginOpening(work, trackTitle: selected.title);
+    final ticket = _beginOpening(work, track: selected.track, song: selected);
     try {
-      await stopPlayback();
+      await stopPlayback(waitForProgress: currentWork?.contentType != 'music');
       if (ticket != _openTicket) return;
       final resume = offset ?? await _rememberedSongOffset(selected.track);
       if (ticket != _openTicket || _disposed) return;
@@ -1262,20 +1323,30 @@ class ClientState extends ChangeNotifier {
     ].whereType<String>().join(' ');
   }
 
-  void _updateRecentSong(Song song, Duration offset) {
-    final item = RecentItem.fromJson({
-      'work': song.albumWork.toJson(),
-      'song': song.toJson(),
-      'position': Position(
-        trackId: song.id,
+  void _updateRecentSelection(Work work, Track track, Duration offset) {
+    final type = work.contentType;
+    final song = _queueSongs[track.id];
+    final item = RecentItem(
+      work: work,
+      song: song,
+      position: Position(
+        trackId: track.id,
         offsetMs: offset.inMilliseconds,
-      ).toJson(),
-    });
-    recent['music'] = item;
-    recentLists['music'] = [
+        touchedAt: DateTime.now(),
+      ),
+      chapterOrdinal: track.ordinal,
+      trackDurationMs: track.durationMs,
+    );
+    _recentSelections[type] = item;
+    recent[type] = item;
+    recentLists[type] = [
       item,
-      ...(recentLists['music'] ?? [])
-          .where((entry) => entry.song?.id != song.id)
+      ...(recentLists[type] ?? [])
+          .where(
+            (entry) => song == null
+                ? entry.work.id != work.id
+                : entry.song?.id != song.id,
+          )
           .take(5),
     ];
   }
@@ -1468,6 +1539,13 @@ class ClientState extends ChangeNotifier {
       work.title,
     ].where((value) => value.isNotEmpty).join(' · ');
     final lyricsRequest = ++_lyricsRequest;
+    final music = work.contentType == 'music';
+    _updateRecentSelection(work, track, resume);
+    if (music) {
+      final cached = _musicMetadata[track.id];
+      if (cached != null) _applyMusicMetadata(work, track.id, cached);
+      if (!offline) unawaited(_loadLyrics(work, track.id, lyricsRequest));
+    }
     _endOpening(_openTicket, notify: false);
     notifyListeners();
     try {
@@ -1488,7 +1566,6 @@ class ClientState extends ChangeNotifier {
         await _loadRemoteTrack(track, resume, request);
       }
       if (_disposed || request != _trackRequest) return;
-      final music = work.contentType == 'music';
       if (!music && !recovering) {
         final duration =
             player.duration ?? Duration(milliseconds: track.durationMs);
@@ -1502,17 +1579,13 @@ class ClientState extends ChangeNotifier {
       final rate = music ? 1.0 : bookSpeed;
       if (player.speed != rate) await player.setSpeed(rate);
       if (_disposed || request != _trackRequest) return;
-      if (music && (!_localOnly || remoteOnly)) {
-        unawaited(_loadLyrics(work, track.id, lyricsRequest));
-      }
       if (!recovering || _activity?.trackId != track.id) {
         _activity = ListeningActivity(work.id, track.id);
       }
       _trackReady = true;
       _openingTrack = null;
       cache.updatePlayback(work, tracks, index);
-      if (_queueSongs[track.id] case final song?) {
-        _updateRecentSong(song, player.position);
+      if (_queueSongs.containsKey(track.id)) {
         _saveMusicQueue();
         if (!recovering) unawaited(_savePosition(finished: false));
       }
@@ -1733,7 +1806,7 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> stopPlayback() async {
+  Future<void> stopPlayback({bool waitForProgress = true}) async {
     _pauseClock = null;
     final saved = saveProgress();
     _wantsPlayback = false;
@@ -1748,7 +1821,11 @@ class ClientState extends ChangeNotifier {
     _manualRetryOffset = null;
     playbackIssue = null;
     await player.stop();
-    await saved;
+    if (waitForProgress) {
+      await saved;
+    } else {
+      unawaited(saved);
+    }
     _activity = null;
     notifyListeners();
   }
@@ -1764,22 +1841,42 @@ class ClientState extends ChangeNotifier {
     await prefs.setDouble(_maxBookSpeedKey, maxBookSpeed);
   }
 
+  Future<Map<String, dynamic>?> _getMusicMetadata(int trackId) =>
+      _pendingMusicMetadata.putIfAbsent(trackId, () async {
+        try {
+          final data = await api.get('/tracks/$trackId/music-metadata');
+          _musicMetadata.remove(trackId);
+          _musicMetadata[trackId] = data;
+          if (_musicMetadata.length > 64) {
+            _musicMetadata.remove(_musicMetadata.keys.first);
+          }
+          return data;
+        } catch (_) {
+          return _musicMetadata[trackId];
+        } finally {
+          _pendingMusicMetadata.remove(trackId);
+        }
+      });
+
+  void _applyMusicMetadata(Work work, int trackId, Map<String, dynamic> data) {
+    lyrics = data['lyrics'] as String?;
+    final artist = data['artist'] as String? ?? '';
+    final album = data['album_title'] as String? ?? '';
+    musicCaption = [
+      artist.isEmpty ? work.author : artist,
+      album.isEmpty ? work.title : album,
+    ].where((value) => value.isNotEmpty).join(' · ');
+    if (data.containsKey('cover_path')) {
+      musicCoverId = data['cover_path'] == null ? null : trackId;
+      musicCoverHash = (data['cover_hash'] as String?) ?? musicCoverHash;
+    }
+  }
+
   Future<void> _loadLyrics(Work work, int trackId, int request) async {
-    try {
-      final data = await api.get('/tracks/$trackId/music-metadata');
-      if (!_disposed && request == _lyricsRequest) {
-        lyrics = data['lyrics'] as String?;
-        final artist = data['artist'] as String? ?? '';
-        final album = data['album_title'] as String? ?? '';
-        musicCaption = [
-          artist.isEmpty ? work.author : artist,
-          album.isEmpty ? work.title : album,
-        ].where((value) => value.isNotEmpty).join(' · ');
-        musicCoverId = data['cover_path'] == null ? null : trackId;
-        notifyListeners();
-      }
-    } catch (_) {
-      // 旧版服务器或离线播放时，歌词页显示空状态。
+    final data = await _getMusicMetadata(trackId);
+    if (!_disposed && request == _lyricsRequest && data != null) {
+      _applyMusicMetadata(work, trackId, data);
+      notifyListeners();
     }
   }
 

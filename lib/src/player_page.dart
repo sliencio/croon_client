@@ -405,9 +405,10 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _timeline(Track? track, Duration duration, bool music) {
     final total = duration.inMilliseconds;
     final id = track?.id;
-    final current = _position.value;
+    final changing = s.opening || s.switchingTrack;
+    final current = changing ? Duration.zero : _position.value;
     final scrub = _scrub;
-    final value = scrub != null && scrub.trackId == id
+    final value = !changing && scrub != null && scrub.trackId == id
         ? scrub.fraction
         : total > 0
         ? (current.inMilliseconds / total).clamp(0.0, 1.0)
@@ -432,13 +433,13 @@ class _PlayerPageState extends State<PlayerPage> {
           child: Slider(
             key: ValueKey(id),
             value: value,
-            onChanged: id == null || total <= 0
+            onChanged: changing || id == null || total <= 0
                 ? null
                 : (value) =>
                       setState(() => _scrub = (trackId: id, fraction: value)),
             onChangeEnd: (value) {
               setState(() => _scrub = null);
-              if (id != s.currentTrack?.id || total <= 0) return;
+              if (changing || id != s.currentTrack?.id || total <= 0) return;
               unawaited(
                 _run(() async {
                   await s.seekTo(
@@ -485,7 +486,7 @@ class _PlayerPageState extends State<PlayerPage> {
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints.tightFor(width: 32, height: 40),
       tooltip: context.croonText(forward ? "前进 {0} 秒" : "后退 {0} 秒", [seconds]),
-      onPressed: total <= 0
+      onPressed: total <= 0 || s.opening || s.switchingTrack
           ? null
           : () => _run(() async {
               final delta = (forward ? seconds : -seconds) * 1000;
@@ -523,7 +524,9 @@ class _PlayerPageState extends State<PlayerPage> {
       tooltip: context.croonText(music ? "上一首" : "上一章"),
       color: Colors.white,
       disabledColor: Colors.white38,
-      onPressed: s.canSkipTrack(-1) ? () => _run(() => s.skipTrack(-1)) : null,
+      onPressed: !s.opening && s.canSkipTrack(-1)
+          ? () => _run(() => s.skipTrack(-1))
+          : null,
       icon: const Icon(Icons.skip_previous_rounded),
       iconSize: 29,
     );
@@ -555,7 +558,9 @@ class _PlayerPageState extends State<PlayerPage> {
       tooltip: context.croonText(music ? "下一首" : "下一章"),
       color: Colors.white,
       disabledColor: Colors.white38,
-      onPressed: s.canSkipTrack(1) ? () => _run(() => s.skipTrack(1)) : null,
+      onPressed: !s.opening && s.canSkipTrack(1)
+          ? () => _run(() => s.skipTrack(1))
+          : null,
       icon: const Icon(Icons.skip_next_rounded),
       iconSize: 29,
     );
@@ -574,7 +579,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 tooltip: context.croonText(music ? "播放队列" : "章节目录"),
                 color: Colors.white,
                 icon: const Icon(Icons.format_list_bulleted_rounded),
-                onPressed: () => _queue(music),
+                onPressed: s.opening ? null : () => _queue(music),
               ),
             ),
           ),
@@ -583,7 +588,14 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _controls(Work work, Track? track, bool music) {
-    final details = music ? s.musicCaption : s.currentChapterLabel(context);
+    final details = s.opening
+        ? [
+            work.author,
+            if (music) work.title,
+          ].where((value) => value.isNotEmpty).join(' · ')
+        : music
+        ? s.musicCaption
+        : s.currentChapterLabel(context);
     final immersive = _immersive;
     final alignment = immersive ? TextAlign.start : TextAlign.center;
     return Column(
@@ -648,7 +660,7 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
         const SizedBox(height: 8),
-        _tools(music),
+        if (!s.opening) _tools(music),
       ],
     );
   }
@@ -670,8 +682,8 @@ class _PlayerPageState extends State<PlayerPage> {
           work: work,
           size: width,
           offline: s.offline,
-          trackCoverId: music ? s.musicCoverId : null,
-          coverHash: music ? s.musicCoverHash : null,
+          trackCoverId: music ? s.displayedCoverId : null,
+          coverHash: music ? s.displayedCoverHash : null,
         ),
         if (music && _showLyrics) ...[
           _lyricsGlass(borderRadius: BorderRadius.circular(10)),
@@ -709,9 +721,11 @@ class _PlayerPageState extends State<PlayerPage> {
     ),
     child: LyricsView(
       key: ValueKey(track?.id),
-      lyrics: s.lyrics,
-      position: _position.value,
-      onSeek: (duration) => _run(() => s.seekTo(duration)),
+      lyrics: s.displayedLyrics,
+      position: s.opening || s.switchingTrack ? Duration.zero : _position.value,
+      onSeek: (duration) {
+        if (!s.opening && !s.switchingTrack) _run(() => s.seekTo(duration));
+      },
     ),
   );
 
@@ -746,8 +760,8 @@ class _PlayerPageState extends State<PlayerPage> {
                     work: work,
                     size: constraints.maxWidth,
                     offline: s.offline,
-                    trackCoverId: music ? s.musicCoverId : null,
-                    coverHash: music ? s.musicCoverHash : null,
+                    trackCoverId: music ? s.displayedCoverId : null,
+                    coverHash: music ? s.displayedCoverHash : null,
                     edgeToEdge: true,
                   ),
                 ),
@@ -803,22 +817,13 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _changes,
     builder: (context, _) {
-      final work = s.currentWork;
-      if (s.opening) {
-        return Scaffold(
-          appBar: AppBar(),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            child: _AudioPlaybackBar(state: s, loadingOnly: true),
-          ),
-        );
-      }
+      final work = s.openingWork ?? s.currentWork;
       if (work == null) {
         return Scaffold(
           body: Center(child: Text(context.croonText("没有播放中的作品"))),
         );
       }
-      final track = s.currentTrack;
+      final track = s.opening ? s.openingTrack : s.currentTrack;
       final music = work.contentType == 'music';
       final immersive = _immersive;
       final page = Scaffold(
@@ -888,7 +893,9 @@ class _PlayerPageState extends State<PlayerPage> {
                       children: [
                         _timeline(
                           track,
-                          s.player.duration ??
+                          (!s.opening && !s.switchingTrack
+                                  ? s.player.duration
+                                  : null) ??
                               Duration(milliseconds: track?.durationMs ?? 0),
                           music,
                         ),

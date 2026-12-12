@@ -16,13 +16,18 @@ const coverCacheMaxAge = Duration(days: 90);
 
 Widget coverImage({
   required String url,
+  required String scope,
+  bool cacheOnly = false,
   required Map<String, String> headers,
   required Widget Function() fallback,
   int? cacheWidth,
   BoxFit fit = BoxFit.cover,
   int? workId,
 }) => _DiskCover(
+  key: ValueKey((url, scope, cacheOnly)),
   url: url,
+  scope: scope,
+  cacheOnly: cacheOnly,
   headers: headers,
   fallback: fallback,
   cacheWidth: cacheWidth,
@@ -30,21 +35,26 @@ Widget coverImage({
   workId: workId,
 );
 
-Future<void> forgetCoverWork(int workId) async =>
-    (await _CoverCache.open())?.forgetWork(workId);
+String _scopeKey(String scope) => '${sha256.convert(utf8.encode(scope))}|';
 
-Future<void> forgetCoverTrack(int trackId) async =>
-    (await _CoverCache.open())?.forget('track:$trackId');
+Future<void> forgetCoverWork(String scope, int workId) async =>
+    (await _CoverCache.open())?.discard(
+      (key, entry) => key.startsWith(_scopeKey(scope)) && entry.work == workId,
+    );
+
+Future<void> forgetCoverTrack(String scope, int trackId) async =>
+    (await _CoverCache.open())?.discard(
+      (key, _) => key.startsWith('${_scopeKey(scope)}track:$trackId|'),
+    );
 
 Future<void> invalidateCover({
+  required String scope,
   required String entity,
   required String hash,
-}) async {
-  final cache = await _CoverCache.open();
-  final entry = cache?.entries[entity];
-  if (cache == null || entry == null || entry.hash == hash) return;
-  await cache.forget(entity);
-}
+}) async => (await _CoverCache.open())?.discard(
+  (key, entry) =>
+      key.startsWith('${_scopeKey(scope)}$entity|') && entry.hash != hash,
+);
 
 Future<void> clearCoverCache() async => (await _CoverCache.open())?.clear();
 
@@ -163,22 +173,13 @@ class _CoverCache {
     return file;
   }
 
-  Future<void> forget(String key) async {
-    final entry = entries.remove(key);
-    if (entry != null) await _delete(entry.name);
-    await _flush();
-  }
-
-  Future<void> forgetWork(int workId) async {
+  Future<void> discard(bool Function(String, _Entry) matches) async {
     final doomed = entries.entries
-        .where(
-          (item) => item.key == 'work:$workId' || item.value.work == workId,
-        )
-        .map((item) => item.key)
+        .where((item) => matches(item.key, item.value))
         .toList();
-    for (final key in doomed) {
-      final entry = entries.remove(key);
-      if (entry != null) await _delete(entry.name);
+    for (final item in doomed) {
+      entries.remove(item.key);
+      await _delete(item.value.name);
     }
     if (doomed.isNotEmpty) await _flush();
   }
@@ -257,7 +258,10 @@ class _CoverCache {
 
 class _DiskCover extends StatefulWidget {
   const _DiskCover({
+    super.key,
     required this.url,
+    required this.scope,
+    required this.cacheOnly,
     required this.headers,
     required this.fallback,
     required this.cacheWidth,
@@ -265,7 +269,8 @@ class _DiskCover extends StatefulWidget {
     required this.workId,
   });
 
-  final String url;
+  final String url, scope;
+  final bool cacheOnly;
   final Map<String, String> headers;
   final Widget Function() fallback;
   final int? cacheWidth;
@@ -286,7 +291,7 @@ class _DiskCoverState extends State<_DiskCover> {
 
   /// 作品封面按作品归类，单曲封面按歌曲归类，顺带记住所属作品，
   /// 这样整本书被删时能一起清干净。
-  String get _key {
+  String get _entity {
     final match = _coverPath.firstMatch(_uri.path);
     if (match == null) {
       return 'url:${md5.convert(utf8.encode(widget.url))}';
@@ -294,19 +299,35 @@ class _DiskCoverState extends State<_DiskCover> {
     return '${match.group(1) == 'works' ? 'work' : 'track'}:${match.group(2)}';
   }
 
+  static final _downloads = <String, Future<File?>>{};
+
   Future<File?> _load() async {
     final cache = await _CoverCache.open();
     if (cache == null) return null;
-    final hit = await cache.lookup(_key);
+    final entity = _entity;
+    final hash = _hash;
+    final key = '${_scopeKey(widget.scope)}$entity|$hash';
+    final hit = await cache.lookup(key);
     if (hit != null) return hit;
+    if (hash.isNotEmpty && cache.entries[entity]?.hash == hash) {
+      final legacy = await cache.lookup(entity);
+      if (legacy != null) return legacy;
+    }
+    if (widget.cacheOnly) return null;
+    return _downloads.putIfAbsent(
+      key,
+      () => _download(cache, key).whenComplete(() => _downloads.remove(key)),
+    );
+  }
 
+  Future<File?> _download(_CoverCache cache, String key) async {
     try {
       final response = await http
           .get(_uri, headers: widget.headers)
           .timeout(const Duration(seconds: 20));
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
       return await cache.save(
-        _key,
+        key,
         _hash,
         widget.workId ?? 0,
         response.bodyBytes,
@@ -340,7 +361,7 @@ class _DiskCoverState extends State<_DiskCover> {
       if (snapshot.connectionState != ConnectionState.done) {
         return widget.fallback();
       }
-      return _network();
+      return widget.cacheOnly ? widget.fallback() : _network();
     },
   );
 }

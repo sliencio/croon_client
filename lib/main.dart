@@ -378,7 +378,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   }
 
   Future<void> showPlayer() async {
-    if (s.currentWork != null) {
+    if (s.opening || s.currentWork != null) {
       await Navigator.push(
         context,
         MaterialPageRoute<void>(builder: (_) => PlayerPage(state: s)),
@@ -641,10 +641,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   );
 
   Widget home() {
-    final recent = s.recent[contentType];
+    final recent = s.homeRecent(contentType);
     final latest = recent?.work;
     final song = recent?.song;
     final music = contentType == 'music';
+    final selectedSong = song != null &&
+        (s.opening ? s.openingTrack?.id == song.id : s.currentSongId == song.id);
     final homeSongPlaying = song != null &&
         s.currentSongId == song.id &&
         (s.player.playing || s.waitingForPlayback);
@@ -714,8 +716,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   api: s.api,
                   work: latest,
                   size: 68,
-                  trackCoverId: song?.trackCover == true ? song!.id : null,
-                  coverHash: song?.trackCover == true ? song!.coverHash : null,
+                  trackCoverId: selectedSong
+                      ? s.displayedCoverId
+                      : song?.trackCover == true ? song!.id : null,
+                  coverHash: selectedSong ? s.displayedCoverHash : song?.coverHash,
+                  offline: s.offline,
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -748,8 +753,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                   IconButton(
                     tooltip: context.croonText(homeSongPlaying ? "暂停" : "播放"),
                     color: context.colors.onPrimary,
-                    icon: Icon(homeSongPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                    onPressed: () async {
+                    icon: selectedSong && s.loadingPlayback
+                        ? const _PlaybackSpinner()
+                        : Icon(homeSongPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                    onPressed: selectedSong && s.loadingPlayback ? null : () async {
                       try {
                         if (s.currentSongId == song.id) {
                           await s.togglePlayback();
@@ -2161,8 +2168,9 @@ class _AudioPlaybackBar extends StatelessWidget {
                         api: state.api,
                         work: work,
                         size: 44,
-                        trackCoverId: state.opening ? null : state.musicCoverId,
-                        coverHash: state.opening ? null : state.musicCoverHash,
+                        trackCoverId: music ? state.displayedCoverId : null,
+                        coverHash: music ? state.displayedCoverHash : null,
+                        offline: state.offline,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -2376,9 +2384,7 @@ class WorkCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fraction = progress;
-    final artwork = offline
-        ? _placeholder()
-        : trackCoverId == null
+    final artwork = trackCoverId == null
         ? _workArtwork(context)
         : _image(
             context,
@@ -2467,6 +2473,8 @@ class WorkCover extends StatelessWidget {
   ) => coverImage(
     url: api.uri(path, hash.isEmpty ? null : {'v': hash}).toString(),
     headers: api.authorization,
+    scope: api.cacheIdentity,
+    cacheOnly: offline,
     fit: BoxFit.cover,
     fallback: fallback,
     workId: work.id,
@@ -2863,6 +2871,11 @@ class _WorkPageState extends State<WorkPage> {
   Future<void> play([int? id]) async {
     if (_starting) return;
     setState(() => _starting = true);
+    final navigator = Navigator.of(context);
+    final route = MaterialPageRoute<void>(
+      builder: (_) => PlayerPage(state: widget.state),
+    );
+    final shown = navigator.push(route);
     try {
       await widget.state.openWork(
         _work,
@@ -2871,20 +2884,17 @@ class _WorkPageState extends State<WorkPage> {
       );
       if (!mounted) return;
       if (widget.state.tracks.isEmpty) {
+        if (route.isActive) navigator.removeRoute(route);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(context.croonText("该作品没有音轨"))));
         return;
       }
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => PlayerPage(state: widget.state),
-        ),
-      );
+      await shown;
       await widget.state.saveProgress();
       await widget.state.refresh();
     } catch (e) {
+      if (route.isActive) navigator.removeRoute(route);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.croonText("播放失败：{0}", [e]))),
@@ -3696,12 +3706,15 @@ class _SongListPageState extends State<SongListPage> {
       await onPlay(songs, index);
       return;
     }
-    await state.openSongs(songs, index);
-    if (mounted) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => PlayerPage(state: state)),
-      );
+    final navigator = Navigator.of(context);
+    final route = MaterialPageRoute<void>(builder: (_) => PlayerPage(state: state));
+    final shown = navigator.push(route);
+    try {
+      await state.openSongs(songs, index);
+      await shown;
+    } catch (_) {
+      if (route.isActive) navigator.removeRoute(route);
+      rethrow;
     }
   });
 

@@ -49,7 +49,11 @@ class LibrarySync {
       final rows = data['changes'] as List? ?? const [];
       for (final row in rows) {
         if (row is Map) {
-          await _apply(Map<String, dynamic>.from(row), cache);
+          await _apply(
+            Map<String, dynamic>.from(row),
+            api.cacheIdentity,
+            cache,
+          );
         }
       }
       final next = (data['next_seq'] as num?)?.toInt() ?? since;
@@ -72,6 +76,7 @@ class LibrarySync {
 
   static Future<void> _apply(
     Map<String, dynamic> change,
+    String scope,
     AudioCache? cache,
   ) async {
     final entity = change['entity'] as String? ?? '';
@@ -83,20 +88,20 @@ class LibrarySync {
 
     if (entity == 'work') {
       if (kind == 'delete') {
-        await forgetCoverWork(id);
+        await forgetCoverWork(scope, id);
         if (workId > 0) await cache?.removeWork(workId);
       } else if (hash.isNotEmpty) {
-        await invalidateCover(entity: 'work:$id', hash: hash);
+        await invalidateCover(scope: scope, entity: 'work:$id', hash: hash);
       }
       return;
     }
 
     if (entity == 'track') {
       if (kind == 'delete') {
-        await forgetCoverTrack(id);
+        await forgetCoverTrack(scope, id);
         await cache?.remove(id);
       } else if (hash.isNotEmpty) {
-        await invalidateCover(entity: 'track:$id', hash: hash);
+        await invalidateCover(scope: scope, entity: 'track:$id', hash: hash);
       }
     }
   }
