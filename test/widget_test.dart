@@ -1064,7 +1064,7 @@ void main() {
         (widget) => widget is Material && widget.color == selectedColor,
       ),
     );
-    expect(tester.getSize(capsule).width, 56);
+    expect(tester.getSize(capsule).width, 50);
     final playlist = find.text('通勤歌单');
     final route = ModalRoute.of(tester.element(playlist));
     await tester.tap(playlist);

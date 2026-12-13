@@ -1179,13 +1179,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         ('playlists', "歌单"),
       ])
         Flexible(
-          fit: compact ? FlexFit.tight : FlexFit.loose,
           child: Center(
             widthFactor: 1,
             child: Tooltip(
               message: context.croonText(tab.$2),
               child: SizedBox(
-                width: compact ? 56 : 64,
+                width: compact ? 50 : 56,
                 height: 30,
                 child: Semantics(
                   selected: musicView == tab.$1,
