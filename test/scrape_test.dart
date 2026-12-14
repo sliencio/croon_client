@@ -54,6 +54,16 @@ void main() {
       'title': title,
       'summary': summary,
     });
+    for (final (raw, title, voice) in [
+      ('三体-王明军', '三体', '王明军'),
+      ('大奉打更人 -头陀渊', '大奉打更人', '头陀渊'),
+      ('盗墓笔记2之秦岭神树-周建龙', '盗墓笔记2之秦岭神树', '周建龙'),
+      ('盗墓笔记2-秦岭神树', '盗墓笔记2-秦岭神树', ''),
+    ]) {
+      final item = book(raw, '');
+      expect(item.displayTitle, title);
+      expect(item.narrator, voice);
+    }
     final novel = book('凡人修仙传 -姜广涛', '忘语原著，《凡人修仙传》精品有声剧');
     expect(novel.author, '忘语');
     expect(novel.narrator, '姜广涛');

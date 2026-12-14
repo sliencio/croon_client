@@ -1966,7 +1966,7 @@ void main() {
     },
   );
   testWidgets(
-    'audiobook player shows book - narrator and chapter, not file names',
+    '有声书播放器只显示书名和章节',
     (tester) async {
       final work = Work.fromJson({
         ..._work('audiobook').toJson(),
@@ -1996,7 +1996,8 @@ void main() {
             ..trackIndex = 0;
       await tester.pumpWidget(_PlayerFixture(state));
       await tester.pumpAndSettle();
-      expect(find.text('${shortTitle(work.title)} - 林间'), findsOneWidget);
+      expect(find.text(work.displayTitle), findsOneWidget);
+      expect(find.textContaining(' - 林间'), findsNothing);
       expect(find.text('第 3/120 集'), findsOneWidget);
       expect(find.textContaining('003_回目'), findsNothing);
       await tester.tap(find.text('章节目录'));

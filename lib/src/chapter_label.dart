@@ -49,12 +49,6 @@ String shortTitle(String title) {
 String bookName(Work work) =>
     work.contentType == 'music' ? work.title : shortTitle(work.title);
 
-/// "书名 - 演播", leaving out the narrator when there is none.
-String bookLine(Work work) => [
-  bookName(work),
-  work.narrator,
-].where((v) => v.trim().isNotEmpty).join(' - ');
-
 extension CurrentChapter on ClientState {
   /// "第 3/120 集" for the track being played, or '' when none is loaded.
   String currentChapterLabel(BuildContext context) {

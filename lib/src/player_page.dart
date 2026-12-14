@@ -622,7 +622,7 @@ class _PlayerPageState extends State<PlayerPage> {
           : CrossAxisAlignment.center,
       children: [
         Text(
-          music ? track?.title ?? work.title : bookLine(work),
+          music ? track?.title ?? work.title : work.displayTitle,
           textAlign: alignment,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,

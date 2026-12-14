@@ -69,6 +69,7 @@ class BookMetadata {
           edition == null &&
           voice.isEmpty &&
           _han.hasMatch(suffix[1]!) &&
+          !RegExp(r'[0-9]$').hasMatch(suffix[1]!.trim()) &&
           _shortName.hasMatch(people) &&
           people != writer;
       final groupVoice =
