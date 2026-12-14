@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -352,6 +353,7 @@ void main() {
               'remember_token': 'remembered-device',
               'member': {'id': 1, 'handle': 'reader'},
             },
+            '/about' => {'version': '1.2.3'},
             _ => <String, Object>{},
           };
           return http.Response(jsonEncode(payload), 200);
@@ -407,6 +409,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(brightness(), Brightness.dark);
 
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    PackageInfo.setMockInitialValues(
+      appName: '沐声',
+      packageName: 'croon',
+      version: '4.5.6',
+      buildNumber: '27',
+      buildSignature: '',
+    );
+    final about = find.text('关于');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -420));
+    await tester.pumpAndSettle();
+    await tester.tap(about);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, '4.5.6'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '1.2.3'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     final account = find.text('切换账号');

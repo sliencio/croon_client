@@ -1325,6 +1325,7 @@ class _AboutPage extends StatefulWidget {
 }
 
 class _AboutPageState extends State<_AboutPage> {
+  late final Future<PackageInfo> _clientInfo = PackageInfo.fromPlatform();
   late final Future<Map<String, dynamic>> _serverInfo = widget.api.get(
     '/about',
   );
@@ -1340,10 +1341,17 @@ class _AboutPageState extends State<_AboutPage> {
           children: [
             Text('沐声', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 16),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(context.croonText("客户端版本")),
-              subtitle: const Text('0.2.9'),
+            FutureBuilder<PackageInfo>(
+              future: _clientInfo,
+              builder: (context, info) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.croonText("客户端版本")),
+                subtitle: Text(
+                  info.connectionState != ConnectionState.done
+                      ? context.croonText("正在加载…")
+                      : info.data?.version ?? context.croonText("无法获取"),
+                ),
+              ),
             ),
             FutureBuilder<Map<String, dynamic>>(
               future: _serverInfo,
