@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'book_credits.dart';
 import 'client_state.dart';
 import 'localization.dart';
 import 'scrape.dart';
@@ -703,10 +704,8 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final candidate = _candidates[index];
-                        final credit = [
-                          candidate.author,
-                          candidate.narrator,
-                        ].where((x) => x.isNotEmpty).join(' · ');
+                        final hasCredit = candidate.author.trim().isNotEmpty ||
+                            candidate.narrator.trim().isNotEmpty;
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: _ScrapeCandidateCover(candidate.coverUrl),
@@ -715,13 +714,31 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: Text(
-                            [
-                              if (credit.isNotEmpty) credit,
-                              if (candidate.plugin.isNotEmpty) candidate.plugin,
-                            ].join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (hasCredit)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  child: BookCredits(
+                                    author: candidate.author,
+                                    narrator: candidate.narrator,
+                                  ),
+                                ),
+                              if (candidate.summary.trim().isNotEmpty)
+                                Text(
+                                  candidate.summary.trim(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              if (candidate.plugin.isNotEmpty)
+                                Text(
+                                  candidate.plugin,
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
                           ),
                           trailing: _applying == index
                               ? const SizedBox.square(

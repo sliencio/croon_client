@@ -595,6 +595,8 @@ void main() {
   testWidgets('applied scrape shows the selected cover in the work header', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     const url = 'https://provider.invalid/selected.png';
     const imageProvider = NetworkImage(url);
     final recorder = ui.PictureRecorder();
@@ -616,13 +618,22 @@ void main() {
       payload: (request) => switch (request.path) {
         '/works/1/scrape' => {
           'candidates': [
-            {'title': '候选版本', 'cover_url': url},
+            {
+              'title': '候选版本',
+              'author': '今何在',
+              'narrator': '热剧场',
+              'summary': '作品简介',
+              'cover_url': url,
+            },
           ],
         },
         '/works/1/scrape/apply' => {
           ...book.toJson(),
           'cover_path': 'covers/1.png',
           'cover_hash': 'saved-cover',
+          'author': '今何在',
+          'narrator': '热剧场',
+          'track_count': 20,
         },
         _ => {},
       },
@@ -638,10 +649,17 @@ void main() {
     );
     await tester.tap(find.byTooltip('刮削'));
     await tester.pumpAndSettle();
+    expect(find.byTooltip('作者 · 今何在'), findsOneWidget);
+    expect(find.byTooltip('演播 · 热剧场'), findsOneWidget);
+    expect(find.text('作品简介'), findsOneWidget);
     await tester.tap(find.text('候选版本'));
     await tester.pumpAndSettle();
     final header = find.byType(WorkCover);
     expect(tester.widget<WorkCover>(header).work.coverHash, 'saved-cover');
+    expect(find.byTooltip('作者 · 今何在'), findsOneWidget);
+    expect(find.byTooltip('演播 · 热剧场'), findsOneWidget);
+    expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
+    expect(find.text('20 章节'), findsOneWidget);
     final art = find.descendant(of: header, matching: find.byType(RawImage));
     expect(
       tester.widgetList<RawImage>(art).any((img) => img.image?.width == 7),

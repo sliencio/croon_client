@@ -110,6 +110,9 @@ void main() {
         expect(request.url.path, '/works/7/scrape/apply');
         final body = jsonDecode(request.body) as Map;
         expect(body['replace_metadata'], isTrue);
+        expect(body['author'], '刘慈欣');
+        expect(body['narrator'], '有声社');
+        expect(body['summary'], '简介');
         expect(body['cover_url'], 'https://example.com/c.jpg');
         return _json({
           'id': 7,
@@ -126,7 +129,9 @@ void main() {
       7,
       ScrapeCandidate.fromJson({
         'title': '三体',
+        'author': '刘慈欣',
         'narrator': '有声社',
+        'summary': '简介',
         'cover_url': 'https://example.com/c.jpg',
       }),
     );

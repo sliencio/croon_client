@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'src/api.dart';
 import 'src/audio_cache.dart';
 import 'src/client_state.dart';
+import 'src/book_credits.dart';
 import 'src/cache_page.dart';
 import 'src/chapter_label.dart';
 import 'src/chapter_playback.dart';
@@ -3339,6 +3340,9 @@ class _WorkPageState extends State<WorkPage> {
       final book = w.contentType == 'audiobook';
       final selecting = !s.offline && _selection.active;
       final searching = book && _chapterQuery.isNotEmpty;
+      final trackCount = !_remoteTracks && !_tracksLoading && _tracks.isNotEmpty
+          ? _tracks.length
+          : w.trackCount;
       final visibleTracks = searching
           ? [?_chapterResult]
           : _tracks;
@@ -3414,20 +3418,29 @@ class _WorkPageState extends State<WorkPage> {
                       const SizedBox(height: 18),
                       Text(
                         w.title,
+                        textAlign: book ? TextAlign.center : TextAlign.start,
                         style: const TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      Text(
-                        [
-                          w.author,
-                          w.narrator,
-                        ].where((x) => x.isNotEmpty).join(' · '),
-                        style: TextStyle(
-                          color: context.colors.onSurfaceVariant,
+                      if (book) ...[
+                        const SizedBox(height: 10),
+                        BookCredits(
+                          author: w.author,
+                          narrator: w.narrator,
+                          chapters: trackCount,
                         ),
-                      ),
+                      ] else
+                        Text(
+                          [
+                            w.author,
+                            w.narrator,
+                          ].where((x) => x.isNotEmpty).join(' · '),
+                          style: TextStyle(
+                            color: context.colors.onSurfaceVariant,
+                          ),
+                        ),
                       const SizedBox(height: 14),
                       _workActions(book, max(0.0, box.maxWidth - 48)),
                       if (!s.offline)
@@ -3462,7 +3475,9 @@ class _WorkPageState extends State<WorkPage> {
                         const SizedBox(height: 24),
                       ],
                       Text(
-                        '${w.contentType == 'music' ? context.croonText("歌曲") : context.croonText("章节")} · ${!_remoteTracks && !_tracksLoading && _tracks.isNotEmpty ? _tracks.length : w.trackCount}',
+                        book
+                            ? context.croonText("章节")
+                            : '${context.croonText("歌曲")} · $trackCount',
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
