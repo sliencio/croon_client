@@ -1909,7 +1909,7 @@ void main() {
       await tester.tap(find.byTooltip('更多'));
       await tester.pumpAndSettle();
       expect(find.text('收听历史'), findsOneWidget);
-      expect(find.text('书签'), findsNothing);
+      expect(find.text('书签'), findsOneWidget);
       await tester.tap(find.text('播放设置'));
       await tester.pumpAndSettle();
       final inputs = find.byType(TextFormField);

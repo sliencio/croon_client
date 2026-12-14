@@ -31,6 +31,23 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     }
 
+    // 应用内更新：用 NSWorkspace 打开下载好的安装包（沙箱下比 Process 可靠）。
+    FlutterMethodChannel(
+      name: "croon/updater",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    ).setMethodCallHandler { call, result in
+      guard call.method == "openPath",
+            let args = call.arguments as? [String: Any],
+            let path = args["path"] as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let opened = NSWorkspace.shared.open(URL(fileURLWithPath: path))
+      opened ? result(nil) : result(
+        FlutterError(code: "open_failed", message: "could not open installer", details: nil)
+      )
+    }
+
     super.awakeFromNib()
   }
 }

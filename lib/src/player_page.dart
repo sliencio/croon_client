@@ -8,7 +8,7 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-enum _PlayerAction { settings }
+enum _PlayerAction { settings, bookmarks }
 
 class _PlayerPageState extends State<PlayerPage> {
   static const _immersiveSurface = Color(0xff14231f);
@@ -413,6 +413,17 @@ class _PlayerPageState extends State<PlayerPage> {
             onTap: _history,
           ),
       ],
+    );
+  }
+
+  /// 打开当前作品的书签页，可在里面编辑书签内容。
+  void _openBookmarks() {
+    final work = s.currentWork;
+    if (work == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BookmarksPage(state: s, work: work),
+      ),
     );
   }
 
@@ -883,11 +894,22 @@ class _PlayerPageState extends State<PlayerPage> {
               PopupMenuButton<_PlayerAction>(
                 tooltip: context.croonText("更多"),
                 icon: const Icon(Icons.more_vert),
-                onSelected: (_) => _playbackSettings(),
+                onSelected: (action) {
+                  switch (action) {
+                    case _PlayerAction.settings:
+                      _playbackSettings();
+                    case _PlayerAction.bookmarks:
+                      _openBookmarks();
+                  }
+                },
                 itemBuilder: (_) => [
                   PopupMenuItem(
                     value: _PlayerAction.settings,
                     child: Text(context.croonText("播放设置")),
+                  ),
+                  PopupMenuItem(
+                    value: _PlayerAction.bookmarks,
+                    child: Text(context.croonText("书签")),
                   ),
                 ],
               ),

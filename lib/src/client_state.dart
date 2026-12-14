@@ -2421,7 +2421,7 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> addBookmark() async {
+  Future<void> addBookmark({String note = ''}) async {
     if (currentWork == null || currentTrack == null) return;
     await api.request(
       'POST',
@@ -2429,7 +2429,7 @@ class ClientState extends ChangeNotifier {
       body: {
         'track_id': currentTrack!.id,
         'offset_ms': player.position.inMilliseconds,
-        'note': '',
+        'note': note,
       },
     );
   }

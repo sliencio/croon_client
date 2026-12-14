@@ -756,7 +756,8 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), 'password');
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('reader'), findsOneWidget);
+    expect(find.textContaining('欢迎回来'), findsOneWidget);
+    expect(find.textContaining('沐声，'), findsOneWidget);
     await tester.tap(find.widgetWithText(OutlinedButton, '搜索作品、作者、演播者'));
     await tester.pumpAndSettle();
     final search = find.byType(TextField);
@@ -1383,7 +1384,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
     await tester.tap(find.text('first.example'));
     await tester.pumpAndSettle();
-    expect(find.text('你好，first.example'), findsOneWidget);
+    expect(find.textContaining('欢迎回来'), findsOneWidget);
     expect(restoredHosts, ['first.example']);
   });
   test('收藏列表按服务端分页读取', () async {

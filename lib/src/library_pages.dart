@@ -1366,6 +1366,18 @@ class _AboutPageState extends State<_AboutPage> {
                 ),
               ),
             ),
+            if (Updater.supported)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.system_update_alt),
+                title: Text(context.croonText("检查更新")),
+                subtitle: Text(context.croonText("从官方 Release 下载并覆盖安装")),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const UpdateDialog(),
+                ),
+              ),
             const SizedBox(height: 16),
             Text(
               context.croonText(

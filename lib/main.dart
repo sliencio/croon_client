@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show max, min;
+import 'dart:math' show Random, max, min;
 import 'dart:ui' show ImageFilter;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart'
@@ -28,6 +28,7 @@ import 'src/podcast_playback.dart';
 import 'src/scrape_pages.dart';
 import 'src/scroll_top_title.dart';
 import 'src/saved_session.dart';
+import 'src/updater.dart';
 import 'src/localization.dart';
 import 'src/media_search.dart';
 
@@ -311,6 +312,25 @@ const _mediaLabels = {'audiobook': '有声书', 'music': '音乐', 'podcast': '�
 class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   static const _mediaKey = 'croon.enabled_media';
   final _enabled = ValueNotifier(_mediaLabels.keys.toSet());
+
+  /// 首页随机文案，整个会话内保持不变，避免每次重建都跳变。
+  static const _homeTaglines = [
+    "沐声，听见喜欢。",
+    "沐声，戴上耳机，放松一下。",
+    "沐声，给心情放个假。",
+  ];
+  final _homeTagline = _homeTaglines[Random().nextInt(_homeTaglines.length)];
+
+  /// 与服务端 `homeGreeting()` 相同的分段，保证两端一致。
+  String _homeGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 5 || hour >= 23) return context.croonText("晚上好");
+    if (hour < 11) return context.croonText("早上好");
+    if (hour < 13) return context.croonText("中午好");
+    if (hour < 18) return context.croonText("下午好");
+    return context.croonText("晚上好");
+  }
+
   bool get _podcastOnly =>
       _enabled.value.length == 1 && _enabled.value.contains('podcast');
 
@@ -773,14 +793,12 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         (s.player.playing || s.waitingForPlayback);
     final main = <Widget>[
       Text(
-        context.croonText("你好，{0}", [
-          s.api.member?['display_name'] ?? s.api.member?['handle'] ?? '',
-        ]),
-        style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+        context.croonText("{0}，欢迎回来", [_homeGreeting()]),
+        style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: 4),
       Text(
-        context.croonText("让喜欢的声音，陪伴今天。"),
+        context.croonText(_homeTagline),
         style: TextStyle(color: context.colors.onSurfaceVariant),
       ),
       const SizedBox(height: 16),
@@ -938,6 +956,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(24),
         children: [
           ...main,
+          const SizedBox(height: 22),
+          ...recents,
           if (!music && s.seriesSuggestions.isNotEmpty) ...[
             const SizedBox(height: 22),
             Text(
@@ -965,8 +985,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           ],
           const SizedBox(height: 22),
           ...stats,
-          const SizedBox(height: 22),
-          ...recents,
         ],
       ),
     );
@@ -3873,10 +3891,91 @@ class _BookmarksPageState extends State<BookmarksPage> {
     load();
   }
 
+  /// 添加书签前先填备注，确认后才写入。
+  Future<void> _add() async {
+    final note = await _noteDialog(title: "添加书签");
+    if (note == null) return;
+    try {
+      await widget.state.addBookmark(note: note);
+      if (mounted) setState(load);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.croonText("保存失败：{0}", ['$error'])),
+        ),
+      );
+    }
+  }
+
+  /// 编辑书签备注；位置本身保持不动。
+  Future<void> _edit(Map<String, dynamic> bookmark) async {
+    final note = await _noteDialog(
+      title: "编辑书签",
+      initial: '${bookmark['note'] ?? ''}',
+    );
+    if (note == null) return;
+    try {
+      await widget.state.api.request(
+        'PATCH',
+        '/bookmarks/${bookmark['id']}',
+        body: {'note': note},
+      );
+      if (mounted) setState(load);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.croonText("保存失败：{0}", ['$error'])),
+        ),
+      );
+    }
+  }
+
+  /// 备注弹窗；取消返回 null，保存返回填写的内容。
+  Future<String?> _noteDialog({required String title, String initial = ''}) {
+    final controller = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.croonText(title)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 5,
+          decoration: InputDecoration(
+            labelText: context.croonText("备注"),
+            hintText: context.croonText("写下这一段的印象或提示"),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.croonText("取消")),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(context.croonText("保存")),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: ScrollTopTitle(context.croonText("书签"), controller: _scroll),
+      actions: [
+        if (widget.work != null &&
+            widget.work!.id == widget.state.currentWork?.id)
+          IconButton(
+            tooltip: context.croonText("添加书签"),
+            icon: const Icon(Icons.bookmark_add_outlined),
+            onPressed: _add,
+          ),
+      ],
     ),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: future,
@@ -3932,26 +4031,38 @@ class _BookmarksPageState extends State<BookmarksPage> {
                     ]),
                   ),
                   subtitle: Text('${b['note'] ?? ''}'),
-                  trailing: IconButton(
-                    tooltip: context.croonText("删除书签"),
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      try {
-                        await widget.state.api.request(
-                          'DELETE',
-                          '/bookmarks/${b['id']}',
-                        );
-                        setState(load);
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(context.croonText("删除失败：{0}", [e])),
-                            ),
-                          );
-                        }
-                      }
-                    },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: context.croonText("编辑"),
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: () => _edit(b),
+                      ),
+                      IconButton(
+                        tooltip: context.croonText("删除书签"),
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          try {
+                            await widget.state.api.request(
+                              'DELETE',
+                              '/bookmarks/${b['id']}',
+                            );
+                            setState(load);
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    context.croonText("删除失败：{0}", [e]),
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    ],
                   ),
                   onTap: () async {
                     try {
