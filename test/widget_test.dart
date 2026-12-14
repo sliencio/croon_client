@@ -633,6 +633,9 @@ void main() {
             });
           }
           data = {'sources': sources};
+        case '/library/sources/3/scan':
+          expect(request.url.queryParameters['mode'], 'full');
+          data = {'works': 1, 'tracks': 2, 'skipped': 0};
         case '/library/sources/3/schedule':
           if (request.method == 'PUT') {
             expect(jsonDecode(request.body), {
@@ -837,6 +840,17 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('新媒体源'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await tester.pumpAndSettle();
+    expect(find.text('全量扫描'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('全量扫描'), findsNothing);
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全量扫描'));
+    await tester.pumpAndSettle();
+    expect(requests, contains('POST /library/sources/3/scan'));
     await tester.tap(find.byType(PopupMenuButton<String>).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('定时扫描'));

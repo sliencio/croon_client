@@ -1,6 +1,7 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "全量扫描": "Full scan",
     "周": "Weeks",
     "天": "Days",
     "小时": "Hours",
@@ -3369,6 +3370,7 @@ const croonMessages = <String, Map<String, String>>{
     "顺序播放": "Spielen Sie nacheinander",
   },
   "zh-Hant": {
+    "全量扫描": "全量掃描",
     "周": "週",
     "天": "天",
     "小时": "小時",

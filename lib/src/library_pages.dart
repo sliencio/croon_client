@@ -1494,12 +1494,13 @@ class _SourcesPageState extends State<SourcesPage> {
     }
   }
 
-  Future<void> _scan(int id) async {
+  Future<void> _scan(int id, {bool full = false}) async {
     setState(() => scanning.add(id));
     try {
       final result = await state.api.request(
         'POST',
         '/library/sources/$id/scan',
+        query: full ? {'mode': 'full'} : null,
         timeout: const Duration(minutes: 10),
       );
       await _reload();
@@ -1623,7 +1624,9 @@ class _SourcesPageState extends State<SourcesPage> {
                 tooltip: context.croonText("更多"),
                 enabled: !busy,
                 onSelected: (action) {
-                  if (action == 'schedule') {
+                  if (action == 'full') {
+                    unawaited(_scan(id, full: true));
+                  } else if (action == 'schedule') {
                     unawaited(_schedule(id));
                   } else if (action == 'edit') {
                     unawaited(_edit(source));
@@ -1632,6 +1635,11 @@ class _SourcesPageState extends State<SourcesPage> {
                   }
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'full',
+                    enabled: enabled,
+                    child: Text(context.croonText("全量扫描")),
+                  ),
                   PopupMenuItem(
                     value: 'schedule',
                     child: Text(context.croonText("定时扫描")),
