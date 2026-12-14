@@ -633,6 +633,14 @@ void main() {
             });
           }
           data = {'sources': sources};
+        case '/library/sources/3/schedule':
+          if (request.method == 'PUT') {
+            expect(jsonDecode(request.body), {
+              'interval_minutes': 2880,
+              'auto_scrape': true,
+            });
+          }
+          data = {'interval_minutes': 360, 'auto_scrape': false};
         case '/library/sources/3':
           if (request.method == 'PATCH') {
             sources[1].addAll(jsonDecode(request.body) as Map<String, dynamic>);
@@ -829,6 +837,22 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('新媒体源'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('定时扫描'));
+    await tester.pumpAndSettle();
+    expect(find.text('6'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, '2');
+    await tester.tap(find.text('小时').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('天').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫描后自动增量刮削'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(requests, contains('PUT /library/sources/3/schedule'));
+    expect(find.text('定时扫描设置已保存'), findsOneWidget);
 
     await tester.tap(find.byType(PopupMenuButton<String>).last);
     await tester.pumpAndSettle();

@@ -1395,16 +1395,115 @@ class _SourcesPageState extends State<SourcesPage> {
     await state.refresh();
   }
 
+  Future<void> _schedule(int id) async {
+    final path = '/library/sources/$id/schedule';
+    try {
+      final job = await state.api.get(path);
+      if (!mounted) return;
+      const units = {10080: '周', 1440: '天', 60: '小时', 1: '分钟'};
+      final interval = (job['interval_minutes'] as num).toInt();
+      var enabled = interval > 0;
+      var auto = job['auto_scrape'] == true;
+      final minutes = enabled ? interval : 360;
+      var unit = units.keys.firstWhere((n) => minutes % n == 0);
+      var amount = (minutes ~/ unit).toString();
+      final settings = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) {
+            final value = int.tryParse(amount) ?? 0;
+            final valid = value > 0 && value <= 525600 ~/ unit;
+            return AlertDialog(
+              title: Text(context.croonText("定时扫描")),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(context.croonText("启用定时增量扫描")),
+                    value: enabled,
+                    onChanged: (v) => update(() => enabled = v),
+                  ),
+                  if (enabled) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            initialValue: amount,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: context.croonText("每隔"),
+                              errorText: valid ? null : '1–${525600 ~/ unit}',
+                            ),
+                            onChanged: (v) => update(() => amount = v),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        DropdownButton<int>(
+                          value: unit,
+                          items: [
+                            for (final entry in units.entries)
+                              DropdownMenuItem(
+                                value: entry.key,
+                                child: Text(context.croonText(entry.value)),
+                              ),
+                          ],
+                          onChanged: (v) => update(() => unit = v!),
+                        ),
+                      ],
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.croonText("扫描后自动增量刮削")),
+                      subtitle: Text(
+                        context.croonText("只刮削新增或替换的音频。同类刮削正在运行时，定时任务会顺延。"),
+                      ),
+                      value: auto,
+                      onChanged: (v) => update(() => auto = v),
+                    ),
+                  ],
+                  if (job['last_error']?.toString().isNotEmpty == true)
+                    Text(job['last_error'].toString()),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(context.croonText("取消")),
+                ),
+                FilledButton(
+                  onPressed: enabled && !valid
+                      ? null
+                      : () => Navigator.pop(context, <String, dynamic>{
+                          'interval_minutes': enabled ? value * unit : 0,
+                          'auto_scrape': enabled && auto,
+                        }),
+                  child: Text(context.croonText("保存")),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (settings == null || !mounted) return;
+      await state.api.request('PUT', path, body: settings);
+      _notice("定时扫描设置已保存");
+    } catch (e) {
+      _notice("定时扫描设置失败：{0}", [e]);
+    }
+  }
+
   Future<void> _scan(int id) async {
     setState(() => scanning.add(id));
     try {
-      await state.api.request(
+      final result = await state.api.request(
         'POST',
         '/library/sources/$id/scan',
         timeout: const Duration(minutes: 10),
       );
       await _reload();
-      _notice("扫描完成，媒体库已刷新。");
+      _notice("扫描完成，跳过 {0} 部未变作品。", [result['skipped'] ?? 0]);
     } catch (e) {
       _notice("扫描失败：{0}", [e]);
     } finally {
@@ -1511,7 +1610,7 @@ class _SourcesPageState extends State<SourcesPage> {
             ),
             if (admin) ...[
               IconButton(
-                tooltip: context.croonText("扫描"),
+                tooltip: context.croonText("增量扫描"),
                 onPressed: enabled && !busy ? () => _scan(id) : null,
                 icon: busy
                     ? const SizedBox.square(
@@ -1524,13 +1623,19 @@ class _SourcesPageState extends State<SourcesPage> {
                 tooltip: context.croonText("更多"),
                 enabled: !busy,
                 onSelected: (action) {
-                  if (action == 'edit') {
+                  if (action == 'schedule') {
+                    unawaited(_schedule(id));
+                  } else if (action == 'edit') {
                     unawaited(_edit(source));
                   } else {
                     unawaited(_delete(source));
                   }
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'schedule',
+                    child: Text(context.croonText("定时扫描")),
+                  ),
                   PopupMenuItem(
                     value: 'edit',
                     child: Text(context.croonText("编辑")),

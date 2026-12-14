@@ -58,6 +58,7 @@ class _ScrapePageState extends State<ScrapePage> {
   ScrapeBatch? _batch;
   Timer? _poll;
   bool _loading = true, _starting = false, _failedOnly = false;
+  bool _scanFirst = false;
   String? _error;
 
   bool get _music => _type == 'music';
@@ -155,6 +156,7 @@ class _ScrapePageState extends State<ScrapePage> {
         contentType: _type,
         workId: widget.workId,
         failedOnly: _failedOnly,
+        scanFirst: _scanFirst,
         // 音乐是逐首请求插件，限制并发，避免把插件那边打出限流。
         parallel: _music ? 2 : 1,
       );
@@ -262,7 +264,9 @@ class _ScrapePageState extends State<ScrapePage> {
       batch.failed,
     ]);
     String text;
-    if (batch.running) {
+    if (batch.scanning) {
+      text = context.croonText("正在同步媒体库…");
+    } else if (batch.running) {
       text = _music
           ? context.croonText("{0}/{1} · 同时处理 {2} 项", [
               batch.done,
@@ -280,6 +284,9 @@ class _ScrapePageState extends State<ScrapePage> {
       text = context.croonText("暂无待刮削项目");
     } else {
       text = '${context.croonText("刮削完成")} · $summary';
+    }
+    if (batch.automatic) {
+      text = '${context.croonText("自动增量刮削")} · $text';
     }
     if (batch.skipped > 0) {
       text += ' · ${context.croonText("已跳过 {0} 项", [batch.skipped])}';
@@ -403,6 +410,15 @@ class _ScrapePageState extends State<ScrapePage> {
                       },
               ),
             const SizedBox(height: 8),
+            if (!scoped)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.croonText("刮削前先同步媒体库")),
+                value: _scanFirst,
+                onChanged: _running || _starting
+                    ? null
+                    : (value) => setState(() => _scanFirst = value),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(context.croonText("只重试失败和未匹配的项目")),

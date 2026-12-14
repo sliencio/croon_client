@@ -77,6 +77,8 @@ class ScrapeBatch {
     : contentType = (json['content_type'] ?? 'audiobook').toString(),
       workId = (json['work_id'] as num?)?.toInt() ?? 0,
       running = json['running'] == true,
+      scanning = json['scanning'] == true,
+      automatic = json['automatic'] == true,
       total = (json['total'] as num?)?.toInt() ?? 0,
       done = (json['done'] as num?)?.toInt() ?? 0,
       matched = (json['matched'] as num?)?.toInt() ?? 0,
@@ -89,7 +91,7 @@ class ScrapeBatch {
 
   final String contentType;
   final int workId, total, done, matched, missed, failed, skipped, active;
-  final bool running;
+  final bool running, scanning, automatic;
   final String current, error;
 
   double get fraction => total <= 0 ? 0 : (done / total).clamp(0.0, 1.0);
@@ -181,6 +183,7 @@ class ScrapeTools {
     int pluginId = 0,
     bool fallback = true,
     bool failedOnly = false,
+    bool scanFirst = false,
     int parallel = 1,
   }) async {
     final data =
@@ -193,6 +196,7 @@ class ScrapeTools {
                 if (pluginId > 0) 'plugin_id': pluginId,
                 'fallback': fallback,
                 'failed_only': failedOnly,
+                if (scanFirst) 'scan_first': true,
                 'parallel': parallel,
               },
             )

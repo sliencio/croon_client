@@ -228,9 +228,10 @@ void main() {
 
     final batch = await ScrapeTools(
       api,
-    ).startBatch(contentType: 'audiobook', failedOnly: true);
+    ).startBatch(contentType: 'audiobook', failedOnly: true, scanFirst: true);
     expect(body['content_type'], 'audiobook');
     expect(body['failed_only'], true);
+    expect(body['scan_first'], true);
     expect(body['parallel'], 1);
     expect(body.containsKey('work_id'), isFalse);
     expect(batch.total, 3);
