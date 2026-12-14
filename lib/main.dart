@@ -26,6 +26,7 @@ import 'src/scrape_pages.dart';
 import 'src/scroll_top_title.dart';
 import 'src/saved_session.dart';
 import 'src/localization.dart';
+import 'src/media_search.dart';
 
 part 'src/appearance.dart';
 part 'src/player_page.dart';
@@ -302,7 +303,68 @@ class ClientShell extends StatefulWidget {
   State<ClientShell> createState() => _ClientShellState();
 }
 
+const _mediaLabels = {'audiobook': '有声书', 'music': '音乐', 'podcast': '播客'};
+
 class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
+  static const _mediaKey = 'croon.enabled_media';
+  final _enabled = ValueNotifier(_mediaLabels.keys.toSet());
+  bool get _podcastOnly =>
+      _enabled.value.length == 1 && _enabled.value.contains('podcast');
+
+  void _applyMedia(Set<String> types) {
+    if (types.isEmpty || !mounted) return;
+    final type = types.contains(contentType)
+        ? contentType
+        : types.firstWhere((t) => t != 'podcast', orElse: () => 'podcast');
+    final podcast =
+        type == 'podcast' || (_showPodcasts && types.contains('podcast'));
+    if (type != contentType || podcast != _showPodcasts) {
+      _searchDebounce?.cancel();
+      _searchFocus.unfocus();
+      _search.clear();
+      query = '';
+      source = null;
+      musicView = 'songs';
+      _musicDetailRequest++;
+      _musicDetail = null;
+      _songSelection.clear();
+    }
+    setState(() {
+      _enabled.value = types;
+      if (type != 'podcast') contentType = type;
+      _showPodcasts = podcast;
+      if (_podcastOnly && tab == 0) tab = 1;
+    });
+    if (tab == 1 &&
+        !podcast &&
+        !s.showOfflineLibrary &&
+        !s.libraryMatches(contentType, musicView, query, source)) {
+      unawaited(loadLibrary(reset: true, showCached: true));
+    }
+  }
+
+  Future<void> _changeMedia(String type, bool enable) async {
+    final previous = _enabled.value;
+    final next = {...previous};
+    if (enable) {
+      next.add(type);
+    } else {
+      next.remove(type);
+    }
+    if (next.isEmpty) return;
+    _applyMedia(next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (await prefs.setStringList(_mediaKey, next.toList())) return;
+    } catch (_) {
+      // 保存失败时恢复开关，避免显示与重启后的状态不一致。
+    }
+    if (mounted && identical(_enabled.value, next)) {
+      _applyMedia(previous);
+      tell(context.croonText("保存失败：{0}", [context.croonText("内容类型")]));
+    }
+  }
+
   int tab = 0;
   String query = '';
   String contentType = 'audiobook';
@@ -333,14 +395,18 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         unawaited(s.checkMusicLibraryRevision());
       }
     });
-    unawaited(_loadBookListMode());
+    unawaited(_loadLibraryPreferences());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activeClient.value = s;
     });
   }
 
-  Future<void> _loadBookListMode() async {
+  Future<void> _loadLibraryPreferences() async {
     final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_mediaKey);
+    if (saved != null) {
+      _applyMedia(_mediaLabels.keys.where(saved.contains).toSet());
+    }
     if (mounted && _bookListPreferenceValue == null) {
       setState(
         () => _bookListPreferenceValue = prefs.getBool(_bookListPreference),
@@ -375,6 +441,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (_activeClient.value == s) _activeClient.value = null;
     _searchDebounce?.cancel();
     _musicArtworkPoll?.cancel();
+    _enabled.dispose();
     _search.dispose();
     _searchFocus.dispose();
     _libraryScroll.dispose();
@@ -426,8 +493,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     builder: (context, _) => s.showOfflineLibrary
         ? offlineShell()
         : _adaptiveScaffold(
-            index: tab,
-            onSelect: (v) {
+            index: _podcastOnly ? tab - 1 : tab,
+            onSelect: (index) {
+              final v = _podcastOnly ? index + 1 : index;
               if (v != 1) _searchFocus.unfocus();
               // 反复点当前页签不该重新拉数据，否则列表会闪。
               if (v == tab) return;
@@ -440,7 +508,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               }
             },
             items: [
-              (Icons.home_outlined, context.croonText("主页")),
+              if (!_podcastOnly) (Icons.home_outlined, context.croonText("主页")),
               (Icons.library_books_outlined, context.croonText("媒体库")),
               (Icons.tune, context.croonText("设置")),
             ],
@@ -478,7 +546,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 Expanded(
                   child: IndexedStack(
                     index: tab,
-                    children: [home(), library(), settings()],
+                    children: [
+                      if (_podcastOnly) const SizedBox.shrink() else home(),
+                      library(),
+                      settings(),
+                    ],
                   ),
                 ),
                 _playbackBar(),
@@ -590,6 +662,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   bool _showPodcasts = false;
 
   void _openPodcasts() {
+    if (!_enabled.value.contains('podcast')) return;
     _searchFocus.unfocus();
     _searchDebounce?.cancel();
     setState(() {
@@ -622,25 +695,28 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     return _AudioPlaybackBar(state: s, onOpen: showPlayer);
   }
 
-  Widget typeSwitch({bool showPodcasts = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 14),
-    child: SegmentedButton<String>(
-      showSelectedIcon: false,
-      segments: [
-        ButtonSegment(
-          value: 'audiobook',
-          label: Text(context.croonText("有声书")),
-        ),
-        ButtonSegment(value: 'music', label: Text(context.croonText("音乐"))),
-        if (showPodcasts)
-          ButtonSegment(value: 'podcast', label: Text(context.croonText("播客"))),
-      ],
-      selected: {showPodcasts && _showPodcasts ? 'podcast' : contentType},
-      onSelectionChanged: (value) => _setMediaType(value.single),
-    ),
-  );
+  Widget typeSwitch({bool showPodcasts = false}) {
+    final types = _enabled.value.where((t) => showPodcasts || t != 'podcast');
+    if (types.length < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        segments: [
+          for (final type in _mediaLabels.keys.where(types.contains))
+            ButtonSegment(
+              value: type,
+              label: Text(context.croonText(_mediaLabels[type]!)),
+            ),
+        ],
+        selected: {showPodcasts && _showPodcasts ? 'podcast' : contentType},
+        onSelectionChanged: (value) => _setMediaType(value.single),
+      ),
+    );
+  }
 
   void _setMediaType(String type) {
+    if (!_enabled.value.contains(type)) return;
     if (type == 'podcast') {
       _openPodcasts();
       return;
@@ -660,19 +736,27 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     }
   }
 
-  Widget _mediaTypeMenu() => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 176),
-    child: _LibraryDropdown<String>(
-      tooltip: context.croonText("内容类型"),
-      value: _showPodcasts ? 'podcast' : contentType,
-      options: {
-        'audiobook': (context.croonText("有声书"), Icons.menu_book_outlined),
-        'music': (context.croonText("音乐"), Icons.music_note_outlined),
-        'podcast': (context.croonText("播客"), Icons.podcasts_outlined),
-      },
-      onSelected: _setMediaType,
-    ),
-  );
+  Widget _mediaTypeMenu() => _enabled.value.length == 1
+      ? const SizedBox.shrink()
+      : ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 176),
+          child: _LibraryDropdown<String>(
+            tooltip: context.croonText("内容类型"),
+            value: _showPodcasts ? 'podcast' : contentType,
+            options: {
+              if (_enabled.value.contains('audiobook'))
+                'audiobook': (
+                  context.croonText("有声书"),
+                  Icons.menu_book_outlined,
+                ),
+              if (_enabled.value.contains('music'))
+                'music': (context.croonText("音乐"), Icons.music_note_outlined),
+              if (_enabled.value.contains('podcast'))
+                'podcast': (context.croonText("播客"), Icons.podcasts_outlined),
+            },
+            onSelected: _setMediaType,
+          ),
+        );
 
   Widget home() {
     final recent = s.homeRecent(contentType);
@@ -1755,9 +1839,8 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     }
     final cache = s.cache;
     final music = contentType == 'music';
-    final needle = query.toLowerCase();
-    bool matches(Iterable<String> fields) =>
-        needle.isEmpty || fields.any((f) => f.toLowerCase().contains(needle));
+    final search = MediaSearch(query);
+    bool matches(Iterable<String> fields) => fields.any(search.matches);
     final entries = [
       for (final entry in cache.entries)
         if ((entry.work.contentType == 'music') == music &&
@@ -1984,7 +2067,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             () => Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) => _PlaybackPreferencesPage(state: s),
+                builder: (_) => _PlaybackPreferencesPage(
+                  state: s,
+                  enabled: _enabled,
+                  onChanged: _changeMedia,
+                ),
               ),
             ),
           ),
@@ -4827,13 +4914,12 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.state,
     builder: (context, _) {
+      final search = MediaSearch(widget.query);
       final lists = widget.state.playlists
           .where(
             (p) =>
                 (p['content_type'] ?? 'audiobook') == widget.contentType &&
-                '${p['title']}'.toLowerCase().contains(
-                  widget.query.toLowerCase(),
-                ),
+                search.matches('${p['title']}'),
           )
           .toList();
       final empty = Center(

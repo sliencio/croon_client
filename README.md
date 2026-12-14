@@ -57,7 +57,7 @@ Android、iOS、macOS、Windows、Linux、Web，以及 HarmonyOS（Flutter OHOS 
 | `croon-client-armeabi-v7a.apk` | 较老的 32 位设备 |
 | `croon-client-x86_64.apk` | 模拟器与少数平板 |
 
-> APK 使用测试签名；iOS 的 IPA 未签名，需要自行签名后安装；macOS 应用未公证，首次打开请右键选择「打开」；HarmonyOS 的 HAP 未签名，需在 DevEco Studio 中做设备签名。
+> 新版 APK 使用固定正式签名，旧测试签名用户请先同步进度、备份本地数据，再卸载旧版安装；iOS 的 IPA 未签名，需要自行签名后安装；macOS 应用未公证，首次打开请右键选择「打开」；HarmonyOS 的 HAP 未签名，需在 DevEco Studio 中做设备签名。
 
 ## 连接服务端
 

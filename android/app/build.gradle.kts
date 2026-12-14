@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseStore = System.getenv("CROON_ANDROID_STORE")
+val releasePassword = System.getenv("CROON_ANDROID_PASSWORD")
+
 android {
     namespace = "com.croon.croon_client"
     compileSdk = flutter.compileSdkVersion
@@ -29,11 +32,19 @@ android {
         versionName = flutter.versionName
     }
 
+    if (!releaseStore.isNullOrBlank()) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseStore)
+            storePassword = requireNotNull(releasePassword)
+            keyAlias = "croon"
+            keyPassword = releasePassword
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // 未配置正式密钥时仅供本地调试，发布流水线会校验证书指纹。
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }

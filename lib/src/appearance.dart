@@ -257,7 +257,14 @@ class _PreferencesPage extends StatelessWidget {
 }
 
 class _PlaybackPreferencesPage extends StatelessWidget {
-  const _PlaybackPreferencesPage({required this.state});
+  const _PlaybackPreferencesPage({
+    required this.state,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final ValueNotifier<Set<String>> enabled;
+  final void Function(String type, bool enable) onChanged;
 
   final ClientState state;
 
@@ -280,6 +287,22 @@ class _PlaybackPreferencesPage extends StatelessWidget {
       listenable: state,
       builder: (context, _) => _SettingsList(
         children: [
+          ValueListenableBuilder(
+            valueListenable: enabled,
+            builder: (context, types, _) => _SettingsGroup(
+              title: "内容类型",
+              children: [
+                for (final entry in _mediaLabels.entries)
+                  SwitchListTile(
+                    title: Text(context.croonText(entry.value)),
+                    value: types.contains(entry.key),
+                    onChanged: types.length == 1 && types.contains(entry.key)
+                        ? null
+                        : (value) => onChanged(entry.key, value),
+                  ),
+              ],
+            ),
+          ),
           _SettingsGroup(
             title: "有声书续播回退",
             children: [

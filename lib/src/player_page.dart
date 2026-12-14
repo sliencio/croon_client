@@ -1367,13 +1367,10 @@ class _MusicQueueState extends State<_MusicQueue> {
               listenable: state,
               builder: (context, _) {
                 final tracks = state.tracks;
+                final search = MediaSearch(_search);
                 final matches = [
                   for (final (index, track) in tracks.indexed)
-                    if (_search.isEmpty ||
-                        state
-                            .queueSearchText(track)
-                            .toLowerCase()
-                            .contains(_search))
+                    if (search.matches(state.queueSearchText(track)))
                       index,
                 ];
                 if (matches.isEmpty) {

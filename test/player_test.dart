@@ -293,6 +293,62 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('播放偏好至少保留一项，单项隐藏下拉并记住选择', (tester) async {
+    Future<void> start() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: croonLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: ClientShell(
+            state: _state(_Audio(), payload: (_) => {}),
+            onSwitchAccount: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Finder nav(String label) => find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.text(label),
+    );
+    Finder toggle(String label) => find.widgetWithText(SwitchListTile, label);
+    await start();
+    await tap(nav('设置'));
+    await tap(find.text('播放偏好'));
+    await tap(toggle('有声书'));
+    await tap(toggle('播客'));
+    expect(tester.widget<SwitchListTile>(toggle('音乐')).onChanged, isNull);
+    Navigator.of(tester.element(toggle('播客'))).pop();
+    await tester.pumpAndSettle();
+    await tap(nav('媒体库'));
+    expect(find.byTooltip('内容类型'), findsNothing);
+    await tap(nav('设置'));
+    await tap(find.text('播放偏好'));
+    await tap(toggle('播客'));
+    await tap(toggle('音乐'));
+    Navigator.of(tester.element(toggle('播客'))).pop();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await start();
+    expect(nav('主页'), findsNothing);
+    expect(find.byTooltip('内容类型'), findsNothing);
+    expect(find.byTooltip('订阅'), findsOneWidget);
+    await tap(nav('设置'));
+    await tap(find.text('播放偏好'));
+    await tap(toggle('有声书'));
+    Navigator.of(tester.element(toggle('播客'))).pop();
+    await tester.pumpAndSettle();
+    await tap(nav('媒体库'));
+    expect(find.byTooltip('内容类型'), findsOneWidget);
+  });
+
   testWidgets('book details collapse long summaries and align both actions', (
     tester,
   ) async {

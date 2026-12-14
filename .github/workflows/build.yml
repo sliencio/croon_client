@@ -60,7 +60,24 @@ jobs:
           cache: true
       - run: flutter pub get
       # 按 ABI 拆分：每个包只含一套原生引擎和 AOT 快照，用户按设备下载。
-      - run: flutter build apk --release --split-per-abi
+      - name: 正式签名并核对每个 APK 的证书
+        env:
+          CROON_ANDROID_KEYSTORE: ${{ secrets.CROON_ANDROID_KEYSTORE }}
+          CROON_ANDROID_PASSWORD: ${{ secrets.CROON_ANDROID_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CROON_ANDROID_KEYSTORE" && test -n "$CROON_ANDROID_PASSWORD" || exit 1
+          umask 077
+          export CROON_ANDROID_STORE="$RUNNER_TEMP/croon-release.jks"
+          trap 'rm -f "$CROON_ANDROID_STORE"' EXIT
+          printf '%s' "$CROON_ANDROID_KEYSTORE" | base64 --decode > "$CROON_ANDROID_STORE"
+          unset CROON_ANDROID_KEYSTORE
+          flutter build apk --release --split-per-abi
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for apk in build/app/outputs/flutter-apk/*.apk; do
+            "$signer" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: d475b1b0601860fb2a7125d9bdcd6770ee0ef7fc7167f7dbc86a5118ca73b499'
+          done
       - name: 列出拆分产物
         run: ls -l build/app/outputs/flutter-apk/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -311,7 +328,7 @@ jobs:
               printf '%s\n\n' "$RELEASE_NOTES" > "$notes"
             fi
             if ls release/croon-client-*.apk >/dev/null 2>&1; then
-              printf '%s\n' 'Android 按 ABI 拆分：arm64-v8a（绝大多数手机）、armeabi-v7a（老设备）、x86_64（模拟器），请按设备架构下载。APK 使用测试签名。' >> "$notes"
+              printf '%s\n' 'Android 按 ABI 拆分：arm64-v8a（绝大多数手机）、armeabi-v7a（老设备）、x86_64（模拟器），请按设备架构下载。APK 使用固定正式签名。旧测试签名用户请先同步进度、备份本地数据，再卸载旧版安装。' >> "$notes"
             fi
             if [ -f release/ios-unsigned.ipa ]; then
               printf '%s\n' 'iOS IPA 未签名，需自行签名后安装（可用 Sideloadly、AltStore 等工具注入签名）。' >> "$notes"
