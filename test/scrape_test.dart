@@ -130,6 +130,13 @@ void main() {
     final book = ScrapeFailure.fromJson({'work_id': 2, 'title': '书'});
     expect(book.isTrack, isFalse);
     expect(book.displayTitle, '书');
+    final named = ScrapeFailure.fromJson({
+      'work_id': 3,
+      'title': '三体',
+      'narrator': '王明军',
+    });
+    expect(named.displayTitle, '三体 - 王明军');
+    expect(named.title, '三体');
   });
 
   test('单本刮削发给 /works/{id}/scrape 并解析候选', () async {

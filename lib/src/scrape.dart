@@ -60,15 +60,20 @@ class ScrapeFailure {
       trackId = (json['track_id'] as num?)?.toInt() ?? 0,
       title = (json['title'] ?? '').toString(),
       author = (json['author'] ?? '').toString(),
+      narrator = (json['narrator'] ?? '').toString().trim(),
       album = (json['album'] ?? '').toString(),
       file = (json['file'] ?? '').toString(),
       reason = (json['reason'] ?? '').toString();
 
   final int workId, trackId;
-  final String title, author, album, file, reason;
+  final String title, author, narrator, album, file, reason;
 
   bool get isTrack => trackId > 0;
-  String get displayTitle => file.isNotEmpty ? file : title;
+  String get displayTitle {
+    if (file.isNotEmpty) return file;
+    if (isTrack || narrator.isEmpty) return title;
+    return '$title - $narrator';
+  }
 }
 
 /// 一次批量刮削的状态快照。
