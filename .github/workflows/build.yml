@@ -76,7 +76,10 @@ jobs:
           flutter build apk --release --split-per-abi
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           for apk in build/app/outputs/flutter-apk/*.apk; do
-            "$signer" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: d475b1b0601860fb2a7125d9bdcd6770ee0ef7fc7167f7dbc86a5118ca73b499'
+            "$signer" verify --print-certs-pem "$apk" > "$RUNNER_TEMP/croon-cert.pem"
+            fingerprint=$(openssl x509 -in "$RUNNER_TEMP/croon-cert.pem" -outform DER | sha256sum | cut -d' ' -f1)
+            echo "$apk SHA-256: $fingerprint"
+            test "$fingerprint" = "d475b1b0601860fb2a7125d9bdcd6770ee0ef7fc7167f7dbc86a5118ca73b499"
           done
       - name: 列出拆分产物
         run: ls -l build/app/outputs/flutter-apk/
