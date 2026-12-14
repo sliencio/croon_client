@@ -16,6 +16,78 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
 );
 
 void main() {
+  test('空署名从简介和双播标题补全，提交保留候选原名和完整简介', () async {
+    const title = '无敌剑域（杨无敌杨叶 | 永远&霸主）';
+    const summary =
+        '会员提示\n【内容简介】\n剑皇，一剑破万法。\n【作者/主播简介】\n作者：青鸾峰上，作家。\n播音：永远，声音浑厚。';
+    final candidate = ScrapeCandidate.fromJson({
+      'title': title,
+      'summary': summary,
+    });
+    expect(candidate.displayTitle, '无敌剑域');
+    expect(candidate.preview, '剑皇，一剑破万法。');
+    final api = _api(
+      MockClient((request) async {
+        final body = jsonDecode(request.body) as Map;
+        expect(body['title'], title);
+        expect(body['summary'], summary);
+        expect(body['author'], '青鸾峰上');
+        expect(body['narrator'], '永远、霸主');
+        return _json({
+          ...body,
+          'id': 7,
+          'source_id': 1,
+          'title': '无敌剑域 -永远、霸主',
+        });
+      }),
+    );
+    addTearDown(api.close);
+    final saved = await ScrapeTools(api).applyWork(7, candidate);
+    expect(saved.displayTitle, '无敌剑域');
+    expect(saved.narrator, '永远、霸主');
+  });
+
+  test('旧库单人演播及原著署名，排除卷号和版本', () {
+    Work book(String title, String summary) => Work.fromJson({
+      'id': 1,
+      'source_id': 1,
+      'title': title,
+      'summary': summary,
+    });
+    final novel = book('凡人修仙传 -姜广涛', '忘语原著，《凡人修仙传》精品有声剧');
+    expect(novel.author, '忘语');
+    expect(novel.narrator, '姜广涛');
+    expect(book('盗墓笔记-周建龙', '原著南派三叔，').author, '南派三叔');
+    expect(book('作品 - 第二部', '').narrator, isEmpty);
+    expect(book('作品-珍藏版', '').narrator, isEmpty);
+    expect(book('书名-演播者', '【作者简介】\n困的睡不着，作家。').author, '困的睡不着');
+  });
+
+  test('尊重已有署名，保留普通副标题和版本，音乐不提取', () {
+    for (final title in ['作品（VIP尊享版）', '作品 - 第二部', 'The Last - Chapter']) {
+      final book = Work.fromJson({
+        'id': 1,
+        'source_id': 2,
+        'title': title,
+        'author': '作者甲',
+        'narrator': '主播乙',
+        'summary': '原著：丙\n播讲：丁',
+      });
+      expect(book.displayTitle, title);
+      expect(book.author, '作者甲');
+      expect(book.narrator, '主播乙');
+    }
+    final song = Work.fromJson({
+      'id': 1,
+      'source_id': 1,
+      'title': '歌名 -甲、乙',
+      'content_type': 'music',
+      'summary': '作者：佚名',
+    });
+    expect(song.author, isEmpty);
+    expect(song.narrator, isEmpty);
+  });
+
   test('批量进度按已处理数量计算', () {
     final batch = ScrapeBatch.fromJson({
       'content_type': 'audiobook',

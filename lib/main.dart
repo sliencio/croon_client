@@ -14,6 +14,7 @@ import 'src/api.dart';
 import 'src/audio_cache.dart';
 import 'src/client_state.dart';
 import 'src/book_credits.dart';
+import 'src/book_metadata.dart';
 import 'src/cache_page.dart';
 import 'src/chapter_label.dart';
 import 'src/chapter_playback.dart';
@@ -2899,7 +2900,7 @@ class _WorkPageState extends State<WorkPage> {
       context,
       state.api,
       workId: _work.id,
-      title: _work.title,
+      title: _work.displayTitle,
     );
     if (applied == null || !mounted) return;
     setState(() {
@@ -3417,7 +3418,7 @@ class _WorkPageState extends State<WorkPage> {
                       ),
                       const SizedBox(height: 18),
                       Text(
-                        w.title,
+                        w.displayTitle,
                         textAlign: book ? TextAlign.center : TextAlign.start,
                         style: const TextStyle(
                           fontSize: 24,
@@ -3709,7 +3710,8 @@ class _BookSummaryState extends State<_BookSummary> {
         textScaler: MediaQuery.textScalerOf(context),
         locale: Localizations.maybeLocaleOf(context),
       )..layout(maxWidth: max(0, constraints.maxWidth - _padding.horizontal));
-      final canExpand = measurement.didExceedMaxLines;
+      final preview = bookSummaryPreview(widget.text);
+      final canExpand = preview != widget.text || measurement.didExceedMaxLines;
       measurement.dispose();
       return DecoratedBox(
         decoration: BoxDecoration(
@@ -3723,7 +3725,7 @@ class _BookSummaryState extends State<_BookSummary> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                widget.text,
+                _expanded ? widget.text : preview,
                 maxLines: _expanded ? null : _previewLines,
                 overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
               ),

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'book_metadata.dart';
 import 'localization.dart';
 import 'playback_device.dart';
 
@@ -316,8 +317,8 @@ class Work {
     : id = json['id'] as int,
       sourceId = json['source_id'] as int,
       title = (json['title'] ?? '').toString(),
-      author = (json['author'] ?? '').toString(),
-      narrator = (json['narrator'] ?? '').toString(),
+      _author = (json['author'] ?? '').toString(),
+      _narrator = (json['narrator'] ?? '').toString(),
       collectionId = (json['collection_id'] as num?)?.toInt(),
       summary = (json['summary'] ?? '').toString(),
       contentType = (json['content_type'] ?? 'audiobook').toString(),
@@ -332,7 +333,13 @@ class Work {
           : previousProgress;
   final int id, sourceId, trackCount, totalMs;
   final int? collectionId;
-  final String title, author, narrator, summary, contentType;
+  final String title, _author, _narrator, summary, contentType;
+  late final BookMetadata _credits = contentType == 'audiobook'
+      ? BookMetadata.parse(title, _author, _narrator, summary, libraryTitle: true)
+      : BookMetadata(title, _author, _narrator);
+  String get displayTitle => _credits.title;
+  String get author => _credits.author;
+  String get narrator => _credits.narrator;
   final bool cover;
 
   /// 封面内容指纹。图片没变就一直用它做缓存键。

@@ -1,4 +1,5 @@
 import 'api.dart';
+import 'book_metadata.dart';
 
 /// 服务器上的刮削插件。客户端只读展示，安装和配置留在网页端。
 class ScrapePlugin {
@@ -26,12 +27,22 @@ class ScrapeCandidate {
   ScrapeCandidate.fromJson(Map<String, dynamic> json)
     : plugin = (json['plugin'] ?? '').toString(),
       title = (json['title'] ?? '').toString(),
-      author = (json['author'] ?? '').toString(),
-      narrator = (json['narrator'] ?? '').toString(),
+      _author = (json['author'] ?? '').toString(),
+      _narrator = (json['narrator'] ?? '').toString(),
       summary = (json['summary'] ?? '').toString(),
       coverUrl = (json['cover_url'] ?? '').toString();
 
-  final String plugin, title, author, narrator, summary, coverUrl;
+  final String plugin, title, _author, _narrator, summary, coverUrl;
+  late final BookMetadata _credits = BookMetadata.parse(
+    title,
+    _author,
+    _narrator,
+    summary,
+  );
+  String get displayTitle => _credits.title;
+  String get author => _credits.author;
+  String get narrator => _credits.narrator;
+  late final String preview = bookSummaryPreview(summary);
 
   Map<String, Object?> toJson() => {
     'title': title,

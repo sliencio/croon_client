@@ -701,53 +701,12 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
                     )
                   : ListView.separated(
                       itemCount: _candidates.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final candidate = _candidates[index];
-                        final hasCredit = candidate.author.trim().isNotEmpty ||
-                            candidate.narrator.trim().isNotEmpty;
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: _ScrapeCandidateCover(candidate.coverUrl),
-                          title: Text(
-                            candidate.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (hasCredit)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                  child: BookCredits(
-                                    author: candidate.author,
-                                    narrator: candidate.narrator,
-                                  ),
-                                ),
-                              if (candidate.summary.trim().isNotEmpty)
-                                Text(
-                                  candidate.summary.trim(),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              if (candidate.plugin.isNotEmpty)
-                                Text(
-                                  candidate.plugin,
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                            ],
-                          ),
-                          trailing: _applying == index
-                              ? const SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.chevron_right),
+                        return _BookCandidateCard(
+                          candidate: candidate,
+                          busy: _applying == index,
                           onTap: _applying == null
                               ? () => unawaited(_apply(candidate, index))
                               : null,
@@ -756,6 +715,124 @@ class _WorkScrapeSheetState extends State<_WorkScrapeSheet> {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BookCandidateCard extends StatelessWidget {
+  const _BookCandidateCard({
+    required this.candidate,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final ScrapeCandidate candidate;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasCredit =
+        candidate.author.isNotEmpty || candidate.narrator.isNotEmpty;
+    return Material(
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ScrapeCandidateCover(candidate.coverUrl),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Tooltip(
+                            message: candidate.title,
+                            child: Text(
+                              candidate.displayTitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (busy)
+                          const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          Icon(
+                            Icons.chevron_right,
+                            color: colors.primary,
+                            size: 20,
+                          ),
+                      ],
+                    ),
+                    if (hasCredit) ...[
+                      const SizedBox(height: 6),
+                      BookCredits(
+                        author: candidate.author,
+                        narrator: candidate.narrator,
+                      ),
+                    ],
+                    if (candidate.preview.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        candidate.preview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                    if (candidate.plugin.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            candidate.plugin,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onPrimaryContainer,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -779,8 +856,8 @@ class _ScrapeCandidateCover extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(
-        width: 46,
-        height: 56,
+        width: 72,
+        height: 94,
         child: scrapeCoverPreview(url, fallback: () => placeholder),
       ),
     );

@@ -592,6 +592,64 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('旧书详情和刮削卡片从原始标题、简介显示作者及双播', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const summary =
+        '尊贵的会员，欢迎订阅\n【内容简介】\n剑皇，一剑破万法。\n【作者/主播简介】\n作者：青鸾峰上，简介。\n播音：永远，简介。';
+    final raw = {
+      'id': 1,
+      'source_id': 1,
+      'title': '无敌剑域 -永远、霸主',
+      'author': '',
+      'narrator': '',
+      'summary': summary,
+      'track_count': 2142,
+    };
+    final state = _state(
+      _Audio(),
+      payload: (uri) => switch (uri.path) {
+        '/works/1/scrape' => {
+          'candidates': [
+            {
+              'plugin': 'croon-audiobook-scraper',
+              'title': '无敌剑域（杨无敌杨叶 | 永远&霸主）',
+              'summary': summary,
+            },
+          ],
+        },
+        _ => {},
+      },
+    );
+    state.api.member!['admin'] = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: WorkPage(state: state, work: Work.fromJson(raw)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('无敌剑域 -永远、霸主'), findsNothing);
+    expect(find.byTooltip('作者 · 青鸾峰上'), findsOneWidget);
+    expect(find.byTooltip('演播 · 永远、霸主'), findsOneWidget);
+    expect(find.text('2142 章节'), findsOneWidget);
+    expect(find.text('剑皇，一剑破万法。'), findsOneWidget);
+    await tester.tap(find.byTooltip('刮削'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    for (final text in ['青鸾峰上', '永远、霸主', '剑皇，一剑破万法。']) {
+      expect(
+        find.descendant(of: sheet, matching: find.text(text)),
+        findsOneWidget,
+      );
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
+
   testWidgets('applied scrape shows the selected cover in the work header', (
     tester,
   ) async {
