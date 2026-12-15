@@ -14,8 +14,7 @@ import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
 import 'package:croon_client/src/media_controls.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -254,6 +253,15 @@ ClientState _state(
     ),
   );
 }
+
+// material_ui 有自己的 Tooltip 实现，而 flutter_test 的 find.byTooltip 仍只识别
+// package:flutter/material.dart 里那份旧实现；仅在 excludeFromSemantics 为 false 时
+// 才能通过 RawTooltip 的语义匹配到。作者/演播的提示设了 excludeFromSemantics，
+// 所以这里直接按消息文本匹配 material_ui 的 Tooltip。
+Finder byTooltipMessage(String message) => find.byWidgetPredicate(
+  (widget) => widget is Tooltip && widget.message == message,
+  description: 'tooltip "$message"',
+);
 
 Future<void> _until(bool Function() condition) async {
   for (var i = 0; i < 50 && !condition(); i++) {
@@ -632,8 +640,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('无敌剑域 -永远、霸主'), findsNothing);
-    expect(find.byTooltip('作者 · 青鸾峰上'), findsOneWidget);
-    expect(find.byTooltip('演播 · 永远、霸主'), findsOneWidget);
+    expect(byTooltipMessage('作者 · 青鸾峰上'), findsOneWidget);
+    expect(byTooltipMessage('演播 · 永远、霸主'), findsOneWidget);
     expect(find.text('2142 章节'), findsOneWidget);
     expect(find.text('剑皇，一剑破万法。'), findsOneWidget);
     await tester.tap(find.byTooltip('刮削'));
@@ -707,15 +715,15 @@ void main() {
     );
     await tester.tap(find.byTooltip('刮削'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('作者 · 今何在'), findsOneWidget);
-    expect(find.byTooltip('演播 · 热剧场'), findsOneWidget);
+    expect(byTooltipMessage('作者 · 今何在'), findsOneWidget);
+    expect(byTooltipMessage('演播 · 热剧场'), findsOneWidget);
     expect(find.text('作品简介'), findsOneWidget);
     await tester.tap(find.text('候选版本'));
     await tester.pumpAndSettle();
     final header = find.byType(WorkCover);
     expect(tester.widget<WorkCover>(header).work.coverHash, 'saved-cover');
-    expect(find.byTooltip('作者 · 今何在'), findsOneWidget);
-    expect(find.byTooltip('演播 · 热剧场'), findsOneWidget);
+    expect(byTooltipMessage('作者 · 今何在'), findsOneWidget);
+    expect(byTooltipMessage('演播 · 热剧场'), findsOneWidget);
     expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
     expect(find.text('20 章节'), findsOneWidget);
     final art = find.descendant(of: header, matching: find.byType(RawImage));
