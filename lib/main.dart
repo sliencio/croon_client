@@ -3880,7 +3880,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
         ? widget.state.api.listAll(
             '/works',
             'works',
-            query: {'content_type': 'audiobook'},
+            query: {'content_type': 'audiobook', 'bookmarked': '1'},
           )
         : widget.state.api.list('/works/${work.id}/bookmarks', 'bookmarks');
   }
