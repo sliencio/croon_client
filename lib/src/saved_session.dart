@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform, Process;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -168,9 +169,44 @@ class SessionVault {
     'options': <String, String>{},
   });
 
+  // Linux 上如果没有 Secret Service（无桌面会话的服务器、容器），
+  // libsecret 插件会直接让进程 abort，所以先问一下会话总线。
+  // 只缓存结果，不缓存 Future：测试里每个用例的 fake async zone 不同，
+  // 跨用例复用同一个未完成的 Future 会一直等下去。
+  static bool? _secretServiceAvailable;
+
+  static Future<bool> _hasSecretService() async {
+    final cached = _secretServiceAvailable;
+    if (cached != null) return cached;
+    final available = await _probeSecretService();
+    return _secretServiceAvailable = available;
+  }
+
+  static Future<bool> _probeSecretService() async {
+    try {
+      if (!Platform.isLinux) return true;
+      final result = await Process.run('gdbus', [
+        'call',
+        '--session',
+        '--dest',
+        'org.freedesktop.DBus',
+        '--object-path',
+        '/org/freedesktop/DBus',
+        '--method',
+        'org.freedesktop.DBus.NameHasOwner',
+        'org.freedesktop.secrets',
+      ]).timeout(const Duration(seconds: 2));
+      return result.exitCode == 0 && '${result.stdout}'.contains('true');
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _deleteCredential(String key) async {
     if (isHarmonyOS) {
       await _harmonyCredential<void>('delete', key);
+    } else if (!await _hasSecretService()) {
+      await (await _prefs())?.remove(key);
     } else {
       await _storage.delete(key: key);
     }
@@ -190,6 +226,8 @@ class SessionVault {
     try {
       if (isHarmonyOS) {
         await _harmonyCredential<void>('write', key, value);
+      } else if (!await _hasSecretService()) {
+        return await (await _prefs())?.setString(key, value) ?? false;
       } else {
         await _storage.write(key: key, value: value);
       }
@@ -201,9 +239,9 @@ class SessionVault {
 
   Future<String?> _secureRead(String key) async {
     try {
-      return isHarmonyOS
-          ? await _harmonyCredential<String>('read', key)
-          : await _storage.read(key: key);
+      if (isHarmonyOS) return await _harmonyCredential<String>('read', key);
+      if (!await _hasSecretService()) return (await _prefs())?.getString(key);
+      return await _storage.read(key: key);
     } catch (_) {
       return null;
     }

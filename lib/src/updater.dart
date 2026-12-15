@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
+
+// Web 没有 dart:ffi，架构探测单独拆成条件导入。
+import 'updater_abi_web.dart' if (dart.library.io) 'updater_abi_io.dart';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -241,7 +243,7 @@ class Updater {
       }
       return 'arm64';
     }
-    final abi = Abi.current().toString().toLowerCase();
+    final abi = currentAbi();
     if (abi.contains('arm64')) return 'arm64';
     if (abi.contains('x64')) return 'x64';
     return '';

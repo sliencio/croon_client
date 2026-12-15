@@ -53,7 +53,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           channel: stable
@@ -94,7 +94,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           channel: stable
@@ -119,7 +119,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           channel: stable
@@ -140,7 +140,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           channel: stable
@@ -160,7 +160,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           channel: stable
@@ -178,7 +178,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           channel: stable
@@ -208,8 +208,10 @@ jobs:
           path: build/linux-packages/*
           if-no-files-found: error
 
+  # 鸿蒙暂时不跟着 all 一起发：material_ui / cupertino_ui 还不认识
+  # TargetPlatform.ohos，等依赖出了兼容版本再单独勾选构建。
   harmonyos:
-    if: inputs.platform == 'all' || inputs.platform == 'without-android' || inputs.platform == 'harmonyos'
+    if: inputs.platform == 'harmonyos'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -288,7 +290,7 @@ jobs:
           fi
           test -n "$(ls -A release)"
           if [ "$PLATFORM" = all ] || [ "$PLATFORM" = without-android ]; then
-            for asset in ios-unsigned.ipa macos.zip windows-x64.zip web.zip croon-linux-amd64.tar.gz croon-harmonyos-unsigned.hap; do
+            for asset in ios-unsigned.ipa macos.zip windows-x64.zip web.zip croon-linux-amd64.tar.gz; do
               test -s "release/$asset"
             done
             test -s release/croon-client_*_amd64.deb
