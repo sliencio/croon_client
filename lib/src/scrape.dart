@@ -187,7 +187,7 @@ class ScrapeTools {
     int workId = 0,
     int pluginId = 0,
     bool fallback = true,
-    bool failedOnly = false,
+    bool incremental = false,
     bool scanFirst = false,
     int parallel = 1,
   }) async {
@@ -200,7 +200,7 @@ class ScrapeTools {
                 if (workId > 0) 'work_id': workId,
                 if (pluginId > 0) 'plugin_id': pluginId,
                 'fallback': fallback,
-                'failed_only': failedOnly,
+                'incremental': incremental,
                 if (scanFirst) 'scan_first': true,
                 'parallel': parallel,
               },

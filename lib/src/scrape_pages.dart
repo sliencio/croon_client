@@ -57,7 +57,7 @@ class _ScrapePageState extends State<ScrapePage> {
   var _failures = const <ScrapeFailure>[];
   ScrapeBatch? _batch;
   Timer? _poll;
-  bool _loading = true, _starting = false, _failedOnly = false;
+  bool _loading = true, _starting = false, _incremental = false;
   bool _scanFirst = false;
   String? _error;
 
@@ -155,7 +155,7 @@ class _ScrapePageState extends State<ScrapePage> {
       final batch = await _tools.startBatch(
         contentType: _type,
         workId: widget.workId,
-        failedOnly: _failedOnly,
+        incremental: _incremental,
         scanFirst: _scanFirst,
         // 音乐是逐首请求插件，限制并发，避免把插件那边打出限流。
         parallel: _music ? 2 : 1,
@@ -421,11 +421,11 @@ class _ScrapePageState extends State<ScrapePage> {
               ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(context.croonText("只重试失败和未匹配的项目")),
-              value: _failedOnly,
+              title: Text(context.croonText("增量刮削")),
+              value: _incremental,
               onChanged: _running
                   ? null
-                  : (value) => setState(() => _failedOnly = value),
+                  : (value) => setState(() => _incremental = value),
             ),
             const SizedBox(height: 4),
             FilledButton.icon(
