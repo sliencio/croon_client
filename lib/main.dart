@@ -322,7 +322,10 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   /// 首页随机文案，整个会话内保持不变，避免每次重建都跳变。
   static const _homeTaglines = [
     "沐声，听见喜欢。",
+    "沐声，把世界调小一点。",
+    "沐声，让喜欢有声。",
     "沐声，戴上耳机，放松一下。",
+    "沐声，把时间留给自己。",
     "沐声，给心情放个假。",
   ];
   final _homeTagline = _homeTaglines[Random().nextInt(_homeTaglines.length)];
