@@ -10,8 +10,8 @@
 namespace {
 
 // 面板逻辑尺寸；实际像素按所在显示器的 DPI 缩放。
-constexpr int kPanelWidth = 300;
-constexpr int kPanelHeight = 232;
+constexpr int kPanelWidth = 260;
+constexpr int kPanelHeight = 196;
 constexpr wchar_t kPanelClass[] = L"CROON_TRAY_PANEL";
 
 // 托盘图标：通知区回调消息和承载它的消息窗口。
@@ -300,7 +300,8 @@ void TrayPanel::Show(const flutter::EncodableMap& state) {
   MONITORINFO info = {sizeof(MONITORINFO)};
   GetMonitorInfo(monitor, &info);
 
-  int left = cursor.x - width + static_cast<int>(12 * scale);
+  // 以图标为中心水平对齐，向上展开；贴边时再收进工作区。
+  int left = cursor.x - width / 2;
   int top = cursor.y - height - static_cast<int>(8 * scale);
   if (left < info.rcWork.left) left = info.rcWork.left;
   if (top < info.rcWork.top) top = info.rcWork.top;

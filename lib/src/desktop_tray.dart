@@ -89,14 +89,28 @@ class DesktopTray {
     } catch (_) {}
   }
 
-  Map<String, Object?> _snapshot(ClientState state) => {
-    'playing': state.player.playing || state.waitingForPlayback,
-    'volume': state.volume,
-    'title': state.currentTrack?.title ?? state.currentWork?.title ?? '',
-    'dark': _dark,
-    'showLabel': _showLabel,
-    'quitLabel': _quitLabel,
-  };
+  Map<String, Object?> _snapshot(ClientState state) {
+    final work = state.currentWork;
+    final track = state.currentTrack;
+    final favorite =
+        work != null && state.favorites.any((item) => item.id == work.id);
+    final subtitle = work == null
+        ? ''
+        : work.author.isNotEmpty
+        ? work.author
+        : work.narrator;
+    return {
+      'playing': state.player.playing || state.waitingForPlayback,
+      'volume': state.volume,
+      'title': track?.title ?? work?.displayTitle ?? '',
+      'subtitle': subtitle,
+      'favorite': favorite,
+      'canFavorite': work != null,
+      'dark': _dark,
+      'showLabel': _showLabel,
+      'quitLabel': _quitLabel,
+    };
+  }
 
   Future<Object?> _onAction(MethodCall call) async {
     final state = _state;
@@ -112,6 +126,12 @@ class DesktopTray {
       case 'volume':
         if (call.arguments case final num value) {
           state?.applyVolume(value.toDouble());
+        }
+      case 'favorite':
+        final work = state?.currentWork;
+        if (work != null) {
+          await state?.toggleFavorite(work);
+          _pushState();
         }
       case 'showMain':
         await DesktopWindow.instance.showMain();

@@ -18,8 +18,11 @@ class _TrayPanelAppState extends State<TrayPanelApp> {
 
   bool _playing = false;
   bool _dark = true;
+  bool _favorite = false;
+  bool _canFavorite = false;
   double _volume = 1;
   String _title = '';
+  String _subtitle = '';
   String _showLabel = '显示主界面';
   String _quitLabel = '退出 Croon';
 
@@ -33,8 +36,11 @@ class _TrayPanelAppState extends State<TrayPanelApp> {
       setState(() {
         _playing = state['playing'] == true;
         _dark = state['dark'] != false;
+        _favorite = state['favorite'] == true;
+        _canFavorite = state['canFavorite'] == true;
         _volume = ((state['volume'] as num?) ?? 1).toDouble().clamp(0, 1);
         _title = state['title']?.toString() ?? '';
+        _subtitle = state['subtitle']?.toString() ?? '';
         final show = state['showLabel']?.toString();
         final quit = state['quitLabel']?.toString();
         if (show != null && show.isNotEmpty) _showLabel = show;
@@ -61,39 +67,76 @@ class _TrayPanelAppState extends State<TrayPanelApp> {
       home: Material(
         color: colors.surfaceContainerHigh,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_title.isNotEmpty)
-                Text(
-                  _title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _title.isEmpty ? '沐声' : _title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(
+                          height: 16,
+                          child: _subtitle.isEmpty
+                              ? null
+                              : Text(
+                                  _subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  if (_canFavorite)
+                    IconButton(
+                      tooltip: '',
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 20,
+                      color: _favorite
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                      icon: Icon(
+                        _favorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                      ),
+                      onPressed: () => _send('favorite'),
+                    ),
+                ],
+              ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   _control(
                     icon: Icons.skip_previous_rounded,
                     action: 'prev',
-                    tooltip: '',
                     color: colors.onSurface,
-                    size: 26,
+                    size: 24,
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: IconButton.filled(
                       tooltip: '',
-                      iconSize: 30,
+                      iconSize: 26,
                       style: IconButton.styleFrom(
                         backgroundColor: colors.primary,
                         foregroundColor: colors.onPrimary,
-                        minimumSize: const Size(52, 52),
+                        minimumSize: const Size(44, 44),
                       ),
                       icon: Icon(
                         _playing
@@ -106,37 +149,49 @@ class _TrayPanelAppState extends State<TrayPanelApp> {
                   _control(
                     icon: Icons.skip_next_rounded,
                     action: 'next',
-                    tooltip: '',
                     color: colors.onSurface,
-                    size: 26,
+                    size: 24,
                   ),
                 ],
               ),
-              Row(
-                children: [
-                  Icon(
-                    _volume <= 0
-                        ? Icons.volume_off_rounded
-                        : _volume < .5
-                        ? Icons.volume_down_rounded
-                        : Icons.volume_up_rounded,
-                    size: 20,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  Expanded(
-                    child: Slider(
-                      value: _volume,
-                      onChanged: (value) {
-                        setState(() => _volume = value);
-                        _send('volume', value);
-                      },
+              SizedBox(
+                height: 40,
+                child: Row(
+                  children: [
+                    Icon(
+                      _volume <= 0
+                          ? Icons.volume_off_rounded
+                          : _volume < .5
+                          ? Icons.volume_down_rounded
+                          : Icons.volume_up_rounded,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: Slider(
+                        value: _volume,
+                        onChanged: (value) {
+                          setState(() => _volume = value);
+                          _send('volume', value);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
               Divider(height: 1, color: colors.outlineVariant),
-              _actionRow(colors, Icons.open_in_full_rounded, _showLabel, 'showMain'),
-              _actionRow(colors, Icons.power_settings_new_rounded, _quitLabel, 'quit'),
+              _actionRow(
+                colors,
+                Icons.open_in_full_rounded,
+                _showLabel,
+                'showMain',
+              ),
+              _actionRow(
+                colors,
+                Icons.power_settings_new_rounded,
+                _quitLabel,
+                'quit',
+              ),
             ],
           ),
         ),
@@ -147,13 +202,13 @@ class _TrayPanelAppState extends State<TrayPanelApp> {
   Widget _control({
     required IconData icon,
     required String action,
-    required String tooltip,
     required Color color,
     required double size,
   }) => IconButton(
-    tooltip: tooltip,
+    tooltip: '',
     iconSize: size,
     color: color,
+    visualDensity: VisualDensity.compact,
     icon: Icon(icon),
     onPressed: () => _send(action),
   );
@@ -167,17 +222,17 @@ class _TrayPanelAppState extends State<TrayPanelApp> {
     onTap: () => _send(action),
     borderRadius: BorderRadius.circular(8),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: colors.onSurfaceVariant),
-          const SizedBox(width: 10),
+          Icon(icon, size: 17, color: colors.onSurfaceVariant),
+          const SizedBox(width: 9),
           Expanded(
             child: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13.5, color: colors.onSurface),
+              style: TextStyle(fontSize: 13, color: colors.onSurface),
             ),
           ),
         ],
