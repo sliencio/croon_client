@@ -22,6 +22,8 @@ flutter build web --release
 
 全部平台的发布包由 `.github/workflows/build.yml` 完成，也可以在 Actions 里手动触发并只选一个平台。
 
+Windows 本地打包用 `scripts/package_windows.bat`。直接执行 `flutter build windows` 前先 `chcp 65001`：Flutter 3.50 在 936 代码页下解码子进程输出会崩溃。
+
 在 Mac 上双击 `scripts/package_macos.command` 或执行 `sh scripts/package_macos.sh`，即可把 Apple 芯片版（ARM64）打包到桌面。脚本从 `pubspec.yaml` 读取版本，重新打包成功后会替换同版本的 ARM64 ZIP。
 
 ## 检查与测试
