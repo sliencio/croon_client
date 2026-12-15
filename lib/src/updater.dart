@@ -52,6 +52,44 @@ class _Probe {
   final int bytes;
 }
 
+/// 设置页和「关于」页共用的小红点状态：最近一次检查到的可用更新。
+class UpdateNotice extends ChangeNotifier {
+  UpdateNotice._();
+
+  static final instance = UpdateNotice._();
+
+  UpdateInfo? get info => _info;
+  UpdateInfo? _info;
+  bool get available => _info != null;
+
+  bool get checking => _checking;
+  bool _checking = false;
+
+  Future<void>? _pending;
+
+  /// 检查一次更新；同一时间只会有一个检查在进行。
+  Future<void> refresh() =>
+      _pending ??= _run().whenComplete(() => _pending = null);
+
+  Future<void> _run() async {
+    if (!Updater.supported) return;
+    _checking = true;
+    notifyListeners();
+    try {
+      _info = await check();
+    } catch (_) {
+      // 离线或 GitHub 不可达时保留上一次结果。
+    } finally {
+      _checking = false;
+      notifyListeners();
+    }
+  }
+
+  /// 测试里可以替换成固定结果。
+  @visibleForTesting
+  Future<UpdateInfo?> Function() check = Updater.check;
+}
+
 /// 客户端自更新：读取 GitHub Release、测速选线路（GitHub 直连 / gh-proxy）、
 /// 下载安装包并交给系统安装。
 class Updater {
@@ -371,7 +409,10 @@ enum _Phase { checking, upToDate, available, downloading, downloaded, error }
 
 /// “检查更新”对话框：探测线路、显示进度、下载完成后拉起安装。
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({super.key});
+  const UpdateDialog({super.key, this.info});
+
+  /// 已经检查到的更新；传入时不再重新请求 GitHub。
+  final UpdateInfo? info;
 
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -396,7 +437,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
     try {
       final package = await PackageInfo.fromPlatform();
       if (mounted) setState(() => _current = package.version);
-      final info = await Updater.check();
+      final info = widget.info ?? await Updater.check();
       if (!mounted) return;
       setState(() {
         _info = info;

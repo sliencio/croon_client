@@ -115,6 +115,8 @@ const croonMessages = <String, Map<String, String>>{
     "直接退出": "Quit",
     "最小化到任务栏": "Minimize to taskbar",
     "最小化": "Minimize",
+    "显示主界面": "Show main window",
+    "退出 Croon": "Quit Croon",
     "退出": "Quit",
     "服务器": "Servers",
     "选择": "Select",

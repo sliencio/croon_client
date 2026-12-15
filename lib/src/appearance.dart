@@ -155,12 +155,16 @@ class _SettingsRow extends StatelessWidget {
     required this.icon,
     required this.title,
     this.subtitle,
+    this.badge = false,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+
+  /// 有可用更新时在右侧显示小红点。
+  final bool badge;
   final VoidCallback onTap;
 
   @override
@@ -203,6 +207,18 @@ class _SettingsRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
+              if (badge) ...[
+                Container(
+                  key: const ValueKey('settings-update-dot'),
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: context.colors.error,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               Icon(
                 Icons.chevron_right_rounded,
                 textDirection: Directionality.of(context),

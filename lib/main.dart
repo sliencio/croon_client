@@ -39,8 +39,15 @@ part 'src/podcast_transport.dart';
 part 'src/session_pages.dart';
 part 'src/library_pages.dart';
 part 'src/mini_windows.dart';
+part 'src/desktop_tray.dart';
+part 'src/tray_panel.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
+  // 托盘面板由 runner 里的第二个 Flutter 引擎启动，只跑一个小界面。
+  if (arguments.contains('tray-panel')) {
+    runTrayPanel();
+    return;
+  }
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
     JustAudioMediaKit.title = '沐声';
@@ -360,7 +367,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (tab == 1 &&
         !podcast &&
         !s.showOfflineLibrary &&
-        !s.libraryMatches(contentType, musicView, query, source)) {
+        !s.libraryMatches(contentType, musicView, query, _activeSource)) {
       unawaited(loadLibrary(reset: true, showCached: true));
     }
   }
@@ -398,6 +405,18 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   Widget? _musicDetail;
   int _musicDetailRequest = 0;
   int? source;
+
+  /// 当前内容类型下可选的媒体源。
+  List<Map<String, dynamic>> get _typeSources => s.sources
+      .where((item) => (item['content_type'] ?? 'audiobook') == contentType)
+      .toList();
+
+  /// 只有一个媒体源时，筛选没有意义，不显示下拉。
+  bool get _showSourceFilter => _typeSources.length > 1;
+
+  /// 下拉隐藏时不带来源筛选，避免留下看不见的过滤条件。
+  int? get _activeSource => _showSourceFilter ? source : null;
+
   Timer? _searchDebounce;
   Timer? _musicArtworkPoll;
   final _search = TextEditingController();
@@ -418,6 +437,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
       }
     });
     unawaited(_loadLibraryPreferences());
+    unawaited(DesktopTray.instance.attach(s));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activeClient.value = s;
     });
@@ -442,6 +462,17 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     if (_libraryScroll.hasClients) _libraryScroll.jumpTo(0);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_bookListPreference, next);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 托盘面板在独立引擎里，语言和明暗都由这里同步过去。
+    DesktopTray.instance.updateAppearance(
+      show: context.croonText("显示主界面"),
+      quit: context.croonText("退出 Croon"),
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
   }
 
   @override
@@ -522,10 +553,11 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               // 反复点当前页签不该重新拉数据，否则列表会闪。
               if (v == tab) return;
               setState(() => tab = v);
+              if (v == 2) unawaited(UpdateNotice.instance.refresh());
               if (v == 1 &&
                   !_showPodcasts &&
                   !s.libraryLoading &&
-                  !s.libraryMatches(contentType, musicView, query, source)) {
+                  !s.libraryMatches(contentType, musicView, query, _activeSource)) {
                 loadLibrary(reset: true);
               }
             },
@@ -801,27 +833,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         style: TextStyle(color: context.colors.onSurfaceVariant),
       ),
       const SizedBox(height: 16),
-      OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          alignment: AlignmentDirectional.centerStart,
-          minimumSize: const Size.fromHeight(48),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-        ),
-        icon: const Icon(Icons.search),
-        label: Text(_searchHint),
-        onPressed: () {
-          setState(() {
-            tab = 1;
-            _showPodcasts = false;
-          });
-          if (!s.libraryMatches(contentType, musicView, query, source)) {
-            unawaited(loadLibrary());
-          }
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && tab == 1) unawaited(_showLibrarySearch());
-          });
-        },
-      ),
       typeSwitch(),
       Text(
         music ? context.croonText("继续播放") : context.croonText("继续收听"),
@@ -1272,11 +1283,6 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
 
   Widget _musicLibraryToolbar({required bool compact}) => Row(
     children: [
-      SizedBox(
-        width: compact ? 74 : 136,
-        child: _librarySource(compact: compact),
-      ),
-      const SizedBox(width: 5),
       for (final tab in [
         ('songs', "歌曲"),
         ('artists', "歌手"),
@@ -1341,20 +1347,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     ),
   );
 
-  Widget _bookLibraryToolbar() => LayoutBuilder(
-    builder: (context, constraints) => Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        SizedBox(
-          width: min(source == null ? 92.0 : 136.0, constraints.maxWidth * .48),
-          child: _librarySource(),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [_librarySearchButton(), _bookLayoutButton()],
-        ),
-      ],
-    ),
+  Widget _bookLibraryToolbar() => Row(
+    mainAxisAlignment: MainAxisAlignment.end,
+    children: [_librarySearchButton(), _bookLayoutButton()],
   );
 
   Widget _bookLayoutButton() => SizedBox.square(
@@ -1380,7 +1375,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                 state: s,
                 id: seriesId,
                 title: seriesTitle,
-                sourceId: source,
+                sourceId: _activeSource,
               ),
             ),
           );
@@ -1409,7 +1404,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     final showSongs = music && musicView == 'songs';
     final showArtists = music && musicView == 'artists';
     final showPlaylists = music && musicView == 'playlists';
-    final matches = s.libraryMatches(contentType, musicView, query, source);
+    final matches = s.libraryMatches(contentType, musicView, query, _activeSource);
     final rows = matches ? s.libraryRows : <Map<String, dynamic>>[];
     final filteredSongs = showSongs && matches ? s.librarySongs : <Song>[];
     final filteredArtists = showArtists ? rows : <Map<String, dynamic>>[];
@@ -1451,6 +1446,15 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
+                    if (_showSourceFilter) ...[
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: c.maxWidth < 420 ? 104 : 150,
+                        ),
+                        child: _librarySource(compact: c.maxWidth < 420),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     _mediaTypeMenu(),
                   ],
                 ),
@@ -1467,7 +1471,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
             child: RefreshIndicator(
               onRefresh: () => loadLibrary(reset: true),
               child: CustomScrollView(
-                key: PageStorageKey((contentType, musicView, query, source)),
+                key: PageStorageKey((contentType, musicView, query, _activeSource)),
                 controller: _libraryScroll,
                 slivers: [
                   if (music &&
@@ -1668,7 +1672,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                                   name.isEmpty
                                       ? context.croonText("未知歌手")
                                       : name,
-                                  () => s.artistSongs(name, source),
+                                  () => s.artistSongs(name, _activeSource),
                                   loadArtistAlbum: (song) =>
                                       s.albumSongs(song, source),
                                 ),
@@ -2214,12 +2218,16 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
               s.api.member?['handle'] ?? '',
             ]),
           ),
-          entry(
-            Icons.info_outline,
-            context.croonText("关于"),
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
+          ListenableBuilder(
+            listenable: UpdateNotice.instance,
+            builder: (context, _) => entry(
+              Icons.info_outline,
+              context.croonText("关于"),
+              () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => _AboutPage(api: s.api)),
+              ),
+              badge: UpdateNotice.instance.available,
             ),
           ),
           if (croonFeedbackForm case final form?)
@@ -2246,8 +2254,14 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     String name,
     VoidCallback action, {
     String? subtitle,
-  }) =>
-      _SettingsRow(icon: icon, title: name, subtitle: subtitle, onTap: action);
+    bool badge = false,
+  }) => _SettingsRow(
+    icon: icon,
+    title: name,
+    subtitle: subtitle,
+    badge: badge,
+    onTap: action,
+  );
 }
 
 class _PlaybackSpinner extends StatelessWidget {

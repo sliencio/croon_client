@@ -8,7 +8,7 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-enum _AccountMode { online, offline, edit, remove }
+enum _AccountMode { online, offline, edit, remove, delete }
 
 typedef _AccountAction = ({SavedSession? profile, _AccountMode mode});
 
@@ -440,6 +440,26 @@ class _LoginPageState extends State<LoginPage> {
             _fill(remaining);
           });
         }
+      } else if (result.mode == _AccountMode.delete) {
+        // 删除当前正在使用的账号：先停止播放并注销会话，再从本机清除账号。
+        final session = _session!;
+        await session.stopPlayback();
+        try {
+          if (!session.offline) await session.api.revokeSession();
+        } catch (_) {}
+        _vault.accounts.removeWhere((item) => item.id == profile.id);
+        if (_vault.active == profile.id) _vault.active = null;
+        try {
+          await _vault.deletePassword(profile.id);
+        } catch (_) {}
+        await _persist();
+        await _leaveSession();
+        if (mounted) {
+          setState(() {
+            _error = null;
+            _fill(null);
+          });
+        }
       } else {
         final offline = result.mode != _AccountMode.online;
         final current = _session;
@@ -654,6 +674,52 @@ class _AccountPageState extends State<_AccountPage> {
     return name == null || name.isEmpty ? profile.handle : name;
   }
 
+  Future<void> _delete(SavedSession profile) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(dialog.croonText("删除账号？")),
+        content: Text(
+          dialog.croonText("将从此设备删除该账号和保存的密码，服务器上的数据不受影响。"),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(dialog.croonText("取消")),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(dialog.croonText("删除")),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    if (inSession && profile.id == vault.active) {
+      // 正在使用中的账号还要停播、注销会话，交给登录页统一处理。
+      _open(context, profile, _AccountMode.delete);
+      return;
+    }
+    final index = vault.accounts.indexWhere((item) => item.id == profile.id);
+    if (index < 0) return;
+    vault.accounts.removeAt(index);
+    try {
+      await vault.deletePassword(profile.id);
+    } catch (_) {}
+    try {
+      await vault.save();
+    } catch (_) {
+      vault.accounts.insert(index, profile);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("无法保存此设备上的账号。"))),
+        );
+      }
+      return;
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _openOffline(BuildContext context) async {
     final accounts = vault.accounts;
     if (accounts.isEmpty) return;
@@ -725,7 +791,10 @@ class _AccountPageState extends State<_AccountPage> {
                 ),
               ],
             ),
-            for (final profile in vault.accounts)
+            for (final profile in [
+              ?vault.selected,
+              ...vault.accounts.where((item) => item.id != vault.active),
+            ])
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Material(
@@ -761,6 +830,11 @@ class _AccountPageState extends State<_AccountPage> {
                           icon: const Icon(Icons.edit_outlined, size: 19),
                           tooltip: context.croonText("编辑"),
                           onPressed: () => _edit(profile),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, size: 19),
+                          tooltip: context.croonText("删除"),
+                          onPressed: () => _delete(profile),
                         ),
                         Icon(
                           Icons.chevron_right_rounded,

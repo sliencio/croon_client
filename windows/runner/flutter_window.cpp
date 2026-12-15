@@ -6,6 +6,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "taskbar.h"
+#include "tray_panel.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -31,6 +32,10 @@ bool FlutterWindow::OnCreate() {
   SetPropW(GetHandle(), kCroonTaskbarWindow, GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  // 托盘面板：显示时在鼠标旁弹出独立小窗口，播放操作再转回这里。
+  TrayPanel::GetInstance()->AttachMainEngine(flutter_controller_->engine(),
+                                             GetHandle());
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -44,6 +49,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  TrayPanel::GetInstance()->Hide();
+  TrayPanel::GetInstance()->RemoveTrayIcon();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

@@ -150,6 +150,20 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
     }
   }
 
+  /// 托盘图标就绪后，最小化改为收进托盘，而不是留在任务栏。
+  bool trayEnabled = false;
+
+  Future<void> showMain() async {
+    if (!supported) return;
+    await windowManager.show();
+    await windowManager.focus();
+  }
+
+  @override
+  void onWindowMinimize() {
+    if (trayEnabled) unawaited(windowManager.hide());
+  }
+
   Future<void> startDragging() => windowManager.startDragging();
 
   Future<void> setCloseBehavior(DesktopCloseBehavior behavior) async {
@@ -199,7 +213,11 @@ class DesktopWindow extends ChangeNotifier with WindowListener {
         }
       }
       if (behavior == DesktopCloseBehavior.minimize) {
-        await windowManager.minimize();
+        if (trayEnabled) {
+          await windowManager.hide();
+        } else {
+          await windowManager.minimize();
+        }
       } else if (behavior == DesktopCloseBehavior.exit) {
         try {
           await beforeExit?.call().timeout(const Duration(seconds: 2));

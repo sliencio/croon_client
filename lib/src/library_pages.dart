@@ -1331,6 +1331,12 @@ class _AboutPageState extends State<_AboutPage> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(UpdateNotice.instance.refresh());
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(context.croonText("关于"))),
     body: Center(
@@ -1367,16 +1373,39 @@ class _AboutPageState extends State<_AboutPage> {
               ),
             ),
             if (Updater.supported)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.system_update_alt),
-                title: Text(context.croonText("检查更新")),
-                subtitle: Text(context.croonText("从官方 Release 下载并覆盖安装")),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => const UpdateDialog(),
-                ),
+              ListenableBuilder(
+                listenable: UpdateNotice.instance,
+                builder: (context, _) {
+                  final info = UpdateNotice.instance.info;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.system_update_alt),
+                    title: Text(context.croonText("检查更新")),
+                    subtitle: Text(context.croonText("从官方 Release 下载并覆盖安装")),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (info != null) ...[
+                          Container(
+                            key: const ValueKey('about-update-dot'),
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.error,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        const Icon(Icons.chevron_right),
+                      ],
+                    ),
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => UpdateDialog(info: info),
+                    ),
+                  );
+                },
               ),
             const SizedBox(height: 16),
             Text(

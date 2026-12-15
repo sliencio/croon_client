@@ -758,7 +758,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('欢迎回来'), findsOneWidget);
     expect(find.textContaining('沐声，'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, '搜索作品、作者、演播者'));
+    // 首页不再有搜索栏，搜索入口在媒体库页头。
+    await tester.tap(find.text('媒体库').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
     final search = find.byType(TextField);
     final source = find.byTooltip('媒体源');
@@ -777,15 +780,16 @@ void main() {
     }
 
     void expectFiltersOnOneRow() {
-      final sourceRect = tester.getRect(source);
-      final searchRect = tester.getRect(openSearch);
-      expect(sourceRect.right, lessThan(searchRect.left));
-      expect(sourceRect.center.dy, closeTo(searchRect.center.dy, 1));
+      // 只有一个媒体源时不显示来源下拉，内容类型留在页头，搜索按钮在下一行。
       final heading = tester.getRect(find.byType(ScrollTopTitle).first);
       final selector = tester.getRect(mediaType);
       expect(heading.right, lessThanOrEqualTo(selector.left));
       expect(heading.center.dy, closeTo(selector.center.dy, 1));
+      final searchRect = tester.getRect(openSearch);
+      expect(searchRect.top, greaterThan(selector.bottom));
     }
+
+    expect(source, findsNothing);
 
     expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
     final priorSearches = requests
@@ -825,25 +829,9 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(320, 844));
     await tester.pumpAndSettle();
     expectFiltersOnOneRow();
-    await tester.tap(source);
-    await tester.pumpAndSettle();
-    final sourceOption = find.widgetWithText(PopupMenuItem<int>, longSource);
-    expect(
-      tester.getRect(sourceOption).top,
-      greaterThan(tester.getRect(source).bottom),
-    );
-    await tester.tap(sourceOption);
-    await tester.pumpAndSettle();
-    final sourceName = tester.widget<Text>(
-      find.descendant(of: source, matching: find.text(longSource)).first,
-    );
-    expect(sourceName.maxLines, 1);
-    expect(sourceName.overflow, TextOverflow.ellipsis);
-    expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(const Size(1100, 844));
     await tester.pumpAndSettle();
     expectFiltersOnOneRow();
-    expect(tester.getSize(source).width, 136);
     await tester.binding.setSurfaceSize(const Size(390, 844));
     await tester.pumpAndSettle();
     await tester.tap(find.text('设置').last);
@@ -859,6 +847,20 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('新媒体源'), findsOneWidget);
+    // 有了第二个媒体源，媒体库页头重新出现来源下拉，并排在内容类型左边。
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('媒体库').last);
+    await tester.pumpAndSettle();
+    expect(source, findsOneWidget);
+    expect(
+      tester.getRect(source).right,
+      lessThan(tester.getRect(mediaType).left),
+    );
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('媒体源'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(PopupMenuButton<String>).last);
     await tester.pumpAndSettle();
     expect(find.text('全量扫描'), findsOneWidget);
@@ -986,10 +988,8 @@ void main() {
     expect(find.text('真实歌曲'), findsOneWidget);
     expect(find.text('播放全部'), findsOneWidget);
     expect(find.text('全部歌曲'), findsNothing);
-    expect(
-      find.descendant(of: source, matching: find.text('全部')),
-      findsOneWidget,
-    );
+    // 音乐下没有媒体源，下拉同样不显示。
+    expect(source, findsNothing);
     expect(find.text('真实作品'), findsNothing);
     expect(requests, contains('GET /music/songs'));
     final songFilter = find.widgetWithText(TextButton, '歌曲');
@@ -999,8 +999,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(search, findsNothing);
       expect(
-        tester.getRect(source).right,
-        lessThan(tester.getRect(songFilter).left),
+        tester.getRect(playlistFilter).right,
+        lessThan(tester.getRect(openSearch).left),
       );
       expect(
         tester.getRect(playlistFilter).right,
