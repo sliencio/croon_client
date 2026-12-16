@@ -49,7 +49,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  TrayPanel::GetInstance()->Hide();
+  // 面板是独立进程，主窗口退出时一并收掉，避免留下孤儿窗口。
+  TrayPanel::GetInstance()->Shutdown();
   TrayPanel::GetInstance()->RemoveTrayIcon();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

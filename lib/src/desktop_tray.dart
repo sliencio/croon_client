@@ -16,6 +16,12 @@ class DesktopTray {
   bool _dark = true;
   String _showLabel = '显示主界面';
   String _quitLabel = '退出 Croon';
+  Color? _surface;
+  Color? _text;
+  Color? _dim;
+  Color? _accent;
+  Color? _onAccent;
+  Color? _divider;
 
   bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -61,11 +67,32 @@ class DesktopTray {
     required String show,
     required String quit,
     required bool dark,
+    Color? surface,
+    Color? text,
+    Color? dim,
+    Color? accent,
+    Color? onAccent,
+    Color? divider,
   }) {
-    final changed = show != _showLabel || quit != _quitLabel || dark != _dark;
+    final changed =
+        show != _showLabel ||
+        quit != _quitLabel ||
+        dark != _dark ||
+        surface != _surface ||
+        text != _text ||
+        dim != _dim ||
+        accent != _accent ||
+        onAccent != _onAccent ||
+        divider != _divider;
     _dark = dark;
     _showLabel = show;
     _quitLabel = quit;
+    _surface = surface;
+    _text = text;
+    _dim = dim;
+    _accent = accent;
+    _onAccent = onAccent;
+    _divider = divider;
     if (changed) _pushState();
   }
 
@@ -94,21 +121,41 @@ class DesktopTray {
     final track = state.currentTrack;
     final favorite =
         work != null && state.favorites.any((item) => item.id == work.id);
-    final subtitle = work == null
+    final author = work == null
         ? ''
         : work.author.isNotEmpty
         ? work.author
         : work.narrator;
+    // 有声书关心书名和第几集，轨道名往往是 005 这种文件名；音乐才看单曲名。
+    var title = track?.title ?? work?.displayTitle ?? '';
+    var subtitle = author;
+    if (work != null && work.contentType != 'music') {
+      title = bookName(work);
+      if (track != null) {
+        final chapter = formatChapterLabel(
+          trackNumber(track, state.trackIndex),
+          total: work.trackCount > 0 ? work.trackCount : state.tracks.length,
+        );
+        if (chapter.isNotEmpty) subtitle = chapter;
+      }
+    }
     return {
       'playing': state.player.playing || state.waitingForPlayback,
       'volume': state.volume,
-      'title': track?.title ?? work?.displayTitle ?? '',
+      'title': title,
       'subtitle': subtitle,
       'favorite': favorite,
       'canFavorite': work != null,
       'dark': _dark,
       'showLabel': _showLabel,
       'quitLabel': _quitLabel,
+      // 自绘菜单按这些颜色画，跟应用当前主题保持一致。
+      if (_surface != null) 'surface': _surface!.toARGB32(),
+      if (_text != null) 'text': _text!.toARGB32(),
+      if (_dim != null) 'dim': _dim!.toARGB32(),
+      if (_accent != null) 'accent': _accent!.toARGB32(),
+      if (_onAccent != null) 'onAccent': _onAccent!.toARGB32(),
+      if (_divider != null) 'divider': _divider!.toARGB32(),
     };
   }
 

@@ -40,14 +40,8 @@ part 'src/session_pages.dart';
 part 'src/library_pages.dart';
 part 'src/mini_windows.dart';
 part 'src/desktop_tray.dart';
-part 'src/tray_panel.dart';
 
 Future<void> main(List<String> arguments) async {
-  // 托盘面板由 runner 里的第二个 Flutter 引擎启动，只跑一个小界面。
-  if (arguments.contains('tray-panel')) {
-    runTrayPanel();
-    return;
-  }
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
     JustAudioMediaKit.title = '沐声';
@@ -470,11 +464,18 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 托盘面板在独立引擎里，语言和明暗都由这里同步过去。
+    // 托盘菜单是 runner 里的自绘窗口，文案和配色由这里同步过去。
+    final colors = Theme.of(context).colorScheme;
     DesktopTray.instance.updateAppearance(
       show: context.croonText("显示主界面"),
       quit: context.croonText("退出 Croon"),
       dark: Theme.of(context).brightness == Brightness.dark,
+      surface: colors.surfaceContainerHigh,
+      text: colors.onSurface,
+      dim: colors.onSurfaceVariant,
+      accent: colors.primary,
+      onAccent: colors.onPrimary,
+      divider: colors.outlineVariant,
     );
   }
 

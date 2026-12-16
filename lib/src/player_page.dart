@@ -430,7 +430,12 @@ class _PlayerPageState extends State<PlayerPage> {
   Color get _sleepDetailColor =>
       _immersive ? Colors.white70 : context.colors.onSecondaryContainer;
 
-  Widget _timeline(Track? track, Duration duration, bool music) {
+  Widget _timeline(
+    Track? track,
+    Duration duration,
+    bool music,
+    Color foreground,
+  ) {
     final total = duration.inMilliseconds;
     final id = track?.id;
     final changing = s.opening || s.switchingTrack;
@@ -454,9 +459,9 @@ class _PlayerPageState extends State<PlayerPage> {
             trackShape: const RoundedRectSliderTrackShape(),
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
             overlayShape: SliderComponentShape.noOverlay,
-            activeTrackColor: Colors.white,
-            inactiveTrackColor: Colors.white24,
-            thumbColor: Colors.white,
+            activeTrackColor: foreground,
+            inactiveTrackColor: foreground.withValues(alpha: .24),
+            thumbColor: foreground,
           ),
           child: Slider(
             key: ValueKey(id),
@@ -543,15 +548,15 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _transport(bool music, Track? track) {
+  Widget _transport(bool music, Track? track, Color foreground) {
     final loading = s.loadingPlayback;
     final playing =
         (s.player.playing || s.waitingForPlayback) && !s.playbackEnded;
     final immersive = _immersive;
     final previous = IconButton(
       tooltip: context.croonText(music ? "上一首" : "上一章"),
-      color: Colors.white,
-      disabledColor: Colors.white38,
+      color: foreground,
+      disabledColor: foreground.withValues(alpha: .38),
       onPressed: !s.opening && s.canSkipTrack(-1)
           ? () => _run(() => s.skipTrack(-1))
           : null,
@@ -561,8 +566,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final toggle = SizedBox.square(
       dimension: immersive ? 50 : 68,
       child: IconButton(
-        color: Colors.white,
-        disabledColor: Colors.white38,
+        color: foreground,
+        disabledColor: foreground.withValues(alpha: .38),
         tooltip: context.croonText(
           loading
               ? "正在加载…"
@@ -574,9 +579,9 @@ class _PlayerPageState extends State<PlayerPage> {
             ? null
             : () => _run(s.togglePlayback),
         icon: loading
-            ? const ProgressIndicatorTheme(
-                data: ProgressIndicatorThemeData(color: Colors.white),
-                child: _PlaybackSpinner(),
+            ? ProgressIndicatorTheme(
+                data: ProgressIndicatorThemeData(color: foreground),
+                child: const _PlaybackSpinner(),
               )
             : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         iconSize: immersive ? 33 : 42,
@@ -584,8 +589,8 @@ class _PlayerPageState extends State<PlayerPage> {
     );
     final next = IconButton(
       tooltip: context.croonText(music ? "下一首" : "下一章"),
-      color: Colors.white,
-      disabledColor: Colors.white38,
+      color: foreground,
+      disabledColor: foreground.withValues(alpha: .38),
       onPressed: !s.opening && s.canSkipTrack(1)
           ? () => _run(() => s.skipTrack(1))
           : null,
@@ -916,9 +921,16 @@ class _PlayerPageState extends State<PlayerPage> {
           ],
         ),
         bottomNavigationBar: ColoredBox(
-          color: _immersiveSurface,
+          // 沉浸式布局整页是深色底，播放条跟着深色；普通布局跟页面主题一致。
+          color: immersive
+              ? _immersiveSurface
+              : Theme.of(context).colorScheme.surfaceContainerLow,
           child: DefaultTextStyle.merge(
-            style: const TextStyle(color: Colors.white),
+            style: TextStyle(
+              color: immersive
+                  ? Colors.white
+                  : Theme.of(context).colorScheme.onSurface,
+            ),
             child: SafeArea(
               minimum: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               child: Center(
@@ -937,9 +949,18 @@ class _PlayerPageState extends State<PlayerPage> {
                                   : null) ??
                               Duration(milliseconds: track?.durationMs ?? 0),
                           music,
+                          immersive
+                              ? Colors.white
+                              : Theme.of(context).colorScheme.onSurface,
                         ),
                         const SizedBox(height: 6),
-                        _transport(music, track),
+                        _transport(
+                          music,
+                          track,
+                          immersive
+                              ? Colors.white
+                              : Theme.of(context).colorScheme.onSurface,
+                        ),
                       ],
                     ),
                   ),
