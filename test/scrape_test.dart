@@ -148,6 +148,7 @@ void main() {
           'candidates': [
             {
               'plugin': 'ximalaya',
+              'match_score': 95,
               'title': '灵境行者',
               'author': '卖报小郎君',
               'narrator': '紫襟',
@@ -166,6 +167,7 @@ void main() {
     expect(seen.url.path, '/works/7/scrape');
     expect(result.candidates.single.title, '灵境行者');
     expect(result.candidates.single.narrator, '紫襟');
+    expect(result.candidates.single.sourceLabel, 'ximalaya · 95/100');
     // 提交回去的字段必须是服务端认识的 scrapeWorkUpdate。
     expect(result.candidates.single.toJson(), {
       'title': '灵境行者',

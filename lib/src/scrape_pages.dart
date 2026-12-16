@@ -834,7 +834,7 @@ class _BookCandidateCard extends StatelessWidget {
                             vertical: 3,
                           ),
                           child: Text(
-                            candidate.plugin,
+                            candidate.sourceLabel,
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: colors.onPrimaryContainer,
                             ),

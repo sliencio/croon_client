@@ -26,6 +26,7 @@ class ScrapePlugin {
 class ScrapeCandidate {
   ScrapeCandidate.fromJson(Map<String, dynamic> json)
     : plugin = (json['plugin'] ?? '').toString(),
+      matchScore = (json['match_score'] as num?)?.toInt(),
       title = (json['title'] ?? '').toString(),
       _author = (json['author'] ?? '').toString(),
       _narrator = (json['narrator'] ?? '').toString(),
@@ -33,6 +34,9 @@ class ScrapeCandidate {
       coverUrl = (json['cover_url'] ?? '').toString();
 
   final String plugin, title, _author, _narrator, summary, coverUrl;
+  final int? matchScore;
+  String get sourceLabel =>
+      matchScore == null ? plugin : '$plugin · $matchScore/100';
   late final BookMetadata _credits = BookMetadata.parse(
     title,
     _author,
