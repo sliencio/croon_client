@@ -27,6 +27,7 @@ import 'src/podcast_playback.dart';
 import 'src/scrape_pages.dart';
 import 'src/scroll_top_title.dart';
 import 'src/saved_session.dart';
+import 'src/scrape.dart';
 import 'src/updater.dart';
 import 'src/localization.dart';
 import 'src/media_search.dart';
@@ -2845,54 +2846,145 @@ class _WorkPageState extends State<WorkPage> {
       'narrator': work.narrator,
       'summary': work.summary,
     };
+    var locked = work.lockedFields != 0;
     final form = GlobalKey<FormState>();
     final submitted = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(dialog.croonText("编辑资料")),
-        content: Form(
-          key: form,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (key, label) in [
-                  ('title', '标题'),
-                  ('author', '作者'),
-                  ('narrator', '演播'),
-                  ('summary', '简介'),
-                ])
-                  TextFormField(
-                    initialValue: fields[key],
-                    decoration: InputDecoration(
-                      labelText: dialog.croonText(label),
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(dialogContext.croonText("编辑资料")),
+          content: Form(
+            key: form,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 56,
+                          height: 76,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: work.cover
+                                ? coverImage(
+                                    url: widget.state.api
+                                        .uri(
+                                          '/works/${work.id}/cover',
+                                          work.coverHash.isEmpty
+                                              ? null
+                                              : {'v': work.coverHash},
+                                        )
+                                        .toString(),
+                                    headers: widget.state.api.authorization,
+                                    scope: widget.state.api.cacheIdentity,
+                                    cacheOnly: false,
+                                    fit: BoxFit.cover,
+                                    workId: work.id,
+                                    fallback: () => const Icon(
+                                      Icons.menu_book_outlined,
+                                    ),
+                                  )
+                                : const Icon(Icons.menu_book_outlined),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final file = await openFile(
+                                acceptedTypeGroups: const [
+                                  XTypeGroup(
+                                    label: '图片',
+                                    extensions: [
+                                      'jpg',
+                                      'jpeg',
+                                      'png',
+                                      'webp',
+                                      'gif',
+                                    ],
+                                  ),
+                                ],
+                              );
+                              if (file == null || !mounted) return;
+                              try {
+                                final bytes = await file.readAsBytes();
+                                final saved = await widget.state.api
+                                    .uploadCover(work.id, file.name, bytes);
+                                if (!mounted || !dialogContext.mounted) return;
+                                Navigator.pop(dialogContext);
+                                setState(
+                                  () => _work = Work.fromJson(saved),
+                                );
+                                _showWorkMessage(
+                                  context.croonText("封面已更新"),
+                                );
+                                unawaited(widget.state.refresh());
+                              } catch (e) {
+                                if (mounted) {
+                                  _showWorkMessage(
+                                    context.croonText("上传封面失败：{0}", [e]),
+                                  );
+                                }
+                              }
+                            },
+                            icon: const Icon(Icons.image_outlined),
+                            label: Text(dialogContext.croonText("更换封面")),
+                          ),
+                        ),
+                      ],
                     ),
-                    maxLines: key == 'summary' ? 4 : 1,
-                    validator: key != 'title'
-                        ? null
-                        : (value) => value == null || value.trim().isEmpty
-                              ? dialog.croonText("请输入标题")
-                              : null,
-                    onSaved: (value) => fields[key] = value!.trim(),
                   ),
-              ],
+                  for (final (key, label) in [
+                    ('title', '标题'),
+                    ('author', '作者'),
+                    ('narrator', '演播'),
+                    ('summary', '简介'),
+                  ])
+                    TextFormField(
+                      initialValue: fields[key],
+                      decoration: InputDecoration(
+                        labelText: dialogContext.croonText(label),
+                      ),
+                      maxLines: key == 'summary' ? 4 : 1,
+                      validator: key != 'title'
+                          ? null
+                          : (value) => value == null || value.trim().isEmpty
+                                ? dialogContext.croonText("请输入标题")
+                                : null,
+                      onSaved: (value) => fields[key] = value!.trim(),
+                    ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: locked,
+                    onChanged: (value) =>
+                        setDialogState(() => locked = value ?? false),
+                    title: Text(
+                      dialogContext.croonText("锁定书籍信息（一键刮削时不覆盖）"),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(dialogContext.croonText("取消")),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!form.currentState!.validate()) return;
+                form.currentState!.save();
+                Navigator.pop(dialogContext, true);
+              },
+              child: Text(dialogContext.croonText("保存")),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: Text(dialog.croonText("取消")),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (!form.currentState!.validate()) return;
-              form.currentState!.save();
-              Navigator.pop(dialog, true);
-            },
-            child: Text(dialog.croonText("保存")),
-          ),
-        ],
       ),
     );
     if (!mounted || submitted != true) return;
@@ -2901,7 +2993,7 @@ class _WorkPageState extends State<WorkPage> {
       final saved = await widget.state.api.request(
         'PATCH',
         '/works/${work.id}',
-        body: fields,
+        body: {...fields, 'locked_fields': locked ? 31 : 0},
       );
       if (!mounted) return;
       setState(() => _work = Work.fromJson(saved as Map<String, dynamic>));
@@ -2917,6 +3009,20 @@ class _WorkPageState extends State<WorkPage> {
   /// 刮削入口：有声书直接开候选面板，音乐按目录走批量页。
   Future<void> _openScrape() async {
     final state = widget.state;
+    try {
+      final plugins = await ScrapeTools(state.api).plugins();
+      final available = plugins.where(
+        (p) => p.enabled && p.contentType == _work.contentType,
+      );
+      if (available.isEmpty) {
+        if (mounted) _showWorkMessage(context.croonText("没有适用于此类型的已启用插件"));
+        return;
+      }
+    } catch (e) {
+      if (mounted) _showWorkMessage(context.croonText("操作失败：{0}", [e]));
+      return;
+    }
+    if (!mounted) return;
     if (_work.contentType == 'music') {
       await Navigator.push(
         context,

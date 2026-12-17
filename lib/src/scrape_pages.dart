@@ -63,6 +63,9 @@ class _ScrapePageState extends State<ScrapePage> {
 
   bool get _music => _type == 'music';
   bool get _running => _batch?.running == true;
+  List<ScrapePlugin> get _availablePlugins => _plugins
+      .where((p) => p.enabled && p.contentType == _type)
+      .toList(growable: false);
 
   @override
   void initState() {
@@ -89,9 +92,7 @@ class _ScrapePageState extends State<ScrapePage> {
       _error = null;
     });
     try {
-      final plugins = widget.workId > 0
-          ? const <ScrapePlugin>[]
-          : await _tools.plugins();
+      final plugins = await _tools.plugins();
       final failures = await _tools.failures(_type, workId: widget.workId);
       final batch = await _tools.batch(_type, workId: widget.workId);
       if (!mounted) return;
@@ -150,6 +151,10 @@ class _ScrapePageState extends State<ScrapePage> {
 
   Future<void> _start() async {
     if (_starting || _running) return;
+    if (_availablePlugins.isEmpty) {
+      _notice(context.croonText("没有适用于此类型的已启用插件"));
+      return;
+    }
     setState(() => _starting = true);
     try {
       final batch = await _tools.startBatch(
@@ -428,8 +433,21 @@ class _ScrapePageState extends State<ScrapePage> {
                   : (value) => setState(() => _incremental = value),
             ),
             const SizedBox(height: 4),
+            if (_availablePlugins.isEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  context.croonText("没有适用于此类型的已启用插件"),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: scheme.error),
+                ),
+              ),
+            ],
             FilledButton.icon(
-              onPressed: _starting || _running ? null : _start,
+              onPressed: _starting || _running || _availablePlugins.isEmpty
+                  ? null
+                  : _start,
               icon: const Icon(Icons.auto_fix_high_outlined),
               label: Text(
                 _starting || _running

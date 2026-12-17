@@ -305,6 +305,44 @@ class CroonApi {
     {'format': 'mp3', if (includeToken && token != null) 'token': token!},
   );
 
+  /// 上传自定义封面，服务端会把它锁住，防止一键刮削替换。
+  Future<Map<String, dynamic>> uploadCover(
+    int workId,
+    String filename,
+    List<int> bytes,
+  ) async {
+    final request = http.MultipartRequest('POST', uri('/works/$workId/cover'));
+    request.headers['Accept'] = 'application/json';
+    request.headers['Accept-Language'] = croonLocale.toLanguageTag();
+    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    request.files.add(
+      http.MultipartFile.fromBytes('file', bytes, filename: filename),
+    );
+    final timeout = const Duration(seconds: 30);
+    final response = await http.Response.fromStream(
+      await _client.send(request).timeout(timeout),
+    ).timeout(timeout);
+    dynamic data;
+    if (response.bodyBytes.isNotEmpty) {
+      try {
+        data = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        data = null;
+      }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final map = data is Map<String, dynamic> ? data : null;
+      final error = map?['error'];
+      final message = error is Map ? error['message']?.toString() : null;
+      throw ApiException(
+        response.statusCode,
+        message ?? croonText("服务器请求失败（{0}）", [response.statusCode]),
+        map,
+      );
+    }
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   String get cacheIdentity => cacheServerId == null
       ? "$cacheAddress|${member?['id']}|${member?['handle'] ?? ''}"
       : "server:$cacheServerId|${member?['id']}";
@@ -324,6 +362,7 @@ class Work {
       contentType = (json['content_type'] ?? 'audiobook').toString(),
       cover = json['cover_path'] != null,
       coverHash = (json['cover_hash'] ?? '').toString(),
+      lockedFields = (json['locked_fields'] as num?)?.toInt() ?? 0,
       trackCount = (json['track_count'] as num?)?.toInt() ?? 0,
       totalMs = (json['total_ms'] as num?)?.toInt() ?? 0,
       shelfProgress = json['shelf_progress'] is Map
@@ -344,6 +383,9 @@ class Work {
 
   /// 封面内容指纹。图片没变就一直用它做缓存键。
   final String coverHash;
+
+  /// 用户锁定的字段位掩码；一键刮削不会覆盖这些字段。
+  final int lockedFields;
   final ShelfProgress? shelfProgress;
   Map<String, Object?> toJson() => {
     'id': id,
