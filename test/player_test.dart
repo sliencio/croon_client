@@ -617,6 +617,17 @@ void main() {
     final state = _state(
       _Audio(),
       payload: (uri) => switch (uri.path) {
+        '/plugins' => {
+          'plugins': [
+            {
+              'id': 1,
+              'name': 'croon-audiobook-scraper',
+              'kind': 'wasm',
+              'content_type': 'audiobook',
+              'enabled': true,
+            },
+          ],
+        },
         '/works/1/scrape' => {
           'candidates': [
             {
@@ -682,6 +693,17 @@ void main() {
     final state = _state(
       _Audio(),
       payload: (request) => switch (request.path) {
+        '/plugins' => {
+          'plugins': [
+            {
+              'id': 1,
+              'name': 'croon-audiobook-scraper',
+              'kind': 'wasm',
+              'content_type': 'audiobook',
+              'enabled': true,
+            },
+          ],
+        },
         '/works/1/scrape' => {
           'candidates': [
             {
