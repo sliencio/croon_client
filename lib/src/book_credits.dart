@@ -7,17 +7,16 @@ class BookCredits extends StatelessWidget {
     super.key,
     required this.author,
     required this.narrator,
-    this.chapters,
+    this.compact = true,
   });
 
   final String author;
   final String narrator;
-  final int? chapters;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final compact = chapters == null;
 
     Widget item(IconData icon, String label, String value) {
       return Tooltip(
@@ -58,12 +57,6 @@ class BookCredits extends StatelessWidget {
           item(Icons.person_rounded, context.croonText("作者"), author.trim()),
         if (narrator.trim().isNotEmpty)
           item(Icons.mic_rounded, context.croonText("演播"), narrator.trim()),
-        if (chapters case final count?)
-          item(
-            Icons.queue_music_rounded,
-            context.croonText("章节"),
-            '$count ${context.croonText("章节")}',
-          ),
       ],
     );
   }

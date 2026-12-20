@@ -396,18 +396,18 @@ void main() {
       tester.getSize(secondary).width,
       lessThan(tester.getSize(primary).width),
     );
-    final summary = find.text(longSummary);
-    expect(tester.widget<Text>(summary).maxLines, 4);
+    expect(find.textContaining('第一段'), findsOneWidget);
+    expect(find.textContaining('第六段'), findsNothing);
     final expand = find.text('展开');
     await tester.ensureVisible(expand);
     await tester.tap(expand);
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(summary).maxLines, isNull);
+    expect(find.textContaining('第六段'), findsOneWidget);
     final collapse = find.text('收起');
     await tester.ensureVisible(collapse);
     await tester.tap(collapse);
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(summary).maxLines, 4);
+    expect(find.textContaining('第六段'), findsNothing);
 
     await openSummary('简短简介');
     expect(find.text('简短简介'), findsOneWidget);
@@ -658,9 +658,11 @@ void main() {
     expect(find.text('无敌剑域 -永远、霸主'), findsNothing);
     expect(byTooltipMessage('作者 · 青鸾峰上'), findsOneWidget);
     expect(byTooltipMessage('演播 · 永远、霸主'), findsOneWidget);
-    expect(find.text('2142 章节'), findsOneWidget);
-    expect(find.text('剑皇，一剑破万法。'), findsOneWidget);
-    await tester.tap(find.byTooltip('刮削'));
+    expect(find.text('共 2142 集'), findsOneWidget);
+    expect(find.textContaining('剑皇，一剑破万法。'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('刮削'));
     await tester.pumpAndSettle();
     final sheet = find.byType(BottomSheet);
     for (final text in ['青鸾峰上', '永远、霸主', '剑皇，一剑破万法。']) {
@@ -740,7 +742,9 @@ void main() {
         home: WorkPage(state: state, work: book),
       ),
     );
-    await tester.tap(find.byTooltip('刮削'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('刮削'));
     await tester.pumpAndSettle();
     expect(byTooltipMessage('作者 · 今何在'), findsOneWidget);
     expect(byTooltipMessage('演播 · 热剧场'), findsOneWidget);
@@ -752,7 +756,7 @@ void main() {
     expect(byTooltipMessage('作者 · 今何在'), findsOneWidget);
     expect(byTooltipMessage('演播 · 热剧场'), findsOneWidget);
     expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
-    expect(find.text('20 章节'), findsOneWidget);
+    expect(find.text('共 20 集'), findsOneWidget);
     final art = find.descendant(of: header, matching: find.byType(RawImage));
     expect(
       tester.widgetList<RawImage>(art).any((img) => img.image?.width == 7),
@@ -1124,9 +1128,9 @@ void main() {
       );
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
-      final description = find.text(summary);
+      final description = find.textContaining('这是一行有声书简介。');
       final collapsedHeight = tester.getSize(description).height;
-      expect(tester.widget<Text>(description).maxLines, 4);
+      expect(find.textContaining(summary), findsNothing);
       await tester.ensureVisible(find.text('展开'));
       await tester.tap(find.text('展开'));
       await tester.pumpAndSettle();
@@ -1149,6 +1153,22 @@ void main() {
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
       expect(find.text('第 423 集'), findsOneWidget);
+      await tester.tap(find.text('正序'));
+      await tester.pumpAndSettle();
+      expect(find.text('第 423 集').hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('第 423 集')).dy,
+        lessThan(tester.getTopLeft(find.text('第 422 集')).dy),
+      );
+      await tester.enterText(field, '39');
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(find.text('第 39 集'), findsOneWidget);
+      await tester.tap(find.byTooltip('清除搜索'));
+      await tester.pumpAndSettle();
+      expect(find.text('第 423 集').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('倒序'));
+      await tester.pumpAndSettle();
+      expect(find.text('第 1 集').hitTestable(), findsOneWidget);
       expect(offsets, [0, 60, 120, 180, 240, 300, 360, 420]);
       await tester.pumpWidget(const SizedBox.shrink());
       state.dispose();

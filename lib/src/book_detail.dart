@@ -31,10 +31,7 @@ class _BookHeader extends StatelessWidget {
             ),
             if (work.author.isNotEmpty || work.narrator.isNotEmpty) ...[
               const SizedBox(height: 9),
-              BookCredits(
-                author: work.author,
-                narrator: work.narrator,
-              ),
+              BookCredits(author: work.author, narrator: work.narrator),
             ],
             const SizedBox(height: 18),
             actions,
@@ -133,10 +130,20 @@ class _ChapterRow extends StatelessWidget {
     final colors = context.colors;
     final accent = selected || current;
     final muted = colors.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+    final highlight = selected || (current && checkbox == null);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: highlight
+            ? null
+            : Border(
+                bottom: BorderSide(
+                  width: .5,
+                  color: colors.outlineVariant.withValues(alpha: .55),
+                ),
+              ),
+      ),
       child: Material(
-        color: selected || (current && checkbox == null)
+        color: highlight
             ? colors.primary.withValues(alpha: selected ? .13 : .08)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(9),
@@ -148,23 +155,21 @@ class _ChapterRow extends StatelessWidget {
             child: Row(
               children: [
                 SizedBox(
-                  width: _touchLayout ? 48 : 44,
+                  width: 44,
                   child:
                       checkbox ??
-                      Icon(
-                        playing
-                            ? Icons.graphic_eq_rounded
-                            : current
-                            ? Icons.bookmark_rounded
-                            : Icons.play_arrow_rounded,
-                        semanticLabel: current
-                            ? context.croonText(playing ? "正在播放" : "继续收听")
-                            : null,
-                        size: 19,
-                        color: current
-                            ? colors.primary
-                            : muted.withValues(alpha: .65),
-                      ),
+                      (current || read
+                          ? Icon(
+                              current
+                                  ? Icons.graphic_eq_rounded
+                                  : Icons.check_rounded,
+                              semanticLabel: context.croonText(
+                                current ? (playing ? "正在播放" : "继续收听") : "已读",
+                              ),
+                              size: 18,
+                              color: colors.primary,
+                            )
+                          : null),
                 ),
                 Expanded(
                   child: Row(
@@ -179,7 +184,7 @@ class _ChapterRow extends StatelessWidget {
                             fontWeight: accent
                                 ? FontWeight.w600
                                 : FontWeight.w400,
-                            color: selected || (current && checkbox == null)
+                            color: highlight
                                 ? colors.primary
                                 : read
                                 ? muted
@@ -190,9 +195,7 @@ class _ChapterRow extends StatelessWidget {
                       if (current && checkbox != null) ...[
                         const SizedBox(width: 10),
                         Icon(
-                          playing
-                              ? Icons.graphic_eq_rounded
-                              : Icons.bookmark_rounded,
+                          Icons.graphic_eq_rounded,
                           size: 16,
                           color: colors.primary,
                           semanticLabel: context.croonText(
@@ -200,12 +203,12 @@ class _ChapterRow extends StatelessWidget {
                           ),
                         ),
                       ],
-                      if (read) ...[
+                      if (read && (checkbox != null || current)) ...[
                         const SizedBox(width: 10),
                         Icon(
-                          Icons.done_all_rounded,
+                          Icons.check_rounded,
                           size: 15,
-                          color: muted,
+                          color: colors.primary,
                           semanticLabel: context.croonText("已读"),
                         ),
                       ],
@@ -222,13 +225,18 @@ class _ChapterRow extends StatelessWidget {
                     ),
                   ),
                 if (cache != null) ...[
-                  const SizedBox(width: 12),
-                  IconTheme(
-                    data: IconThemeData(size: 18, color: muted),
+                  const SizedBox(width: 4),
+                  IconButtonTheme(
+                    data: IconButtonThemeData(
+                      style: IconButton.styleFrom(
+                        iconSize: 18,
+                        foregroundColor: muted,
+                      ),
+                    ),
                     child: cache!,
                   ),
                 ],
-                const SizedBox(width: 8),
+                if (cache == null) const SizedBox(width: 10),
               ],
             ),
           ),

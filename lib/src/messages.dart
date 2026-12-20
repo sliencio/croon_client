@@ -1,6 +1,9 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "正序": "Ascending",
+    "倒序": "Descending",
+    "共 {0} 集": "{0} episodes",
     "全部已读": "Mark all as read",
     "全部未读": "Mark all as unread",
     "取消刮削": "Cancel scraping",
@@ -487,6 +490,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "Jot down a thought or cue for this passage",
   },
   "es": {
+    "正序": "Ascendente",
+    "倒序": "Descendente",
+    "共 {0} 集": "{0} episodios",
     "列表视图": "Vista de lista",
     "封面视图": "Vista de portadas",
     "显示内容": "Mostrar",
@@ -879,6 +885,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "Anota una impresión o pista para este pasaje",
   },
   "hi": {
+    "正序": "आरोही",
+    "倒序": "अवरोही",
+    "共 {0} 集": "कुल {0} एपिसोड",
     "列表视图": "सूची दृश्य",
     "封面视图": "कवर दृश्य",
     "显示内容": "दिखाएँ",
@@ -1265,6 +1274,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "इस हिस्से के लिए कोई विचार या संकेत लिखें",
   },
   "ar": {
+    "正序": "تصاعدي",
+    "倒序": "تنازلي",
+    "共 {0} 集": "{0} حلقة",
     "列表视图": "عرض القائمة",
     "封面视图": "عرض الأغلفة",
     "显示内容": "عرض",
@@ -1649,6 +1661,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "اكتب انطباعًا أو تلميحًا لهذا المقطع",
   },
   "fr": {
+    "正序": "Croissant",
+    "倒序": "Décroissant",
+    "共 {0} 集": "{0} épisodes",
     "列表视图": "Vue en liste",
     "封面视图": "Vue par couvertures",
     "显示内容": "Afficher",
@@ -2045,6 +2060,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "Notez une impression ou un repère pour ce passage",
   },
   "pt": {
+    "正序": "Crescente",
+    "倒序": "Decrescente",
+    "共 {0} 集": "{0} episódios",
     "列表视图": "Vista em lista",
     "封面视图": "Vista de capas",
     "显示内容": "Mostrar",
@@ -2434,6 +2452,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "Anote uma impressão ou dica para este trecho",
   },
   "ru": {
+    "正序": "По возрастанию",
+    "倒序": "По убыванию",
+    "共 {0} 集": "Эпизодов: {0}",
     "列表视图": "Список",
     "封面视图": "Обложки",
     "显示内容": "Показать",
@@ -2822,6 +2843,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "Запишите впечатление или подсказку для этого фрагмента",
   },
   "ja": {
+    "正序": "昇順",
+    "倒序": "降順",
+    "共 {0} 集": "全{0}話",
     "列表视图": "リスト表示",
     "封面视图": "カバー表示",
     "显示内容": "表示内容",
@@ -3194,6 +3218,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "この部分の感想やメモを残す",
   },
   "de": {
+    "正序": "Aufsteigend",
+    "倒序": "Absteigend",
+    "共 {0} 集": "{0} Folgen",
     "列表视图": "Listenansicht",
     "封面视图": "Coveransicht",
     "显示内容": "Anzeigen",
@@ -3591,6 +3618,9 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "Notiere einen Eindruck oder Hinweis zu dieser Stelle",
   },
   "zh-Hant": {
+    "正序": "正序",
+    "倒序": "倒序",
+    "共 {0} 集": "共 {0} 集",
     "全部已读": "全部已讀",
     "全部未读": "全部未讀",
     "取消刮削": "取消刮削",

@@ -2785,6 +2785,8 @@ class _WorkPageState extends State<WorkPage> {
   final _detailHeader = GlobalKey();
   int? _progressTrackId, _progressOrdinal;
   bool _jumpToProgress = false;
+  bool _descending = false;
+
   final _chapterSearch = TextEditingController();
   Timer? _chapterSearchDebounce;
   String _chapterQuery = '';
@@ -2858,10 +2860,26 @@ class _WorkPageState extends State<WorkPage> {
     _revealProgress();
   }
 
-  double _chapterRowExtent() => max(
-    _touchLayout ? 56.0 : 48.0,
-    MediaQuery.textScalerOf(context).scale(18) + 24,
-  );
+  // 只转换显示行号，播放队列、搜索和批量操作始终使用原始顺序。
+  int _chapterIndex(int index) =>
+      _descending && _chapterQuery.isEmpty ? _tracks.length - 1 - index : index;
+
+  void _toggleChapterOrder() {
+    setState(() {
+      _descending = !_descending;
+      _jumpToProgress = false;
+    });
+    final header = _detailHeader.currentContext?.findRenderObject();
+    if (_scroll.hasClients &&
+        header is RenderSliver &&
+        header.geometry != null &&
+        _scroll.offset > header.geometry!.scrollExtent) {
+      _scroll.jumpTo(header.geometry!.scrollExtent);
+    }
+  }
+
+  double _chapterRowExtent() =>
+      max(48.0, MediaQuery.textScalerOf(context).scale(18) + 24);
 
   void _revealProgress() {
     if (!_jumpToProgress || _chapterQuery.isNotEmpty) return;
@@ -2881,7 +2899,9 @@ class _WorkPageState extends State<WorkPage> {
       final header = _detailHeader.currentContext?.findRenderObject();
       if (header is! RenderSliver || header.geometry == null) return;
       _jumpToProgress = false;
-      final target = header.geometry!.scrollExtent + index * _chapterRowExtent();
+      final target =
+          header.geometry!.scrollExtent +
+          _chapterIndex(index) * _chapterRowExtent();
       _scroll.jumpTo(min(target, _scroll.position.maxScrollExtent));
     });
   }
@@ -3312,33 +3332,63 @@ class _WorkPageState extends State<WorkPage> {
     });
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 520;
+        final compact = constraints.maxWidth < 600;
+        final height = max(
+          _touchLayout ? 44.0 : 36.0,
+          MediaQuery.textScalerOf(context).scale(15) + 18,
+        );
+        final heading = Row(
+          children: [
+            Text(
+              context.croonText("章节"),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              fit: compact ? FlexFit.tight : FlexFit.loose,
+              child: Text(
+                context.croonText("共 {0} 集", [total]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              onPressed:
+                  enabled &&
+                      !_tracksLoading &&
+                      _chapterQuery.isEmpty &&
+                      visibleTracks.length > 1
+                  ? _toggleChapterOrder
+                  : null,
+              icon: Icon(
+                _descending ? Icons.south_rounded : Icons.north_rounded,
+                size: 16,
+              ),
+              label: Text(context.croonText(_descending ? "倒序" : "正序")),
+              style: TextButton.styleFrom(
+                foregroundColor: context.colors.onSurfaceVariant,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+            ),
+          ],
+        );
         final radius = BorderRadius.circular(9);
         final colors = context.colors;
         final toggle = enabled ? toggleSelection : null;
         return Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 6),
+          padding: EdgeInsets.only(top: compact ? 0 : 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (compact) heading,
               Row(
                 children: [
                   if (!compact) ...[
-                    Text(
-                      context.croonText("章节"),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 17,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$total',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
+                    Expanded(child: heading),
                     const SizedBox(width: 16),
                   ],
                   if (!offline) ...[
@@ -3347,7 +3397,10 @@ class _WorkPageState extends State<WorkPage> {
                       child: TextButton.icon(
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          minimumSize: const Size(0, 32),
+                          minimumSize: Size(0, height),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(borderRadius: radius),
                           foregroundColor: selecting
                               ? colors.primary
                               : colors.onSurfaceVariant,
@@ -3363,58 +3416,70 @@ class _WorkPageState extends State<WorkPage> {
                         onPressed: toggle,
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 9),
                   ],
-                  if (!compact) const Spacer(flex: 2),
-                  Expanded(
-                    child: TextField(
-                      style: TextStyle(fontSize: _touchLayout ? 15 : 13),
-                      controller: _chapterSearch,
-                      enabled: enabled,
-                      keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: context.croonText("搜索集数"),
-                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                        suffixIcon: _chapterQuery.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: context.croonText("清除搜索"),
-                                onPressed: enabled
-                                    ? () {
-                                        _chapterSearch.clear();
-                                        _searchChapter('');
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.close, size: 18),
-                              ),
-                        filled: true,
-                        fillColor: colors.surfaceContainer,
-                        contentPadding: EdgeInsets.symmetric(
-                          vertical: _touchLayout ? 13 : 9,
-                          horizontal: 12,
-                        ),
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 36,
-                        ),
-                        suffixIconConstraints: _touchLayout
-                            ? null
-                            : const BoxConstraints(maxHeight: 34),
-                        border: OutlineInputBorder(
-                          borderRadius: radius,
-                          borderSide: BorderSide.none,
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: radius,
-                          borderSide: BorderSide(
-                            color: colors.primary.withValues(alpha: .65),
+                  Flexible(
+                    fit: compact ? FlexFit.tight : FlexFit.loose,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: compact ? double.infinity : 280,
+                        minHeight: height,
+                        maxHeight: height,
+                      ),
+                      child: TextField(
+                        textAlignVertical: TextAlignVertical.center,
+                        style: TextStyle(fontSize: _touchLayout ? 15 : 13),
+                        controller: _chapterSearch,
+                        enabled: enabled,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: context.croonText("搜索集数"),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                          ),
+                          suffixIcon: _chapterQuery.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: context.croonText("清除搜索"),
+                                  onPressed: enabled
+                                      ? () {
+                                          _chapterSearch.clear();
+                                          _searchChapter('');
+                                        }
+                                      : null,
+                                  icon: const Icon(Icons.close, size: 18),
+                                ),
+                          filled: true,
+                          fillColor: colors.surfaceContainer,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 0,
+                            horizontal: 12,
+                          ),
+                          prefixIconConstraints: BoxConstraints(
+                            minWidth: 40,
+                            minHeight: height,
+                          ),
+                          suffixIconConstraints: _touchLayout
+                              ? null
+                              : const BoxConstraints(maxHeight: 34),
+                          border: OutlineInputBorder(
+                            borderRadius: radius,
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: radius,
+                            borderSide: BorderSide(
+                              color: colors.primary.withValues(alpha: .65),
+                            ),
                           ),
                         ),
+                        onChanged: _searchChapter,
+                        onSubmitted: (value) =>
+                            _searchChapter(value, immediately: true),
                       ),
-                      onChanged: _searchChapter,
-                      onSubmitted: (value) =>
-                          _searchChapter(value, immediately: true),
                     ),
                   ),
                 ],
@@ -3637,13 +3702,7 @@ class _WorkPageState extends State<WorkPage> {
           titleSpacing: _touchLayout ? null : 4,
           title: ScrollTopTitle(bookName(w), controller: _scroll),
           actions: [
-            if (book && !s.offline && s.api.member?['admin'] == true)
-              IconButton(
-                tooltip: context.croonText("编辑资料"),
-                onPressed: _editingMetadata ? null : _editMetadata,
-                icon: const Icon(Icons.edit_outlined),
-              ),
-            if (!s.offline && s.api.member?['admin'] == true)
+            if (!book && !s.offline && s.api.member?['admin'] == true)
               IconButton(
                 tooltip: context.croonText("刮削"),
                 onPressed: _openScrape,
@@ -3668,6 +3727,29 @@ class _WorkPageState extends State<WorkPage> {
                   }
                 },
                 icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
+              ),
+            if (book && !s.offline && s.api.member?['admin'] == true)
+              PopupMenuButton<String>(
+                tooltip: context.croonText("更多"),
+                icon: const Icon(Icons.more_horiz_rounded),
+                onSelected: (action) {
+                  if (action == 'edit') {
+                    _editMetadata();
+                  } else {
+                    _openScrape();
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: 'edit',
+                    enabled: !_editingMetadata,
+                    child: Text(context.croonText("编辑资料")),
+                  ),
+                  PopupMenuItem(
+                    value: 'scrape',
+                    child: Text(context.croonText("刮削")),
+                  ),
+                ],
               ),
           ],
         ),
@@ -3724,7 +3806,7 @@ class _WorkPageState extends State<WorkPage> {
                           BookCredits(
                             author: w.author,
                             narrator: w.narrator,
-                            chapters: trackCount,
+                            compact: false,
                           ),
                         ] else
                           Text(
@@ -3768,13 +3850,11 @@ class _WorkPageState extends State<WorkPage> {
                           )
                         else
                           Text(w.summary),
-                        const SizedBox(height: 24),
+                        SizedBox(height: book ? 12 : 24),
                       ],
-                      if (!horizontal)
+                      if (!book)
                         Text(
-                          book
-                              ? context.croonText("章节")
-                              : '${context.croonText("歌曲")} · $trackCount',
+                          '${context.croonText("歌曲")} · $trackCount',
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
@@ -3796,7 +3876,8 @@ class _WorkPageState extends State<WorkPage> {
               ),
             ];
             Widget trackRow(BuildContext context, int i) {
-              final track = visibleTracks[i];
+              final index = book ? _chapterIndex(i) : i;
+              final track = visibleTracks[index];
               final atProgress =
                   book &&
                   (track.id == _progressTrackId ||
@@ -3810,7 +3891,7 @@ class _WorkPageState extends State<WorkPage> {
                 return _ChapterRow(
                   title: chapterLabel(
                     context,
-                    searching ? _chapterNumber : trackNumber(track, i),
+                    searching ? _chapterNumber : trackNumber(track, index),
                   ),
                   current: current,
                   playing:
@@ -3870,7 +3951,9 @@ class _WorkPageState extends State<WorkPage> {
 
             final list = <Widget>[
               SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: inset),
+                padding: EdgeInsets.symmetric(
+                  horizontal: book ? inset - 10 : inset,
+                ),
                 sliver: book
                     ? SliverFixedExtentList.builder(
                         itemExtent: _chapterRowExtent(),
@@ -4006,7 +4089,7 @@ class _BookSummary extends StatefulWidget {
 }
 
 class _BookSummaryState extends State<_BookSummary> {
-  static const _previewLines = 4;
+  static const _previewLines = 3;
   bool _expanded = false;
 
   @override
@@ -4020,36 +4103,61 @@ class _BookSummaryState extends State<_BookSummary> {
       final style = MediaQuery.boldTextOf(context)
           ? ambientStyle.merge(const TextStyle(fontWeight: FontWeight.bold))
           : ambientStyle;
-      final measurement = TextPainter(
-        text: TextSpan(text: widget.text, style: style),
-        maxLines: _previewLines,
-        ellipsis: '…',
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        locale: Localizations.maybeLocaleOf(context),
-      )..layout(maxWidth: constraints.maxWidth);
       final preview = bookSummaryPreview(widget.text);
-      final canExpand = preview != widget.text || measurement.didExceedMaxLines;
-      measurement.dispose();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            _expanded ? widget.text : preview,
+      final label = context.croonText(_expanded ? "收起" : "展开");
+      final actionStyle = style.copyWith(
+        color: context.colors.primary,
+        fontWeight: FontWeight.w600,
+      );
+      String body = widget.text;
+      if (!_expanded) {
+        final painter = TextPainter(
+          text: TextSpan(text: preview, style: style),
+          maxLines: _previewLines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        if (!painter.didExceedMaxLines && preview == widget.text) {
+          painter.dispose();
+          return Text(preview, style: style);
+        }
+        // 按实际字号给末行操作留位，截断时保留完整字符。
+        final chars = preview.characters;
+        var low = 0, high = chars.length;
+        while (low < high) {
+          final mid = (low + high + 1) ~/ 2;
+          painter.text = TextSpan(
             style: style,
-            maxLines: _expanded ? null : _previewLines,
-            overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
-          ),
-          if (_expanded || canExpand)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => setState(() => _expanded = !_expanded),
-                icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
-                label: Text(context.croonText(_expanded ? "收起" : "展开")),
+            children: [
+              TextSpan(text: '${chars.take(mid).toString().trimRight()}…  '),
+              TextSpan(text: label, style: actionStyle),
+            ],
+          );
+          painter.layout(maxWidth: constraints.maxWidth);
+          if (painter.didExceedMaxLines) {
+            high = mid - 1;
+          } else {
+            low = mid;
+          }
+        }
+        painter.dispose();
+        body = '${chars.take(low).toString().trimRight()}…';
+      }
+      return InkWell(
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: Text.rich(
+          TextSpan(
+            text: '$body  ',
+            children: [
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Text(label, style: actionStyle),
               ),
-            ),
-        ],
+            ],
+          ),
+          style: style,
+        ),
       );
     },
   );

@@ -953,7 +953,9 @@ void main() {
     expect(requests, contains('GET /works/7/tracks'));
     expect(requests, contains('GET /works'));
     expect(find.text('继续收听'), findsOneWidget);
-    await tester.tap(find.byTooltip('编辑资料'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑资料'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, '新作品名');
     await tester.tap(find.text('保存'));
@@ -973,13 +975,16 @@ void main() {
     await tester.enterText(find.byType(TextFormField), '1');
     await tester.tap(find.text('标记已读').last);
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.done_all_rounded), findsOneWidget);
+    final readMark = find.byWidgetPredicate(
+      (w) => w is Icon && w.semanticLabel == '已读',
+    );
+    expect(readMark, findsOneWidget);
     expect(requests, contains('PUT /works/7/read-marks/9'));
     for (final action in ['全部未读', '全部已读']) {
       await tester.ensureVisible(find.text(action).first);
       await tester.tap(find.text(action).first);
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.done_all_rounded), action == '全部已读' ? findsOneWidget : findsNothing);
+      expect(readMark, action == '全部已读' ? findsOneWidget : findsNothing);
     }
     expect(
       requests,
