@@ -40,6 +40,25 @@ void main() {
     expect(albums, hasLength(1));
     expect(books.single['content_type'], 'audiobook');
     expect(albums.single['content_type'], 'music');
+    final bookPath = '/works/${books.single['id']}';
+    await api.request(
+      'PUT',
+      '$bookPath/playback-settings',
+      body: {
+        'speed': 1.75,
+        'intro': 12,
+        'outro': 8,
+        'rewind': 10,
+        'forward': 30,
+      },
+    );
+    final settings = await restored.get('$bookPath/playback-settings');
+    expect(settings['speed'], 1.75);
+    expect(settings['intro'], 12);
+    await restored.request('PUT', '$bookPath/read-marks');
+    expect((await api.get('$bookPath/read-marks'))['track_ids'], isNotEmpty);
+    await api.request('DELETE', '$bookPath/read-marks');
+    expect((await restored.get('$bookPath/read-marks'))['track_ids'], isEmpty);
     final songs = await api.list('/music/songs', 'songs');
     expect(songs, hasLength(1));
     final trackId = songs.single['id'] as int;

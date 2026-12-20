@@ -83,7 +83,9 @@ class ScrapeFailure {
 /// 一次批量刮削的状态快照。
 class ScrapeBatch {
   ScrapeBatch.fromJson(Map<String, dynamic> json)
-    : contentType = (json['content_type'] ?? 'audiobook').toString(),
+    : id = json['id']?.toString() ?? '',
+      cancelled = json['cancelled'] == true,
+      contentType = (json['content_type'] ?? 'audiobook').toString(),
       workId = (json['work_id'] as num?)?.toInt() ?? 0,
       running = json['running'] == true,
       scanning = json['scanning'] == true,
@@ -100,7 +102,8 @@ class ScrapeBatch {
 
   final String contentType;
   final int workId, total, done, matched, missed, failed, skipped, active;
-  final bool running, scanning, automatic;
+  final String id;
+  final bool running, scanning, automatic, cancelled;
   final String current, error;
 
   double get fraction => total <= 0 ? 0 : (done / total).clamp(0.0, 1.0);
@@ -184,6 +187,10 @@ class ScrapeTools {
     return (data['failures'] as List? ?? const [])
         .map((e) => ScrapeFailure.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(growable: false);
+  }
+
+  Future<void> cancelBatch(String id) async {
+    await api.request('DELETE', '/scrape/batch/${Uri.encodeComponent(id)}');
   }
 
   Future<ScrapeBatch> startBatch({

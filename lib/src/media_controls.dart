@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -9,10 +10,16 @@ import 'chapter_label.dart';
 import 'client_state.dart';
 import 'harmonyos.dart';
 import 'localization.dart';
+import 'podcast_playback.dart';
 import 'web_media_controls_stub.dart'
     if (dart.library.js_interop) 'web_media_controls.dart';
 
 CroonMediaHandler? mediaHandler;
+bool get handlesMobileInterruptions =>
+    !kIsWeb &&
+    !isHarmonyOS &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
 
 Future<void> initializeMediaControls() async {
   if (kIsWeb) {
@@ -30,11 +37,39 @@ Future<void> initializeMediaControls() async {
       config: AudioServiceConfig(
         androidNotificationChannelId: 'com.croon.croon_client.playback',
         androidNotificationChannelName: '沐声 · ${croonText("播放")}',
+        notificationColor: const Color(0xff26776b),
+        androidNotificationIcon: 'drawable/ic_stat_playback',
         androidStopForegroundOnPause: false,
       ),
     );
     final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
+    await session.configure(
+      const AudioSessionConfiguration.music().copyWith(
+        androidWillPauseWhenDucked: true,
+      ),
+    );
+    if (handlesMobileInterruptions) {
+      session.interruptionEventStream.listen((event) {
+        final client = mediaHandler?._client;
+        if (client == null) return;
+        unawaited(
+          client
+              .audioInterruption(
+                begin: event.begin,
+                resume: event.type != AudioInterruptionType.unknown,
+              )
+              .catchError((Object error) {
+                debugPrint('Audio interruption: $error');
+              }),
+        );
+      });
+      session.becomingNoisyEventStream.listen((_) {
+        final client = mediaHandler?._client;
+        if (client != null) {
+          unawaited(client.pausePlayback(waitForProgress: false));
+        }
+      });
+    }
   } catch (_) {
     if (!isHarmonyOS) rethrow;
   }
@@ -61,6 +96,11 @@ class CroonMediaHandler extends BaseAudioHandler {
     playbackState.add(PlaybackState());
   }
 
+  PodcastPlayback? get _podcast {
+    final playback = _client?.currentPodcastPlayback;
+    return playback?.episode == null ? null : playback;
+  }
+
   void _publish() {
     final client = _client;
     if (kIsWeb && client?.currentPodcastPlayback?.episode != null) {
@@ -70,9 +110,39 @@ class CroonMediaHandler extends BaseAudioHandler {
       }
       return;
     }
+    if (_podcast case final podcast?) {
+      final episode = podcast.episode!;
+      _trackId = null;
+      final id = 'podcast:${podcast.episodeId}';
+      if (mediaItem.value?.id != id ||
+          mediaItem.value?.duration != podcast.player.duration) {
+        mediaItem.add(
+          MediaItem(
+            id: id,
+            title: episode['title'] as String? ?? '',
+            artist: episode['feed_title'] as String?,
+            duration: podcast.player.duration,
+          ),
+        );
+      }
+      _publishState(
+        podcast.player,
+        loading: podcast.loading,
+        playing: podcast.player.playing,
+        previous: false,
+        next: podcast.hasNext,
+      );
+      return;
+    }
     final track = client?.currentTrack;
     final work = client?.currentWork;
-    if (client == null || track == null || work == null) return;
+    if (client == null || track == null || work == null) {
+      if (mediaItem.value != null) {
+        mediaItem.add(null);
+        playbackState.add(PlaybackState());
+      }
+      return;
+    }
     final player = client.player;
     final item = mediaItem.value;
     final cover = client.musicCoverId != null
@@ -99,12 +169,16 @@ class CroonMediaHandler extends BaseAudioHandler {
         item?.artUri != artwork) {
       _trackId = track.id;
       final book = work.contentType == 'audiobook';
+      final chapter = formatChapterLabel(trackNumber(track, client.trackIndex));
       final metadata = MediaItem(
         id: '${track.id}',
         title: book ? work.title : track.title,
-        album: book
-            ? formatChapterLabel(trackNumber(track, client.trackIndex))
-            : work.title,
+        album: book ? chapter : work.title,
+        displayTitle: book ? work.title : track.title,
+        displaySubtitle: book
+            ? [chapter, work.author].where((s) => s.isNotEmpty).join(' · ')
+            : work.author,
+        displayDescription: work.title,
         artist: work.author,
         duration: duration,
         artUri: artwork,
@@ -124,19 +198,37 @@ class CroonMediaHandler extends BaseAudioHandler {
     final playing = client.switchingTrack
         ? client.intendsToPlay
         : player.playing;
+    _publishState(
+      player,
+      loading: client.switchingTrack,
+      playing: playing,
+      waiting: client.waitingForPlayback,
+    );
+  }
+
+  void _publishState(
+    audio.AudioPlayer player, {
+    required bool loading,
+    required bool playing,
+    bool waiting = false,
+    bool previous = true,
+    bool next = true,
+  }) {
+    final controls = [
+      if (previous) MediaControl.skipToPrevious,
+      playing || waiting ? MediaControl.pause : MediaControl.play,
+      if (next) MediaControl.skipToNext,
+      MediaControl.stop,
+    ];
     playbackState.add(
       PlaybackState(
-        controls: [
-          MediaControl.skipToPrevious,
-          playing || client.waitingForPlayback
-              ? MediaControl.pause
-              : MediaControl.play,
-          MediaControl.skipToNext,
-          MediaControl.stop,
-        ],
+        controls: controls,
         systemActions: const {MediaAction.seek},
-        androidCompactActionIndices: const [0, 1, 2],
-        processingState: client.switchingTrack
+        androidCompactActionIndices: List.generate(
+          controls.length - 1,
+          (i) => i,
+        ),
+        processingState: loading
             ? AudioProcessingState.buffering
             : switch (player.processingState) {
                 audio.ProcessingState.idle => AudioProcessingState.idle,
@@ -151,13 +243,16 @@ class CroonMediaHandler extends BaseAudioHandler {
         updatePosition: player.position,
         bufferedPosition: player.bufferedPosition,
         speed: player.speed,
-        queueIndex: client.trackIndex,
       ),
     );
   }
 
   @override
   Future<void> play() async {
+    if (_podcast case final podcast?) {
+      if (!podcast.player.playing) await podcast.toggle();
+      return;
+    }
     final client = _client;
     if (client != null &&
         !playbackState.value.playing &&
@@ -168,6 +263,10 @@ class CroonMediaHandler extends BaseAudioHandler {
 
   @override
   Future<void> pause() async {
+    if (_podcast case final podcast?) {
+      if (podcast.player.playing) await podcast.toggle();
+      return;
+    }
     final client = _client;
     if (client == null) return;
     await client.pausePlayback();
@@ -175,6 +274,10 @@ class CroonMediaHandler extends BaseAudioHandler {
 
   @override
   Future<void> seek(Duration position) async {
+    if (_podcast case final podcast?) {
+      await podcast.seek(position);
+      return;
+    }
     final client = _client;
     if (client == null) return;
     await client.seekTo(position);
@@ -183,18 +286,31 @@ class CroonMediaHandler extends BaseAudioHandler {
 
   @override
   Future<void> skipToNext() async {
+    if (_podcast case final podcast?) {
+      await podcast.next();
+      return;
+    }
     final client = _client;
     if (client != null) await client.skipTrack(1);
   }
 
   @override
   Future<void> skipToPrevious() async {
+    if (_podcast case final podcast?) {
+      await podcast.seek(Duration.zero);
+      return;
+    }
     final client = _client;
     if (client != null) await client.skipTrack(-1);
   }
 
   @override
   Future<void> stop() async {
+    if (_podcast case final podcast?) {
+      await podcast.close();
+      await super.stop();
+      return;
+    }
     final client = _client;
     if (client != null) {
       await client.stopPlayback();

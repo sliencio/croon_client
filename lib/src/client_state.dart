@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'audio_cache.dart';
 import 'chapter_playback.dart';
+import 'book_settings.dart';
 import 'library_sync.dart';
 import 'listening_activity.dart';
 import 'localization.dart';
@@ -33,6 +34,7 @@ class ClientState extends ChangeNotifier {
   }) : player =
            audioPlayer ??
            AudioPlayer(
+             handleInterruptions: !handlesMobileInterruptions,
              useProxyForRequestHeaders:
                  !kIsWeb && defaultTargetPlatform == TargetPlatform.windows,
            ),
@@ -49,9 +51,12 @@ class ClientState extends ChangeNotifier {
       onReachable: () => unawaited(_resumeInterruptedTrack()),
     );
     _outbox = ActivityOutbox(api, () => !this.offline);
-    unawaited(_loadSeekSteps());
+    unawaited(_loadPlayerDefaults());
     unawaited(_loadVolume());
-    if (!offline) unawaited(_outbox.sync());
+    if (!offline) {
+      unawaited(_outbox.sync());
+      unawaited(_bookSettings.retry());
+    }
     cache.addListener(notifyListeners);
     mediaHandler?.attach(this);
     _subscriptions.add(
@@ -171,6 +176,7 @@ class ClientState extends ChangeNotifier {
   void _connectionChanged(ServerStatus status) {
     if (status == ServerStatus.online) {
       _openedOffline = false;
+      unawaited(_bookSettings.retry());
       unawaited(refresh());
       unawaited(syncPendingProgress());
       unawaited(_outbox.sync());
@@ -265,7 +271,7 @@ class ClientState extends ChangeNotifier {
   String musicCoverHash = '';
   double bookSpeed = 1;
   double maxBookSpeed = 3;
-  static const _bookSpeedKey = 'croon.book_speed';
+  late final _bookSettings = BookSettingsStore(api);
   static const _maxBookSpeedKey = 'croon.max_book_speed';
 
   /// 播放音量，跨端统一由播放条上的控件调整并记住。
@@ -290,27 +296,22 @@ class ClientState extends ChangeNotifier {
   int rewindSeconds = 30, forwardSeconds = 30;
   int resumeAfterSeconds = 60, resumeRewindSeconds = 15;
   Stopwatch? _pauseClock;
-  static const _seekStepsKey = 'croon.seek_steps';
+
   static const _resumeRewindKey = 'croon.resume_rewind';
 
-  Future<void> _loadSeekSteps() async {
+  Future<void> _loadPlayerDefaults() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       playbackMode = (prefs.getInt(_playbackModeKey) ?? 0).clamp(0, 2);
       final savedMaximum = prefs.getDouble(_maxBookSpeedKey);
       if (savedMaximum != null && savedMaximum.isFinite) {
-        maxBookSpeed = max(1.0, savedMaximum);
+        maxBookSpeed = max(maxBookSpeed, savedMaximum.clamp(1.0, 16.0));
       }
-      bookSpeed = (prefs.getDouble(_bookSpeedKey) ?? 1).clamp(.5, maxBookSpeed);
+
       final resume = prefs.getStringList(_resumeRewindKey);
       if (resume != null && resume.length == 2) {
         resumeAfterSeconds = (int.tryParse(resume[0]) ?? 60).clamp(1, 3600);
         resumeRewindSeconds = (int.tryParse(resume[1]) ?? 15).clamp(0, 120);
-      }
-      final values = prefs.getStringList(_seekStepsKey);
-      if (values != null && values.length == 2) {
-        rewindSeconds = (int.tryParse(values[0]) ?? 30).clamp(1, 9999);
-        forwardSeconds = (int.tryParse(values[1]) ?? 30).clamp(1, 9999);
       }
       if (!_disposed) notifyListeners();
     } catch (_) {}
@@ -363,45 +364,24 @@ class ClientState extends ChangeNotifier {
     return player.seek(position);
   }
 
-  Future<void> setSeekSteps(int rewind, int forward) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setStringList(_seekStepsKey, ['$rewind', '$forward'])) {
-      throw StateError(croonText("无法保存播放设置"));
-    }
-    rewindSeconds = rewind;
-    forwardSeconds = forward;
-    notifyListeners();
-  }
-
-  String _skipsKey(int workId) =>
-      'croon.chapter_skips.${sha256.convert(utf8.encode(api.cacheIdentity))}.$workId';
-
-  Future<ChapterSkips> _loadChapterSkips(int workId) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final values = prefs.getStringList(_skipsKey(workId));
-      if (values != null && values.length == 2) {
-        return ChapterSkips(
-          intro: int.tryParse(values[0]) ?? 0,
-          outro: int.tryParse(values[1]) ?? 0,
-        );
-      }
-    } catch (_) {}
-    return const ChapterSkips();
-  }
-
-  Future<void> setChapterSkips(int workId, ChapterSkips skips) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setStringList(_skipsKey(workId), [
-      '${skips.intro}',
-      '${skips.outro}',
-    ])) {
-      throw StateError(croonText("无法保存跳过设置"));
-    }
+  Future<void> setChapterSkips(
+    int workId,
+    ChapterSkips skips, {
+    int? rewind,
+    int? forward,
+  }) async {
     if (currentWork?.id == workId && currentWork?.contentType == 'audiobook') {
       chapterSkips = skips;
+      rewindSeconds = rewind ?? rewindSeconds;
+      forwardSeconds = forward ?? forwardSeconds;
       notifyListeners();
     }
+    await _bookSettings.save(workId, {
+      'intro': skips.intro,
+      'outro': skips.outro,
+      'rewind': ?rewind,
+      'forward': ?forward,
+    }, online: !offline);
   }
 
   List<Work> favorites = [], seriesSuggestions = [];
@@ -1647,14 +1627,21 @@ class ClientState extends ChangeNotifier {
     Set<int> readMarks = const {},
   }) async {
     final request = _trackRequest;
-    final skips = work.contentType == 'audiobook'
-        ? await _loadChapterSkips(work.id)
-        : const ChapterSkips();
+    final settings = work.contentType == 'audiobook'
+        ? await _bookSettings.load(work.id, online: !offline)
+        : const <String, num>{};
     if (_disposed || request != _trackRequest) return;
     if (currentWork?.id != work.id || work.contentType != 'audiobook') {
       sleepChapters = null;
     }
-    chapterSkips = skips;
+    chapterSkips = ChapterSkips(
+      intro: settings['intro']?.toInt() ?? 0,
+      outro: settings['outro']?.toInt() ?? 0,
+    );
+    bookSpeed = settings['speed']?.toDouble() ?? 1;
+    maxBookSpeed = max(maxBookSpeed, bookSpeed);
+    rewindSeconds = settings['rewind']?.toInt() ?? 30;
+    forwardSeconds = settings['forward']?.toInt() ?? 30;
     currentWork = work;
     tracks = newTracks;
     _resetShuffle();
@@ -1800,7 +1787,8 @@ class ClientState extends ChangeNotifier {
         }
       }
       final rate = music ? 1.0 : bookSpeed;
-      if (player.speed != rate) await player.setSpeed(rate);
+      // 桌面后端加载新媒体会重置实际倍速，Dart 侧的 speed 仍可能是旧值。
+      await player.setSpeed(rate);
       if (_disposed || request != _trackRequest) return;
       if (!recovering || _activity?.trackId != track.id) {
         _activity = ListeningActivity(work.id, track.id);
@@ -2009,7 +1997,42 @@ class ClientState extends ChangeNotifier {
     }
   }
 
+  int? _interruptedRequest;
+
+  // 只恢复系统中断前正在播放的那一集。用户暂停、切换或停止后撤销恢复。
+  Future<void> audioInterruption({
+    required bool begin,
+    bool resume = false,
+  }) async {
+    if (_disposed) return;
+    if (begin) {
+      if (!player.playing && !(switchingTrack && _wantsPlayback)) return;
+      final request = _trackRequest;
+      final paused = pausePlayback(waitForProgress: false);
+      _interruptedRequest = request;
+      await paused;
+      return;
+    }
+    final request = _interruptedRequest;
+    _interruptedRequest = null;
+    if (!resume ||
+        request != _trackRequest ||
+        player.playing ||
+        currentPodcastPlayback?.episode != null ||
+        playbackEnded) {
+      return;
+    }
+    _pauseClock = null;
+    if (switchingTrack) {
+      _wantsPlayback = true;
+      notifyListeners();
+    } else {
+      await togglePlayback();
+    }
+  }
+
   Future<void> pausePlayback({bool waitForProgress = true}) async {
+    _interruptedRequest = null;
     if (_trackReady &&
         player.playing &&
         player.processingState == ProcessingState.ready &&
@@ -2054,13 +2077,20 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> setBookSpeed(double value) async {
-    if (!value.isFinite || value < .5) return;
+    final work = currentWork;
+    if (!value.isFinite ||
+        value < .5 ||
+        value > 16 ||
+        work?.contentType != 'audiobook') {
+      return;
+    }
     await player.setSpeed(value);
+    if (_disposed || currentWork?.id != work!.id) return;
     bookSpeed = value;
     maxBookSpeed = max(maxBookSpeed, value);
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(_bookSpeedKey, value);
+    await _bookSettings.save(work.id, {'speed': value}, online: !offline);
     await prefs.setDouble(_maxBookSpeedKey, maxBookSpeed);
   }
 
@@ -2104,6 +2134,7 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> togglePlayback() async {
+    _interruptedRequest = null;
     if (_podcastPlayback?.episode != null) await _podcastPlayback!.close();
     final retryOffset = _manualRetryOffset;
     if (_nextAfterSleep case final next?) {

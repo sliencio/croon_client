@@ -229,8 +229,12 @@ class _PlayerPageState extends State<PlayerPage> {
     );
     if (mounted && settings != null) {
       await _run(() async {
-        await s.setChapterSkips(work.id, settings.skips);
-        await s.setSeekSteps(settings.rewind, settings.forward);
+        await s.setChapterSkips(
+          work.id,
+          settings.skips,
+          rewind: settings.rewind,
+          forward: settings.forward,
+        );
       });
     }
   }
@@ -305,7 +309,7 @@ class _PlayerPageState extends State<PlayerPage> {
               child: Text(context.croonText("取消")),
             ),
             FilledButton(
-              onPressed: speed.isFinite && speed >= .5
+              onPressed: speed.isFinite && speed >= .5 && speed <= 16
                   ? () => Navigator.pop(context, speed)
                   : null,
               child: Text(context.croonText("保存")),

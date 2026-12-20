@@ -277,6 +277,18 @@ void main() {
     expect(rows.single.trackId, 5);
   });
 
+  test('取消只作用于指定的批次', () async {
+    final api = _api(
+      MockClient((request) async {
+        expect(request.method, 'DELETE');
+        expect(request.url.pathSegments.last, '2026-12-20T01:00:00Z');
+        return http.Response('', 204);
+      }),
+    );
+    addTearDown(api.close);
+    await ScrapeTools(api).cancelBatch('2026-12-20T01:00:00Z');
+  });
+
   test('音乐批量任务按作品筛选', () async {
     final api = _api(
       MockClient(

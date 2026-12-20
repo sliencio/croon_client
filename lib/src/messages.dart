@@ -1,6 +1,11 @@
 // Text catalogs keyed by the Simplified Chinese source message.
 const croonMessages = <String, Map<String, String>>{
   "en": {
+    "全部已读": "Mark all as read",
+    "全部未读": "Mark all as unread",
+    "取消刮削": "Cancel scraping",
+    "正在取消刮削…": "Cancelling…",
+    "刮削已取消": "Scraping cancelled",
     "全量扫描": "Full scan",
     "周": "Weeks",
     "天": "Days",
@@ -3586,6 +3591,11 @@ const croonMessages = <String, Map<String, String>>{
     "写下这一段的印象或提示": "Notiere einen Eindruck oder Hinweis zu dieser Stelle",
   },
   "zh-Hant": {
+    "全部已读": "全部已讀",
+    "全部未读": "全部未讀",
+    "取消刮削": "取消刮削",
+    "正在取消刮削…": "正在取消刮削…",
+    "刮削已取消": "刮削已取消",
     "全量扫描": "全量掃描",
     "周": "週",
     "天": "天",

@@ -628,7 +628,9 @@ void main() {
             ...jsonDecode(request.body) as Map<String, dynamic>,
           };
         case '/works/7/read-marks':
-          data = {'track_ids': []};
+          data = {
+            'track_ids': request.method == 'PUT' ? [9] : [],
+          };
         case '/works/7/read-marks/9':
           expect(request.method, 'PUT');
           return http.Response('', 204);
@@ -956,15 +958,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('新作品名'), findsWidgets);
     expect(requests, contains('PATCH /works/7'));
-    final markThrough = find.byTooltip('按集数标记已读');
+    final markThrough = find.text('按集数标记已读');
+    expect(markThrough, findsNothing);
+    await tester.ensureVisible(find.byTooltip('编辑'));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部已读'), findsOneWidget);
+    expect(find.text('全部未读'), findsOneWidget);
     await tester.ensureVisible(markThrough);
     await tester.tap(markThrough);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), '1');
-    await tester.tap(find.text('标记已读'));
+    await tester.tap(find.text('标记已读').last);
     await tester.pumpAndSettle();
     expect(find.text('已读'), findsOneWidget);
     expect(requests, contains('PUT /works/7/read-marks/9'));
+    for (final action in ['全部未读', '全部已读']) {
+      await tester.ensureVisible(find.text(action).first);
+      await tester.tap(find.text(action).first);
+      await tester.pumpAndSettle();
+      expect(find.text('已读'), action == '全部已读' ? findsOneWidget : findsNothing);
+    }
+    expect(
+      requests,
+      containsAll(['DELETE /works/7/read-marks', 'PUT /works/7/read-marks']),
+    );
     ScaffoldMessenger.of(
       tester.element(find.byType(WorkPage)),
     ).clearSnackBars();

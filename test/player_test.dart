@@ -57,7 +57,12 @@ class _Audio extends Fake implements AudioPlayer {
   Future<void> setVolume(double value) async => volume = value;
 
   @override
-  Future<void> setSpeed(double value) async => speed = value;
+  Future<void> setSpeed(double value) async {
+    speed = value;
+    speeds.add(value);
+  }
+
+  final speeds = <double>[];
 
   void _publish(ProcessingState value) {
     processingState = value;
@@ -1039,13 +1044,21 @@ void main() {
       final audio = _Audio();
       final state = _state(audio);
       addTearDown(state.dispose);
+      final book = _work('audiobook');
+      await state.openWork(book, knownTracks: _tracks);
       await state.setBookSpeed(3.8);
       expect(audio.speed, 3.8);
       expect(state.maxBookSpeed, 3.8);
       await state.setBookSpeed(1.7);
+      audio.speeds.clear();
+      await state.startTrack(1);
+      expect(audio.speeds, [1.7]);
+      await state.openWork(_work('audiobook', 2), knownTracks: _tracks);
+      expect(audio.speed, 1);
       final restored = _state(_Audio());
       addTearDown(restored.dispose);
-      await _until(() => restored.bookSpeed == 1.7);
+      await restored.openWork(book, knownTracks: _tracks);
+      expect(restored.bookSpeed, 1.7);
       expect(restored.maxBookSpeed, 3.8);
     },
   );
@@ -1194,7 +1207,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests.length, 2, reason: '$requests');
       expect(find.byTooltip('编辑'), findsOneWidget);
-      expect(find.byTooltip('按集数标记已读'), findsOneWidget);
+      expect(find.text('按集数标记已读'), findsNothing);
       expect(
         tester.getCenter(field).dy,
         closeTo(tester.getCenter(find.byTooltip('编辑')).dy, 2),
@@ -1344,6 +1357,65 @@ void main() {
       gate.complete();
       await playback;
     }
+  });
+
+  test('来电只恢复中断前正在播放的音轨，手动暂停和停止优先', () async {
+    final audio = _Audio();
+    final state = _state(audio);
+    addTearDown(state.dispose);
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    await state.audioInterruption(begin: true);
+    expect(audio.playing, isFalse);
+    await state.audioInterruption(begin: false, resume: true);
+    expect(audio.playing, isTrue);
+    await state.audioInterruption(begin: true);
+    await state.pausePlayback();
+    await state.audioInterruption(begin: false, resume: true);
+    expect(audio.playing, isFalse);
+    await state.audioInterruption(begin: true);
+    await state.audioInterruption(begin: false, resume: true);
+    expect(audio.playing, isFalse);
+    await state.togglePlayback();
+    await state.audioInterruption(begin: true);
+    await state.stopPlayback();
+    await state.audioInterruption(begin: false, resume: true);
+    expect(audio.playing, isFalse);
+  });
+
+  test('从账号加载书籍播放设置并应用到新设备', () async {
+    final audio = _Audio();
+    final state = _state(
+      audio,
+      payload: (uri) => uri.path.endsWith('/playback-settings')
+          ? {'intro': 12, 'outro': 9, 'speed': 1.6, 'rewind': 5, 'forward': 20}
+          : {},
+    );
+    addTearDown(state.dispose);
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    expect(audio.speed, 1.6);
+    expect(audio.position, const Duration(seconds: 12));
+    expect(state.chapterSkips.outro, 9);
+    expect(state.rewindSeconds, 5);
+    expect(state.forwardSeconds, 20);
+  });
+
+  test('锁屏媒体面板跟随播客并响应暂停和继续', () async {
+    final podcast = _Audio();
+    final state = _state(_Audio(), podcastAudio: podcast);
+    final handler = CroonMediaHandler()..attach(state);
+    addTearDown(state.dispose);
+    addTearDown(() => handler.detach(state));
+    await state.podcastPlayback.play([
+      {'id': 41, 'feed_id': 9, 'title': '节目', 'feed_title': '订阅'},
+    ]);
+    await _until(() => handler.playbackState.value.playing);
+    expect(handler.mediaItem.value?.title, '节目');
+    await handler.pause();
+    expect(podcast.playing, isFalse);
+    await handler.play();
+    expect(podcast.playing, isTrue);
+    await handler.stop();
+    expect(handler.mediaItem.value, isNull);
   });
 
   test(

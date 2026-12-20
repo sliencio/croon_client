@@ -149,6 +149,19 @@ class _ScrapePageState extends State<ScrapePage> {
     }
   }
 
+  bool _cancelling = false;
+  Future<void> _cancel() async {
+    setState(() => _cancelling = true);
+    try {
+      await _tools.cancelBatch(_batch!.id);
+      await _pollBatch();
+    } catch (e) {
+      if (mounted) _notice(context.croonText("操作失败：{0}", [e]));
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+  }
+
   Future<void> _start() async {
     if (_starting || _running) return;
     if (_availablePlugins.isEmpty) {
@@ -269,7 +282,10 @@ class _ScrapePageState extends State<ScrapePage> {
       batch.failed,
     ]);
     String text;
-    if (batch.scanning) {
+    if (batch.cancelled) {
+      text =
+          '${context.croonText(batch.running ? "正在取消刮削…" : "刮削已取消")} · $summary';
+    } else if (batch.scanning) {
       text = context.croonText("正在同步媒体库…");
     } else if (batch.running) {
       text = _music
@@ -455,6 +471,15 @@ class _ScrapePageState extends State<ScrapePage> {
                     : context.croonText("开始刮削"),
               ),
             ),
+            if (_running &&
+                !_batch!.automatic &&
+                !_batch!.cancelled &&
+                _batch!.id.isNotEmpty)
+              OutlinedButton.icon(
+                onPressed: _cancelling ? null : _cancel,
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: Text(context.croonText("取消刮削")),
+              ),
             if (_batch != null) ...[
               const SizedBox(height: 14),
               LinearProgressIndicator(

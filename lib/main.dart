@@ -2824,7 +2824,7 @@ class _WorkPageState extends State<WorkPage> {
     if (s.offline || _work.contentType != 'audiobook') return;
     try {
       final marks = await s.loadReadMarks(_work);
-      if (!mounted || _selection.busy) return;
+      if (!mounted || _selection.busy || _wholeBookRead != null) return;
       setState(() => _readMarks.addAll(marks));
     } catch (_) {
       // Older servers may not expose read marks.
@@ -3172,6 +3172,25 @@ class _WorkPageState extends State<WorkPage> {
     }
   }
 
+  Future<void> _markWholeBook(bool read) async {
+    final data = await widget.state.api.request(
+      read ? 'PUT' : 'DELETE',
+      '/works/${_work.id}/read-marks',
+    );
+    if (!mounted) return;
+    final marks = (data['track_ids'] as List).cast<int>();
+    setState(() {
+      _readMarks
+        ..clear()
+        ..addAll(marks);
+      _selection.ids.clear();
+      _wholeBookRead = read;
+    });
+    widget.state.invalidateLibrary();
+    _showWorkMessage(context.croonText(read ? "全部已读" : "全部未读"));
+  }
+
+  bool? _wholeBookRead;
   Future<void> _markRead(Iterable<int> ids) async {
     final api = widget.state.api;
     final path = '/works/${_work.id}/read-marks';
@@ -3206,12 +3225,22 @@ class _WorkPageState extends State<WorkPage> {
     final selecting = _selection.active && !offline;
     final enabled = !_selection.busy;
     final edit = context.croonText(selecting ? "完成" : "编辑");
-    final mark = context.croonText("按集数标记已读");
+
     void toggleSelection() => setState(() {
       if (selecting) {
         _selection.clear();
       } else {
         _selection.active = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scroll.hasClients || !_selection.active) return;
+          final header = _detailHeader.currentContext?.findRenderObject();
+          if (header is! RenderSliver || header.geometry == null) return;
+          final target = min(
+            header.geometry!.scrollExtent,
+            _scroll.position.maxScrollExtent,
+          );
+          if (_scroll.offset < target) _scroll.jumpTo(target);
+        });
       }
     });
     return LayoutBuilder(
@@ -3246,14 +3275,6 @@ class _WorkPageState extends State<WorkPage> {
                       enabled ? toggleSelection : null,
                     ),
                     const SizedBox(width: 6),
-                    if (!selecting) ...[
-                      action(
-                        mark,
-                        Icons.playlist_add_check_rounded,
-                        enabled ? _markThrough : null,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
                   ],
                   Expanded(
                     child: TextField(
@@ -3328,6 +3349,17 @@ class _WorkPageState extends State<WorkPage> {
                 ),
           child: Text(context.croonText("标记已读")),
         ),
+        OutlinedButton(
+          onPressed: enabled ? _markThrough : null,
+          child: Text(context.croonText("按集数标记已读")),
+        ),
+        for (final read in [true, false])
+          OutlinedButton(
+            onPressed: enabled
+                ? () => _runChapterAction(() => _markWholeBook(read))
+                : null,
+            child: Text(context.croonText(read ? "全部已读" : "全部未读")),
+          ),
         if (cache.available)
           OutlinedButton.icon(
             onPressed: !enabled || selected.isEmpty
@@ -3553,7 +3585,7 @@ class _WorkPageState extends State<WorkPage> {
                           scrapedCoverUrl: _scrapedCoverUrl,
                           read:
                               book &&
-                              (s.isBookRead(w) ||
+                              ((_wholeBookRead ?? s.isBookRead(w)) ||
                                   (w.trackCount > 0 &&
                                       _readMarks.length >= w.trackCount)),
                         ),

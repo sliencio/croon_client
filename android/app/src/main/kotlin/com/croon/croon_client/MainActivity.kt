@@ -1,5 +1,10 @@
 package com.croon.croon_client
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -9,6 +14,20 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : AudioServiceActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val id = "com.croon.croon_client.playback"
+            if (manager.getNotificationChannel(id) == null) {
+                val channel = NotificationChannel(id, "沐声 · 播放", NotificationManager.IMPORTANCE_LOW)
+                channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                channel.setShowBadge(false)
+                manager.createNotificationChannel(channel)
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // 应用内更新：Flutter 下载 APK 后通过这里拉起系统安装器。
