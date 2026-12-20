@@ -2,31 +2,37 @@ part of '../main.dart';
 
 const _appearanceKey = 'croon.appearance';
 const _languageKey = 'croon.language';
+bool get _macUI => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
 final _lightTheme = _croonTheme(Brightness.light);
 final _darkTheme = _croonTheme(Brightness.dark);
 
 ThemeData _croonTheme(Brightness brightness) {
   final light = brightness == Brightness.light;
-  final colors = ColorScheme.fromSeed(
-    seedColor: const Color(0xff386957),
-    brightness: brightness,
-    primary: light ? const Color(0xff386957) : const Color(0xffadd7b9),
-    onPrimary: light ? null : const Color(0xff14231a),
-    primaryContainer: light ? null : const Color(0xff82ab8b),
-    onPrimaryContainer: light ? null : const Color(0xff14231a),
-    surface: light ? const Color(0xfff6f6f0) : const Color(0xff142019),
-    onSurface: light ? const Color(0xff243a32) : const Color(0xffedf2eb),
-    onSurfaceVariant: light ? const Color(0xff52665b) : const Color(0xffbbcabe),
-    surfaceContainerLow: light ? Colors.white : const Color(0xff19271e),
-    surfaceContainer: light ? null : const Color(0xff1e2e23),
-    surfaceContainerHigh: light ? null : const Color(0xff26382c),
-    surfaceContainerHighest: light ? null : const Color(0xff304637),
-    outlineVariant: light ? null : const Color(0xff516758),
-    secondaryContainer: light
-        ? const Color(0xffe5ede5)
-        : const Color(0xff2b4132),
-    onSecondaryContainer: light ? null : const Color(0xffdeede0),
-  );
+  final colors = _macUI
+      ? _macColors(brightness)
+      : ColorScheme.fromSeed(
+          seedColor: const Color(0xff386957),
+          brightness: brightness,
+          primary: light ? const Color(0xff386957) : const Color(0xffadd7b9),
+          onPrimary: light ? null : const Color(0xff14231a),
+          primaryContainer: light ? null : const Color(0xff82ab8b),
+          onPrimaryContainer: light ? null : const Color(0xff14231a),
+          surface: light ? const Color(0xfff6f6f0) : const Color(0xff142019),
+          onSurface: light ? const Color(0xff243a32) : const Color(0xffedf2eb),
+          onSurfaceVariant: light
+              ? const Color(0xff52665b)
+              : const Color(0xffbbcabe),
+          surfaceContainerLow: light ? Colors.white : const Color(0xff19271e),
+          surfaceContainer: light ? null : const Color(0xff1e2e23),
+          surfaceContainerHigh: light ? null : const Color(0xff26382c),
+          surfaceContainerHighest: light ? null : const Color(0xff304637),
+          outlineVariant: light ? null : const Color(0xff516758),
+          secondaryContainer: light
+              ? const Color(0xffe5ede5)
+              : const Color(0xff2b4132),
+          onSecondaryContainer: light ? null : const Color(0xffdeede0),
+        );
   final windows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
   final theme = ThemeData(
     useMaterial3: true,
@@ -39,14 +45,76 @@ ThemeData _croonTheme(Brightness brightness) {
     appBarTheme: AppBarTheme(
       backgroundColor: colors.surface,
       foregroundColor: colors.onSurface,
+      toolbarHeight: _macUI ? 48 : null,
+      scrolledUnderElevation: _macUI ? 0 : null,
+      titleTextStyle: _macUI
+          ? TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: colors.onSurface,
+            )
+          : null,
+      actionsIconTheme: _macUI
+          ? IconThemeData(size: 19, color: colors.onSurfaceVariant)
+          : null,
     ),
   );
+  if (_macUI) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(9),
+    );
+    return theme.copyWith(
+      checkboxTheme: CheckboxThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        side: BorderSide(
+          color: colors.onSurfaceVariant.withValues(alpha: .6),
+          width: 1.25,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(shape: shape),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: shape,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(shape: shape),
+      ),
+    );
+  }
   final text = theme.textTheme;
   return theme.copyWith(
     textTheme: text.copyWith(
       bodyLarge: text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
       bodyMedium: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
     ),
+  );
+}
+
+// Mac 使用中性底色，绿色强调播放与选中状态。
+ColorScheme _macColors(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  Color tone(int light, int night) => Color(dark ? night : light);
+  return ColorScheme.fromSeed(
+    seedColor: const Color(0xff168163),
+    brightness: brightness,
+    primary: tone(0xff107456, 0xff76daba),
+    onPrimary: tone(0xffffffff, 0xff102d24),
+    primaryContainer: tone(0xffd9f2e9, 0xff214339),
+    onPrimaryContainer: tone(0xff12523e, 0xffb2edda),
+    surface: tone(0xfffafafa, 0xff191a1d),
+    onSurface: tone(0xff202227, 0xfff2f3f5),
+    onSurfaceVariant: tone(0xff60646c, 0xffafb3bc),
+    surfaceContainerLow: tone(0xffffffff, 0xff202125),
+    surfaceContainer: tone(0xfff0f1f3, 0xff26282d),
+    surfaceContainerHigh: tone(0xffe9eaed, 0xff303237),
+    surfaceContainerHighest: tone(0xffe0e2e6, 0xff3b3d43),
+    secondaryContainer: tone(0xffe5efec, 0xff283b36),
+    onSecondaryContainer: tone(0xff1b4a3d, 0xffcbf4e6),
+    outlineVariant: tone(0xffdedfe3, 0xff393b40),
   );
 }
 

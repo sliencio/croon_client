@@ -1,0 +1,237 @@
+part of '../main.dart';
+
+class _MacBookHeader extends StatelessWidget {
+  const _MacBookHeader({
+    required this.cover,
+    required this.work,
+    required this.actions,
+  });
+
+  final Widget cover, actions;
+  final Work work;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      cover,
+      const SizedBox(width: 24),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              work.displayTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
+              ),
+            ),
+            if (work.author.isNotEmpty || work.narrator.isNotEmpty) ...[
+              const SizedBox(height: 9),
+              BookCredits(
+                author: work.author,
+                narrator: work.narrator,
+                iconColor: context.colors.onSurfaceVariant,
+              ),
+            ],
+            const SizedBox(height: 18),
+            actions,
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _MacChapterActions extends StatelessWidget {
+  const _MacChapterActions({
+    required this.selectLabel,
+    required this.select,
+    required this.count,
+    required this.mark,
+    required this.download,
+    required this.bulk,
+  });
+
+  final String selectLabel;
+  final int count;
+  final VoidCallback? select, mark, download;
+  final Map<String, VoidCallback?> bulk;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget action(
+      String text,
+      VoidCallback? onPressed, {
+      bool accent = false,
+    }) => TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: accent ? colors.primary : colors.onSurfaceVariant,
+        textStyle: Theme.of(
+          context,
+        ).textTheme.labelLarge?.copyWith(fontSize: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        minimumSize: const Size(0, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: onPressed,
+      child: Text(text),
+    );
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 4,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            action(selectLabel, select, accent: true),
+            if (count > 0) ...[
+              action(
+                '${context.croonText("标记已读")} ($count)',
+                mark,
+                accent: true,
+              ),
+              if (download != null) action(context.croonText("下载所选"), download),
+            ],
+          ],
+        ),
+        Wrap(
+          children: [
+            for (final item in bulk.entries) action(item.key, item.value),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _MacChapterRow extends StatelessWidget {
+  const _MacChapterRow({
+    required this.title,
+    required this.current,
+    required this.playing,
+    required this.read,
+    required this.selected,
+    required this.checkbox,
+    required this.durationMs,
+    required this.cache,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool current, playing, read, selected;
+  final int durationMs;
+  final Widget? checkbox, cache;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final accent = selected || current;
+    final muted = colors.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
+        color: selected || (current && checkbox == null)
+            ? colors.primary.withValues(alpha: selected ? .13 : .08)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Row(
+            children: [
+              SizedBox(
+                width: 44,
+                child:
+                    checkbox ??
+                    Icon(
+                      playing
+                          ? Icons.graphic_eq_rounded
+                          : current
+                          ? Icons.bookmark_rounded
+                          : Icons.play_arrow_rounded,
+                      semanticLabel: current
+                          ? context.croonText(playing ? "正在播放" : "继续收听")
+                          : null,
+                      size: 19,
+                      color: current
+                          ? colors.primary
+                          : muted.withValues(alpha: .65),
+                    ),
+              ),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: accent
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: selected || (current && checkbox == null)
+                              ? colors.primary
+                              : read
+                              ? muted
+                              : colors.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (current && checkbox != null) ...[
+                      const SizedBox(width: 10),
+                      Icon(
+                        playing
+                            ? Icons.graphic_eq_rounded
+                            : Icons.bookmark_rounded,
+                        size: 16,
+                        color: colors.primary,
+                        semanticLabel: context.croonText(
+                          playing ? "正在播放" : "继续收听",
+                        ),
+                      ),
+                    ],
+                    if (read) ...[
+                      const SizedBox(width: 10),
+                      Icon(
+                        Icons.done_all_rounded,
+                        size: 15,
+                        color: muted,
+                        semanticLabel: context.croonText("已读"),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (durationMs > 0)
+                Text(
+                  formatDuration(Duration(milliseconds: durationMs)),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              if (cache != null) ...[
+                const SizedBox(width: 12),
+                IconTheme(
+                  data: IconThemeData(size: 18, color: muted),
+                  child: cache!,
+                ),
+              ],
+              const SizedBox(width: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -8,19 +8,23 @@ class BookCredits extends StatelessWidget {
     required this.author,
     required this.narrator,
     this.chapters,
+    this.iconColor,
   });
 
   final String author;
   final String narrator;
   final int? chapters;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final compact = chapters == null;
-    final iconColor = theme.brightness == Brightness.dark
-        ? const Color(0xff73d4ff)
-        : const Color(0xff008acc);
+    final tint =
+        iconColor ??
+        (theme.brightness == Brightness.dark
+            ? const Color(0xff73d4ff)
+            : const Color(0xff008acc));
 
     Widget item(IconData icon, String label, String value) {
       return Tooltip(
@@ -32,7 +36,7 @@ class BookCredits extends StatelessWidget {
             Icon(
               icon,
               size: compact ? 15 : 17,
-              color: iconColor,
+              color: tint,
               semanticLabel: label,
             ),
             const SizedBox(width: 5),

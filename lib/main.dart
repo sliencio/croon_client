@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' show Random, max, min;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show FontFeature, ImageFilter;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
@@ -33,6 +33,7 @@ import 'src/localization.dart';
 import 'src/media_search.dart';
 
 part 'src/appearance.dart';
+part 'src/mac_library.dart';
 part 'src/player_page.dart';
 part 'src/reader_page.dart';
 part 'src/podcast_page.dart';
@@ -2295,128 +2296,183 @@ class _AudioPlaybackBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: state,
-    builder: (context, _) {
-      final work = state.openingWork ?? state.currentWork;
-      final loading = state.loadingPlayback;
-      if (work == null || (loadingOnly && !loading)) {
-        return const SizedBox.shrink();
-      }
-      final trackTitle = state.opening
-          ? state.openingTrackTitle
-          : state.currentTrack?.title;
-      final music = work.contentType == 'music';
-      final canSkip = !state.opening && !loading && state.tracks.length > 1;
-      final canPrevious = canSkip && state.canSkipTrack(-1);
-      final canNext = canSkip && state.canSkipTrack(1);
-      Future<void> skip(int delta) async {
-        try {
-          await state.skipTrack(delta);
-        } catch (e) {
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.croonText("播放失败：{0}", [e]))),
-          );
-        }
-      }
+    builder: (context, _) => LayoutBuilder(builder: _buildBar),
+  );
 
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-        child: Material(
-          color: context.colors.secondaryContainer,
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: loadingOnly ? null : onOpen,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Row(
-                    children: [
-                      WorkCover(
-                        api: state.api,
-                        work: work,
-                        size: 44,
-                        trackCoverId: music ? state.displayedCoverId : null,
-                        coverHash: music ? state.displayedCoverHash : null,
-                        offline: state.offline,
+  Widget _buildBar(BuildContext context, BoxConstraints constraints) {
+    final work = state.openingWork ?? state.currentWork;
+    final loading = state.loadingPlayback;
+    if (work == null || (loadingOnly && !loading)) {
+      return const SizedBox.shrink();
+    }
+    final trackTitle = state.opening
+        ? state.openingTrackTitle
+        : state.currentTrack?.title;
+    final music = work.contentType == 'music';
+    final canSkip = !state.opening && !loading && state.tracks.length > 1;
+    final canPrevious = canSkip && state.canSkipTrack(-1);
+    final canNext = canSkip && state.canSkipTrack(1);
+    Future<void> skip(int delta) async {
+      try {
+        await state.skipTrack(delta);
+      } catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("播放失败：{0}", [e]))),
+        );
+      }
+    }
+
+    final mac = _macUI && constraints.maxWidth >= 540;
+    final timeline =
+        mac &&
+        !loading &&
+        constraints.maxWidth >=
+            600 + MediaQuery.textScalerOf(context).scale(80);
+    return Padding(
+      padding: mac
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Material(
+        color: mac
+            ? context.colors.surfaceContainerLow
+            : context.colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(mac ? 0 : 16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: loadingOnly ? null : onOpen,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (mac)
+                Divider(height: 1, color: context.colors.outlineVariant),
+              Padding(
+                padding: mac
+                    ? const EdgeInsets.symmetric(horizontal: 24, vertical: 12)
+                    : const EdgeInsets.all(8),
+                child: Row(
+                  children: [
+                    WorkCover(
+                      api: state.api,
+                      work: work,
+                      size: 44,
+                      trackCoverId: music ? state.displayedCoverId : null,
+                      coverHash: music ? state.displayedCoverHash : null,
+                      offline: state.offline,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            music ? trackTitle ?? work.title : bookName(work),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: mac
+                                  ? FontWeight.w600
+                                  : FontWeight.w700,
+                            ),
+                          ),
+                          if (mac && !state.opening) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              music
+                                  ? state.musicCaption
+                                  : state.currentChapterLabel(context),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: context.colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      const SizedBox(width: 10),
+                    ),
+                    if (timeline) ...[
+                      const SizedBox(width: 24),
                       Expanded(
-                        child: Text(
-                          work.contentType == 'music'
-                              ? trackTitle ?? work.title
-                              : bookName(work),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        flex: 2,
+                        child: _MiniProgress(state: state, showTime: true),
+                      ),
+                      const SizedBox(width: 24),
+                    ],
+                    if (loading)
+                      const SizedBox.square(
+                        dimension: 48,
+                        child: Center(child: _PlaybackSpinner()),
+                      )
+                    else ...[
+                      IconButton(
+                        tooltip: context.croonText(music ? "上一首" : "上一章"),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: canPrevious ? () => skip(-1) : null,
+                        icon: const Icon(Icons.skip_previous_rounded),
+                        iconSize: 24,
+                      ),
+                      IconButton(
+                        style: mac
+                            ? IconButton.styleFrom(
+                                backgroundColor: context.colors.primary,
+                                minimumSize: const Size.square(36),
+                                padding: const EdgeInsets.all(5),
+                              )
+                            : null,
+                        tooltip: context.croonText(
+                          state.player.playing || state.waitingForPlayback
+                              ? "暂停"
+                              : "播放",
+                        ),
+                        onPressed: () async {
+                          try {
+                            await state.togglePlayback();
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  context.croonText("播放失败：{0}", [e]),
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: Icon(
+                          state.player.playing || state.waitingForPlayback
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: mac ? 24 : 30,
+                          color: mac
+                              ? context.colors.onPrimary
+                              : context.colors.primary,
                         ),
                       ),
-                      if (loading)
-                        const SizedBox.square(
-                          dimension: 48,
-                          child: Center(child: _PlaybackSpinner()),
-                        )
-                      else ...[
-                        IconButton(
-                          tooltip: context.croonText(music ? "上一首" : "上一章"),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: canPrevious ? () => skip(-1) : null,
-                          icon: const Icon(Icons.skip_previous_rounded),
-                          iconSize: 24,
-                        ),
-                        IconButton(
-                          tooltip: context.croonText(
-                            state.player.playing || state.waitingForPlayback
-                                ? "暂停"
-                                : "播放",
-                          ),
-                          onPressed: () async {
-                            try {
-                              await state.togglePlayback();
-                            } catch (e) {
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    context.croonText("播放失败：{0}", [e]),
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          icon: Icon(
-                            state.player.playing || state.waitingForPlayback
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 30,
-                            color: context.colors.primary,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: context.croonText(music ? "下一首" : "下一章"),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: canNext ? () => skip(1) : null,
-                          icon: const Icon(Icons.skip_next_rounded),
-                          iconSize: 24,
-                        ),
-                      ],
-                      _VolumeControl(state: state),
+                      IconButton(
+                        tooltip: context.croonText(music ? "下一首" : "下一章"),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: canNext ? () => skip(1) : null,
+                        icon: const Icon(Icons.skip_next_rounded),
+                        iconSize: 24,
+                      ),
                     ],
-                  ),
+                    _VolumeControl(state: state),
+                  ],
                 ),
-                if (loading)
-                  const SizedBox(height: 3)
-                else
-                  _MiniProgress(state: state),
-              ],
-            ),
+              ),
+              if (loading)
+                const SizedBox(height: 3)
+              else if (!timeline)
+                _MiniProgress(state: state),
+            ],
           ),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }
 
 /// 播放条和播放详情共用的竖向音量滑杆。
@@ -2477,7 +2533,8 @@ class _VolumeControl extends StatelessWidget {
 
 /// Thin playback progress along the bottom edge of the mini player.
 class _MiniProgress extends StatelessWidget {
-  const _MiniProgress({required this.state});
+  const _MiniProgress({required this.state, this.showTime = false});
+  final bool showTime;
   final ClientState state;
 
   @override
@@ -2492,10 +2549,25 @@ class _MiniProgress extends StatelessWidget {
       final value = total > 0
           ? ((snapshot.data?.inMilliseconds ?? 0) / total).clamp(0.0, 1.0)
           : 0.0;
-      return LinearProgressIndicator(
+      final bar = LinearProgressIndicator(
         value: value,
         minHeight: 3,
         backgroundColor: context.colors.primary.withValues(alpha: .15),
+      );
+      if (!showTime) return bar;
+      final style = TextStyle(
+        fontSize: 12,
+        color: context.colors.onSurfaceVariant,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+      return Row(
+        children: [
+          Text(formatDuration(snapshot.data ?? Duration.zero), style: style),
+          const SizedBox(width: 12),
+          Expanded(child: bar),
+          const SizedBox(width: 12),
+          Text(formatDuration(Duration(milliseconds: total)), style: style),
+        ],
       );
     },
   );
@@ -2793,8 +2865,9 @@ class _WorkPageState extends State<WorkPage> {
     _revealProgress();
   }
 
-  double _chapterRowExtent() =>
-      max(72, MediaQuery.textScalerOf(context).scale(30) + 42);
+  double _chapterRowExtent() => _macUI
+      ? max(48, MediaQuery.textScalerOf(context).scale(18) + 24)
+      : max(72, MediaQuery.textScalerOf(context).scale(30) + 42);
 
   void _revealProgress() {
     if (!_jumpToProgress || _chapterQuery.isNotEmpty) return;
@@ -3220,7 +3293,7 @@ class _WorkPageState extends State<WorkPage> {
     );
   }
 
-  Widget _chapterToolbar(List<Track> visibleTracks) {
+  Widget _chapterToolbar(List<Track> visibleTracks, int total) {
     final offline = widget.state.offline;
     final selecting = _selection.active && !offline;
     final enabled = !_selection.busy;
@@ -3246,6 +3319,9 @@ class _WorkPageState extends State<WorkPage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 520;
+        final radius = BorderRadius.circular(_macUI ? 9 : 24);
+        final colors = context.colors;
+        final toggle = enabled ? toggleSelection : null;
         Widget action(String label, IconData icon, VoidCallback? onPressed) =>
             compact
             ? IconButton.outlined(
@@ -3268,16 +3344,64 @@ class _WorkPageState extends State<WorkPage> {
             children: [
               Row(
                 children: [
-                  if (!offline) ...[
-                    action(
-                      edit,
-                      selecting ? Icons.check_rounded : Icons.edit_outlined,
-                      enabled ? toggleSelection : null,
+                  if (_macUI && !compact) ...[
+                    Text(
+                      context.croonText("章节"),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 17,
+                      ),
                     ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$total',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                  ],
+                  if (!offline) ...[
+                    if (_macUI)
+                      Tooltip(
+                        message: edit,
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            minimumSize: const Size(0, 32),
+                            foregroundColor: selecting
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                            backgroundColor: selecting
+                                ? colors.primary.withValues(alpha: .12)
+                                : colors.surfaceContainer,
+                          ),
+                          icon: Icon(
+                            selecting
+                                ? Icons.check_rounded
+                                : Icons.edit_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            edit,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          onPressed: toggle,
+                        ),
+                      )
+                    else
+                      action(
+                        edit,
+                        selecting ? Icons.check_rounded : Icons.edit_outlined,
+                        toggle,
+                      ),
                     const SizedBox(width: 6),
                   ],
+                  if (_macUI && !compact) const Spacer(flex: 2),
                   Expanded(
                     child: TextField(
+                      style: _macUI ? const TextStyle(fontSize: 13) : null,
                       controller: _chapterSearch,
                       enabled: enabled,
                       keyboardType: TextInputType.number,
@@ -3298,9 +3422,34 @@ class _WorkPageState extends State<WorkPage> {
                                     : null,
                                 icon: const Icon(Icons.close, size: 18),
                               ),
+                        filled: _macUI ? true : null,
+                        fillColor: _macUI ? colors.surfaceContainer : null,
+                        contentPadding: _macUI
+                            ? const EdgeInsets.symmetric(
+                                vertical: 9,
+                                horizontal: 12,
+                              )
+                            : null,
+                        prefixIconConstraints: _macUI
+                            ? const BoxConstraints(minWidth: 36)
+                            : null,
+                        suffixIconConstraints: _macUI
+                            ? const BoxConstraints(maxHeight: 34)
+                            : null,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
+                          borderRadius: radius,
+                          borderSide: _macUI
+                              ? BorderSide.none
+                              : const BorderSide(),
                         ),
+                        focusedBorder: _macUI
+                            ? OutlineInputBorder(
+                                borderRadius: radius,
+                                borderSide: BorderSide(
+                                  color: colors.primary.withValues(alpha: .65),
+                                ),
+                              )
+                            : null,
                       ),
                       onChanged: _searchChapter,
                       onSubmitted: (value) =>
@@ -3309,7 +3458,14 @@ class _WorkPageState extends State<WorkPage> {
                   ),
                 ],
               ),
-              if (selecting) _chapterSelectionActions(visibleTracks),
+              if (selecting) ...[
+                if (_macUI) const SizedBox(height: 8),
+                _chapterSelectionActions(visibleTracks),
+              ],
+              if (_macUI) ...[
+                const SizedBox(height: 10),
+                Divider(height: 1, color: colors.outlineVariant),
+              ],
             ],
           ),
         );
@@ -3320,55 +3476,60 @@ class _WorkPageState extends State<WorkPage> {
   Widget _chapterSelectionActions(List<Track> visibleTracks) {
     final cache = widget.state.cache;
     final enabled = !_selection.busy;
-    final selected = visibleTracks.where(
-      (track) => _selection.ids.contains(track.id),
-    );
+    final selected = visibleTracks
+        .where((track) => _selection.ids.contains(track.id))
+        .toList(growable: false);
     final allSelected = selected.length == visibleTracks.length;
+    void selectAll() => setState(() {
+      if (allSelected) {
+        _selection.ids.clear();
+      } else {
+        _selection.ids.addAll(visibleTracks.map((track) => track.id));
+      }
+    });
+    final mark = !enabled || selected.isEmpty
+        ? null
+        : () => _runChapterAction(
+            () => _markRead(selected.map((track) => track.id)),
+          );
+    final download = !enabled || selected.isEmpty
+        ? null
+        : () => _runChapterAction(() async {
+            for (final track in selected.reversed) {
+              await cache.enqueue(_work, track);
+            }
+          });
+    final select = !enabled || visibleTracks.isEmpty ? null : selectAll;
+    final selectLabel = context.croonText(
+      allSelected && selected.isNotEmpty ? "取消全选" : "全选",
+    );
+    final bulk = <String, VoidCallback?>{
+      context.croonText("按集数标记已读"): enabled ? _markThrough : null,
+      for (final read in [true, false])
+        context.croonText(read ? "全部已读" : "全部未读"): enabled
+            ? () => _runChapterAction(() => _markWholeBook(read))
+            : null,
+    };
+    if (_macUI) {
+      return _MacChapterActions(
+        selectLabel: selectLabel,
+        select: select,
+        count: selected.length,
+        mark: mark,
+        download: cache.available ? download : null,
+        bulk: bulk,
+      );
+    }
     return Wrap(
       spacing: 8,
       children: [
-        TextButton(
-          onPressed: !enabled || visibleTracks.isEmpty
-              ? null
-              : () => setState(() {
-                  if (allSelected) {
-                    _selection.ids.clear();
-                  } else {
-                    _selection.ids.addAll(
-                      visibleTracks.map((track) => track.id),
-                    );
-                  }
-                }),
-          child: Text(context.croonText(allSelected ? "取消全选" : "全选")),
-        ),
-        FilledButton(
-          onPressed: !enabled || selected.isEmpty
-              ? null
-              : () => _runChapterAction(
-                  () => _markRead(selected.map((track) => track.id)),
-                ),
-          child: Text(context.croonText("标记已读")),
-        ),
-        OutlinedButton(
-          onPressed: enabled ? _markThrough : null,
-          child: Text(context.croonText("按集数标记已读")),
-        ),
-        for (final read in [true, false])
-          OutlinedButton(
-            onPressed: enabled
-                ? () => _runChapterAction(() => _markWholeBook(read))
-                : null,
-            child: Text(context.croonText(read ? "全部已读" : "全部未读")),
-          ),
+        TextButton(onPressed: select, child: Text(selectLabel)),
+        FilledButton(onPressed: mark, child: Text(context.croonText("标记已读"))),
+        for (final action in bulk.entries)
+          OutlinedButton(onPressed: action.value, child: Text(action.key)),
         if (cache.available)
           OutlinedButton.icon(
-            onPressed: !enabled || selected.isEmpty
-                ? null
-                : () => _runChapterAction(() async {
-                    for (final track in selected.toList().reversed) {
-                      await cache.enqueue(_work, track);
-                    }
-                  }),
+            onPressed: download,
             icon: const Icon(Icons.download_outlined),
             label: Text(context.croonText("下载所选")),
           ),
@@ -3531,6 +3692,7 @@ class _WorkPageState extends State<WorkPage> {
           ),
         ),
         appBar: AppBar(
+          titleSpacing: _macUI ? 4 : null,
           title: ScrollTopTitle(bookName(w), controller: _scroll),
           actions: [
             if (book && !s.offline && s.api.member?['admin'] == true)
@@ -3569,55 +3731,73 @@ class _WorkPageState extends State<WorkPage> {
         ),
         body: LayoutBuilder(
           builder: (context, box) {
+            final horizontal = _macUI && book && box.maxWidth >= 540;
+            final inset = _macUI && book
+                ? max(24.0, (box.maxWidth - 960) / 2)
+                : 24.0;
+            final cover = WorkCover(
+              api: s.api,
+              work: w,
+              size: horizontal ? 128 : 180,
+              scrapedCoverUrl: _scrapedCoverUrl,
+              read:
+                  book &&
+                  ((_wholeBookRead ?? s.isBookRead(w)) ||
+                      (w.trackCount > 0 && _readMarks.length >= w.trackCount)),
+            );
             final header = <Widget>[
               SliverPadding(
                 key: _detailHeader,
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  horizontal ? 20 : 24,
+                  inset,
+                  _macUI && book ? 0 : 8,
+                ),
                 sliver: SliverToBoxAdapter(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Center(
-                        child: WorkCover(
-                          api: s.api,
+                      if (horizontal)
+                        _MacBookHeader(
+                          cover: cover,
                           work: w,
-                          size: 180,
-                          scrapedCoverUrl: _scrapedCoverUrl,
-                          read:
-                              book &&
-                              ((_wholeBookRead ?? s.isBookRead(w)) ||
-                                  (w.trackCount > 0 &&
-                                      _readMarks.length >= w.trackCount)),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        w.displayTitle,
-                        textAlign: book ? TextAlign.center : TextAlign.start,
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      if (book) ...[
-                        const SizedBox(height: 10),
-                        BookCredits(
-                          author: w.author,
-                          narrator: w.narrator,
-                          chapters: trackCount,
-                        ),
-                      ] else
+                          actions: _workActions(
+                            book,
+                            box.maxWidth - inset * 2 - 152,
+                          ),
+                        )
+                      else ...[
+                        Center(child: cover),
+                        const SizedBox(height: 18),
                         Text(
-                          [
-                            w.author,
-                            w.narrator,
-                          ].where((x) => x.isNotEmpty).join(' · '),
-                          style: TextStyle(
-                            color: context.colors.onSurfaceVariant,
+                          w.displayTitle,
+                          textAlign: book ? TextAlign.center : TextAlign.start,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
-                      const SizedBox(height: 14),
-                      _workActions(book, max(0.0, box.maxWidth - 48)),
+                        if (book) ...[
+                          const SizedBox(height: 10),
+                          BookCredits(
+                            author: w.author,
+                            narrator: w.narrator,
+                            chapters: trackCount,
+                          ),
+                        ] else
+                          Text(
+                            [
+                              w.author,
+                              w.narrator,
+                            ].where((x) => x.isNotEmpty).join(' · '),
+                            style: TextStyle(
+                              color: context.colors.onSurfaceVariant,
+                            ),
+                          ),
+                        const SizedBox(height: 14),
+                        _workActions(book, max(0.0, box.maxWidth - 48)),
+                      ],
                       if (!s.offline)
                         for (final book in _ebooks.where(
                           (item) => item['format'] == 'epub',
@@ -3649,15 +3829,16 @@ class _WorkPageState extends State<WorkPage> {
                           Text(w.summary),
                         const SizedBox(height: 24),
                       ],
-                      Text(
-                        book
-                            ? context.croonText("章节")
-                            : '${context.croonText("歌曲")} · $trackCount',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
+                      if (!_macUI || !book || box.maxWidth - inset * 2 < 520)
+                        Text(
+                          book
+                              ? context.croonText("章节")
+                              : '${context.croonText("歌曲")} · $trackCount',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
                       if (w.contentType == 'music' &&
                           _tracks.isNotEmpty &&
                           !s.offline)
@@ -3675,10 +3856,49 @@ class _WorkPageState extends State<WorkPage> {
             ];
             Widget trackRow(BuildContext context, int i) {
               final track = visibleTracks[i];
-              final atProgress = book &&
+              final atProgress =
+                  book &&
                   (track.id == _progressTrackId ||
                       (_progressTrackId == null &&
                           track.ordinal == _progressOrdinal));
+              if (_macUI && book) {
+                final current =
+                    s.currentWork?.id == w.id && s.currentTrack != null
+                    ? s.currentTrack!.id == track.id
+                    : atProgress;
+                return _MacChapterRow(
+                  title: chapterLabel(
+                    context,
+                    searching ? _chapterNumber : trackNumber(track, i),
+                  ),
+                  current: current,
+                  playing:
+                      current &&
+                      s.currentTrack?.id == track.id &&
+                      s.player.playing,
+                  read: _readMarks.contains(track.id),
+                  selected: selecting && _selection.ids.contains(track.id),
+                  checkbox: selecting
+                      ? _selection.checkbox(
+                          context,
+                          track.id,
+                          track.title,
+                          setState,
+                        )
+                      : null,
+                  durationMs: track.durationMs,
+                  cache: selecting
+                      ? null
+                      : TrackCacheButton(state: s, work: w, track: track),
+                  onTap: selecting
+                      ? (_selection.busy
+                            ? null
+                            : () => setState(() => _selection.toggle(track.id)))
+                      : _starting
+                      ? null
+                      : () => play(track.id),
+                );
+              }
               final tile = ListTile(
                 contentPadding: atProgress
                     ? const EdgeInsets.symmetric(horizontal: 12)
@@ -3697,16 +3917,16 @@ class _WorkPageState extends State<WorkPage> {
                         semanticLabel: context.croonText("继续收听"),
                       )
                     : null,
-                selected: selecting ? _selection.ids.contains(track.id) : atProgress,
+                selected: selecting
+                    ? _selection.ids.contains(track.id)
+                    : atProgress,
                 selectedColor: context.colors.primary,
                 title: Text(
                   w.contentType == 'music'
                       ? track.title
                       : chapterLabel(
                           context,
-                          searching
-                              ? _chapterNumber
-                              : trackNumber(track, i),
+                          searching ? _chapterNumber : trackNumber(track, i),
                         ),
                 ),
                 subtitle: book && _readMarks.contains(track.id)
@@ -3730,9 +3950,10 @@ class _WorkPageState extends State<WorkPage> {
                     )
                   : tile;
             }
+
             final list = <Widget>[
               SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: EdgeInsets.symmetric(horizontal: inset),
                 sliver: book
                     ? SliverFixedExtentList.builder(
                         itemExtent: _chapterRowExtent(),
@@ -3785,8 +4006,8 @@ class _WorkPageState extends State<WorkPage> {
                     child: ColoredBox(
                       color: Theme.of(context).scaffoldBackgroundColor,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: _chapterToolbar(visibleTracks),
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: _chapterToolbar(visibleTracks, trackCount),
                       ),
                     ),
                   ),
@@ -3814,7 +4035,10 @@ class _WorkPageState extends State<WorkPage> {
     final addLabel = context.croonText("加入书单");
     return Row(
       children: [
-        Expanded(child: playButton),
+        if (_macUI && width >= 320)
+          Flexible(child: playButton)
+        else
+          Expanded(child: playButton),
         const SizedBox(width: 8),
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: width * .45),
@@ -3866,13 +4090,17 @@ class _BookSummary extends StatefulWidget {
 
 class _BookSummaryState extends State<_BookSummary> {
   static const _previewLines = 4;
-  static const _padding = EdgeInsets.all(16);
+  EdgeInsets get _padding =>
+      _macUI ? EdgeInsets.zero : const EdgeInsets.all(16);
   bool _expanded = false;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final ambientStyle = DefaultTextStyle.of(context).style;
+      final base = DefaultTextStyle.of(context).style;
+      final ambientStyle = _macUI
+          ? base.copyWith(color: context.colors.onSurfaceVariant, height: 1.55)
+          : base;
       final style = MediaQuery.boldTextOf(context)
           ? ambientStyle.merge(const TextStyle(fontWeight: FontWeight.bold))
           : ambientStyle;
@@ -3889,9 +4117,11 @@ class _BookSummaryState extends State<_BookSummary> {
       measurement.dispose();
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: context.colors.surfaceContainerLow,
+          color: _macUI ? null : context.colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: context.colors.outlineVariant),
+          border: _macUI
+              ? null
+              : Border.all(color: context.colors.outlineVariant),
         ),
         child: Padding(
           padding: _padding,
@@ -3900,6 +4130,7 @@ class _BookSummaryState extends State<_BookSummary> {
             children: [
               Text(
                 _expanded ? widget.text : preview,
+                style: _macUI ? style : null,
                 maxLines: _expanded ? null : _previewLines,
                 overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
               ),
@@ -3908,7 +4139,9 @@ class _BookSummaryState extends State<_BookSummary> {
                   alignment: AlignmentDirectional.centerEnd,
                   child: TextButton.icon(
                     onPressed: () => setState(() => _expanded = !_expanded),
-                    icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+                    icon: Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                    ),
                     label: Text(context.croonText(_expanded ? "收起" : "展开")),
                   ),
                 ),

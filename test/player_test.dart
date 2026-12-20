@@ -1152,6 +1152,52 @@ void main() {
   );
 
   testWidgets(
+    'Mac 章节工具栏在选择后显示操作，缩窄窗口仍可编辑',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(776, 688));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final book = _work('audiobook');
+      final state = _state(
+        _Audio(),
+        storage: _Storage(),
+        payload: (uri) => uri.path.endsWith('/tracks')
+            ? {'tracks': _tracks.map((t) => t.toJson()).toList(), 'total': 4}
+            : {},
+      );
+      addTearDown(state.dispose);
+      await state.openWork(book, knownTracks: _tracks);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: croonLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: WorkPage(state: state, work: book),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(TextField)).width, lessThan(300));
+      expect(find.text('全部已读'), findsNothing);
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      expect(find.text('全部未读'), findsOneWidget);
+      expect(find.text('下载所选'), findsNothing);
+      await tester.tap(find.text('第 2 集'));
+      await tester.pumpAndSettle();
+      expect(find.text('标记已读 (1)'), findsOneWidget);
+      expect(find.text('下载所选'), findsOneWidget);
+      await tester.binding.setSurfaceSize(const Size(360, 520));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(find.text('全部未读'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
     'audiobook chapter search opens a distant episode on a narrow screen',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 660));
