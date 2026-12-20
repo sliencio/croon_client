@@ -1113,11 +1113,15 @@ void main() {
           .widget<CustomScrollView>(find.byType(CustomScrollView))
           .controller!;
       expect(find.text('第 360 集').hitTestable(), findsOneWidget);
-      final selected = find.ancestor(
-        of: find.text('第 360 集'),
-        matching: find.byType(ListTile),
+      expect(
+        find.ancestor(
+          of: find.text('第 360 集'),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Semantics && widget.properties.selected == true,
+          ),
+        ),
+        findsOneWidget,
       );
-      expect(tester.widget<ListTile>(selected).selected, isTrue);
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
       final description = find.text(summary);
@@ -1152,7 +1156,7 @@ void main() {
   );
 
   testWidgets(
-    'Mac 章节工具栏在选择后显示操作，缩窄窗口仍可编辑',
+    '各平台章节工具栏在选择后显示操作，缩窄窗口仍可编辑',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(776, 688));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1194,7 +1198,7 @@ void main() {
       expect(find.text('全部未读'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.all(),
   );
 
   testWidgets(
@@ -1276,7 +1280,7 @@ void main() {
       await tester.ensureVisible(episode);
       await tester.tap(episode);
       await tester.pumpAndSettle();
-      final markRead = find.widgetWithText(FilledButton, '标记已读');
+      final markRead = find.widgetWithText(TextButton, '标记已读 (1)');
       await tester.ensureVisible(markRead);
       await tester.tap(markRead);
       await tester.pumpAndSettle();

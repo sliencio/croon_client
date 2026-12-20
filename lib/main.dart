@@ -33,7 +33,7 @@ import 'src/localization.dart';
 import 'src/media_search.dart';
 
 part 'src/appearance.dart';
-part 'src/mac_library.dart';
+part 'src/book_detail.dart';
 part 'src/player_page.dart';
 part 'src/reader_page.dart';
 part 'src/podcast_page.dart';
@@ -2323,31 +2323,32 @@ class _AudioPlaybackBar extends StatelessWidget {
       }
     }
 
-    final mac = _macUI && constraints.maxWidth >= 540;
+    final wide = constraints.maxWidth >= 540;
+    final tight = constraints.maxWidth < 360;
     final timeline =
-        mac &&
+        wide &&
         !loading &&
         constraints.maxWidth >=
             600 + MediaQuery.textScalerOf(context).scale(80);
     return Padding(
-      padding: mac
+      padding: wide
           ? EdgeInsets.zero
-          : const EdgeInsets.fromLTRB(16, 4, 16, 6),
+          : EdgeInsets.symmetric(horizontal: tight ? 6 : 16, vertical: 5),
       child: Material(
-        color: mac
+        color: wide
             ? context.colors.surfaceContainerLow
-            : context.colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(mac ? 0 : 16),
+            : context.colors.surfaceContainer,
+        borderRadius: BorderRadius.circular(wide ? 0 : 12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: loadingOnly ? null : onOpen,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (mac)
+              if (wide)
                 Divider(height: 1, color: context.colors.outlineVariant),
               Padding(
-                padding: mac
+                padding: wide
                     ? const EdgeInsets.symmetric(horizontal: 24, vertical: 12)
                     : const EdgeInsets.all(8),
                 child: Row(
@@ -2370,13 +2371,9 @@ class _AudioPlaybackBar extends StatelessWidget {
                             music ? trackTitle ?? work.title : bookName(work),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: mac
-                                  ? FontWeight.w600
-                                  : FontWeight.w700,
-                            ),
+                            style: TextStyle(fontWeight: FontWeight.w600),
                           ),
-                          if (mac && !state.opening) ...[
+                          if (!state.opening) ...[
                             const SizedBox(height: 3),
                             Text(
                               music
@@ -2415,13 +2412,11 @@ class _AudioPlaybackBar extends StatelessWidget {
                         iconSize: 24,
                       ),
                       IconButton(
-                        style: mac
-                            ? IconButton.styleFrom(
-                                backgroundColor: context.colors.primary,
-                                minimumSize: const Size.square(36),
-                                padding: const EdgeInsets.all(5),
-                              )
-                            : null,
+                        style: IconButton.styleFrom(
+                          backgroundColor: context.colors.primary,
+                          minimumSize: Size.square(_touchLayout ? 48 : 36),
+                          padding: const EdgeInsets.all(5),
+                        ),
                         tooltip: context.croonText(
                           state.player.playing || state.waitingForPlayback
                               ? "暂停"
@@ -2445,10 +2440,8 @@ class _AudioPlaybackBar extends StatelessWidget {
                           state.player.playing || state.waitingForPlayback
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
-                          size: mac ? 24 : 30,
-                          color: mac
-                              ? context.colors.onPrimary
-                              : context.colors.primary,
+                          size: 24,
+                          color: context.colors.onPrimary,
                         ),
                       ),
                       IconButton(
@@ -2865,9 +2858,10 @@ class _WorkPageState extends State<WorkPage> {
     _revealProgress();
   }
 
-  double _chapterRowExtent() => _macUI
-      ? max(48, MediaQuery.textScalerOf(context).scale(18) + 24)
-      : max(72, MediaQuery.textScalerOf(context).scale(30) + 42);
+  double _chapterRowExtent() => max(
+    _touchLayout ? 56.0 : 48.0,
+    MediaQuery.textScalerOf(context).scale(18) + 24,
+  );
 
   void _revealProgress() {
     if (!_jumpToProgress || _chapterQuery.isNotEmpty) return;
@@ -3319,24 +3313,9 @@ class _WorkPageState extends State<WorkPage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 520;
-        final radius = BorderRadius.circular(_macUI ? 9 : 24);
+        final radius = BorderRadius.circular(9);
         final colors = context.colors;
         final toggle = enabled ? toggleSelection : null;
-        Widget action(String label, IconData icon, VoidCallback? onPressed) =>
-            compact
-            ? IconButton.outlined(
-                tooltip: label,
-                onPressed: onPressed,
-                icon: Icon(icon),
-              )
-            : Tooltip(
-                message: label,
-                child: OutlinedButton.icon(
-                  onPressed: onPressed,
-                  icon: Icon(icon, size: 18),
-                  label: Text(label),
-                ),
-              );
         return Padding(
           padding: const EdgeInsets.only(top: 10, bottom: 6),
           child: Column(
@@ -3344,7 +3323,7 @@ class _WorkPageState extends State<WorkPage> {
             children: [
               Row(
                 children: [
-                  if (_macUI && !compact) ...[
+                  if (!compact) ...[
                     Text(
                       context.croonText("章节"),
                       style: const TextStyle(
@@ -3363,45 +3342,33 @@ class _WorkPageState extends State<WorkPage> {
                     const SizedBox(width: 16),
                   ],
                   if (!offline) ...[
-                    if (_macUI)
-                      Tooltip(
-                        message: edit,
-                        child: TextButton.icon(
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            minimumSize: const Size(0, 32),
-                            foregroundColor: selecting
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                            backgroundColor: selecting
-                                ? colors.primary.withValues(alpha: .12)
-                                : colors.surfaceContainer,
-                          ),
-                          icon: Icon(
-                            selecting
-                                ? Icons.check_rounded
-                                : Icons.edit_outlined,
-                            size: 16,
-                          ),
-                          label: Text(
-                            edit,
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                          onPressed: toggle,
+                    Tooltip(
+                      message: edit,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(0, 32),
+                          foregroundColor: selecting
+                              ? colors.primary
+                              : colors.onSurfaceVariant,
+                          backgroundColor: selecting
+                              ? colors.primary.withValues(alpha: .12)
+                              : colors.surfaceContainer,
                         ),
-                      )
-                    else
-                      action(
-                        edit,
-                        selecting ? Icons.check_rounded : Icons.edit_outlined,
-                        toggle,
+                        icon: Icon(
+                          selecting ? Icons.check_rounded : Icons.edit_outlined,
+                          size: 16,
+                        ),
+                        label: Text(edit, style: const TextStyle(fontSize: 13)),
+                        onPressed: toggle,
                       ),
+                    ),
                     const SizedBox(width: 6),
                   ],
-                  if (_macUI && !compact) const Spacer(flex: 2),
+                  if (!compact) const Spacer(flex: 2),
                   Expanded(
                     child: TextField(
-                      style: _macUI ? const TextStyle(fontSize: 13) : null,
+                      style: TextStyle(fontSize: _touchLayout ? 15 : 13),
                       controller: _chapterSearch,
                       enabled: enabled,
                       keyboardType: TextInputType.number,
@@ -3422,34 +3389,28 @@ class _WorkPageState extends State<WorkPage> {
                                     : null,
                                 icon: const Icon(Icons.close, size: 18),
                               ),
-                        filled: _macUI ? true : null,
-                        fillColor: _macUI ? colors.surfaceContainer : null,
-                        contentPadding: _macUI
-                            ? const EdgeInsets.symmetric(
-                                vertical: 9,
-                                horizontal: 12,
-                              )
-                            : null,
-                        prefixIconConstraints: _macUI
-                            ? const BoxConstraints(minWidth: 36)
-                            : null,
-                        suffixIconConstraints: _macUI
-                            ? const BoxConstraints(maxHeight: 34)
-                            : null,
+                        filled: true,
+                        fillColor: colors.surfaceContainer,
+                        contentPadding: EdgeInsets.symmetric(
+                          vertical: _touchLayout ? 13 : 9,
+                          horizontal: 12,
+                        ),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 36,
+                        ),
+                        suffixIconConstraints: _touchLayout
+                            ? null
+                            : const BoxConstraints(maxHeight: 34),
                         border: OutlineInputBorder(
                           borderRadius: radius,
-                          borderSide: _macUI
-                              ? BorderSide.none
-                              : const BorderSide(),
+                          borderSide: BorderSide.none,
                         ),
-                        focusedBorder: _macUI
-                            ? OutlineInputBorder(
-                                borderRadius: radius,
-                                borderSide: BorderSide(
-                                  color: colors.primary.withValues(alpha: .65),
-                                ),
-                              )
-                            : null,
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: radius,
+                          borderSide: BorderSide(
+                            color: colors.primary.withValues(alpha: .65),
+                          ),
+                        ),
                       ),
                       onChanged: _searchChapter,
                       onSubmitted: (value) =>
@@ -3459,13 +3420,11 @@ class _WorkPageState extends State<WorkPage> {
                 ],
               ),
               if (selecting) ...[
-                if (_macUI) const SizedBox(height: 8),
+                const SizedBox(height: 8),
                 _chapterSelectionActions(visibleTracks),
               ],
-              if (_macUI) ...[
-                const SizedBox(height: 10),
-                Divider(height: 1, color: colors.outlineVariant),
-              ],
+              const SizedBox(height: 10),
+              Divider(height: 1, color: colors.outlineVariant),
             ],
           ),
         );
@@ -3510,30 +3469,13 @@ class _WorkPageState extends State<WorkPage> {
             ? () => _runChapterAction(() => _markWholeBook(read))
             : null,
     };
-    if (_macUI) {
-      return _MacChapterActions(
-        selectLabel: selectLabel,
-        select: select,
-        count: selected.length,
-        mark: mark,
-        download: cache.available ? download : null,
-        bulk: bulk,
-      );
-    }
-    return Wrap(
-      spacing: 8,
-      children: [
-        TextButton(onPressed: select, child: Text(selectLabel)),
-        FilledButton(onPressed: mark, child: Text(context.croonText("标记已读"))),
-        for (final action in bulk.entries)
-          OutlinedButton(onPressed: action.value, child: Text(action.key)),
-        if (cache.available)
-          OutlinedButton.icon(
-            onPressed: download,
-            icon: const Icon(Icons.download_outlined),
-            label: Text(context.croonText("下载所选")),
-          ),
-      ],
+    return _ChapterActions(
+      selectLabel: selectLabel,
+      select: select,
+      count: selected.length,
+      mark: mark,
+      download: cache.available ? download : null,
+      bulk: bulk,
     );
   }
 
@@ -3692,7 +3634,7 @@ class _WorkPageState extends State<WorkPage> {
           ),
         ),
         appBar: AppBar(
-          titleSpacing: _macUI ? 4 : null,
+          titleSpacing: _touchLayout ? null : 4,
           title: ScrollTopTitle(bookName(w), controller: _scroll),
           actions: [
             if (book && !s.offline && s.api.member?['admin'] == true)
@@ -3731,10 +3673,8 @@ class _WorkPageState extends State<WorkPage> {
         ),
         body: LayoutBuilder(
           builder: (context, box) {
-            final horizontal = _macUI && book && box.maxWidth >= 540;
-            final inset = _macUI && book
-                ? max(24.0, (box.maxWidth - 960) / 2)
-                : 24.0;
+            final inset = book ? max(24.0, (box.maxWidth - 960) / 2) : 24.0;
+            final horizontal = book && box.maxWidth - inset * 2 >= 520;
             final cover = WorkCover(
               api: s.api,
               work: w,
@@ -3752,19 +3692,20 @@ class _WorkPageState extends State<WorkPage> {
                   inset,
                   horizontal ? 20 : 24,
                   inset,
-                  _macUI && book ? 0 : 8,
+                  book ? 0 : 8,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (horizontal)
-                        _MacBookHeader(
+                        _BookHeader(
                           cover: cover,
                           work: w,
                           actions: _workActions(
                             book,
                             box.maxWidth - inset * 2 - 152,
+                            horizontal: true,
                           ),
                         )
                       else ...[
@@ -3775,7 +3716,7 @@ class _WorkPageState extends State<WorkPage> {
                           textAlign: book ? TextAlign.center : TextAlign.start,
                           style: const TextStyle(
                             fontSize: 24,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         if (book) ...[
@@ -3829,7 +3770,7 @@ class _WorkPageState extends State<WorkPage> {
                           Text(w.summary),
                         const SizedBox(height: 24),
                       ],
-                      if (!_macUI || !book || box.maxWidth - inset * 2 < 520)
+                      if (!horizontal)
                         Text(
                           book
                               ? context.croonText("章节")
@@ -3861,12 +3802,12 @@ class _WorkPageState extends State<WorkPage> {
                   (track.id == _progressTrackId ||
                       (_progressTrackId == null &&
                           track.ordinal == _progressOrdinal));
-              if (_macUI && book) {
+              if (book) {
                 final current =
                     s.currentWork?.id == w.id && s.currentTrack != null
                     ? s.currentTrack!.id == track.id
                     : atProgress;
-                return _MacChapterRow(
+                return _ChapterRow(
                   title: chapterLabel(
                     context,
                     searching ? _chapterNumber : trackNumber(track, i),
@@ -3899,10 +3840,8 @@ class _WorkPageState extends State<WorkPage> {
                       : () => play(track.id),
                 );
               }
-              final tile = ListTile(
-                contentPadding: atProgress
-                    ? const EdgeInsets.symmetric(horizontal: 12)
-                    : EdgeInsets.zero,
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: selecting
                     ? _selection.checkbox(
                         context,
@@ -3910,28 +3849,14 @@ class _WorkPageState extends State<WorkPage> {
                         track.title,
                         setState,
                       )
-                    : atProgress
-                    ? Icon(
-                        Icons.bookmark,
-                        color: context.colors.primary,
-                        semanticLabel: context.croonText("继续收听"),
-                      )
                     : null,
-                selected: selecting
-                    ? _selection.ids.contains(track.id)
-                    : atProgress,
+                selected: selecting && _selection.ids.contains(track.id),
                 selectedColor: context.colors.primary,
                 title: Text(
                   w.contentType == 'music'
                       ? track.title
-                      : chapterLabel(
-                          context,
-                          searching ? _chapterNumber : trackNumber(track, i),
-                        ),
+                      : chapterLabel(context, trackNumber(track, i)),
                 ),
-                subtitle: book && _readMarks.contains(track.id)
-                    ? Text(context.croonText("已读"))
-                    : null,
                 trailing: selecting
                     ? null
                     : TrackCacheButton(state: s, work: w, track: track),
@@ -3941,14 +3866,6 @@ class _WorkPageState extends State<WorkPage> {
                     ? null
                     : () => play(track.id),
               );
-              return atProgress
-                  ? Material(
-                      color: context.colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(10),
-                      clipBehavior: Clip.antiAlias,
-                      child: tile,
-                    )
-                  : tile;
             }
 
             final list = <Widget>[
@@ -4020,7 +3937,7 @@ class _WorkPageState extends State<WorkPage> {
     },
   );
 
-  Widget _workActions(bool book, double width) {
+  Widget _workActions(bool book, double width, {bool horizontal = false}) {
     final playButton = FilledButton.icon(
       onPressed: _starting ? null : () => play(),
       icon: const Icon(Icons.play_arrow),
@@ -4035,7 +3952,7 @@ class _WorkPageState extends State<WorkPage> {
     final addLabel = context.croonText("加入书单");
     return Row(
       children: [
-        if (_macUI && width >= 320)
+        if (horizontal)
           Flexible(child: playButton)
         else
           Expanded(child: playButton),
@@ -4090,17 +4007,16 @@ class _BookSummary extends StatefulWidget {
 
 class _BookSummaryState extends State<_BookSummary> {
   static const _previewLines = 4;
-  EdgeInsets get _padding =>
-      _macUI ? EdgeInsets.zero : const EdgeInsets.all(16);
   bool _expanded = false;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final base = DefaultTextStyle.of(context).style;
-      final ambientStyle = _macUI
-          ? base.copyWith(color: context.colors.onSurfaceVariant, height: 1.55)
-          : base;
+      final ambientStyle = base.copyWith(
+        color: context.colors.onSurfaceVariant,
+        height: 1.55,
+      );
       final style = MediaQuery.boldTextOf(context)
           ? ambientStyle.merge(const TextStyle(fontWeight: FontWeight.bold))
           : ambientStyle;
@@ -4111,43 +4027,29 @@ class _BookSummaryState extends State<_BookSummary> {
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
         locale: Localizations.maybeLocaleOf(context),
-      )..layout(maxWidth: max(0, constraints.maxWidth - _padding.horizontal));
+      )..layout(maxWidth: constraints.maxWidth);
       final preview = bookSummaryPreview(widget.text);
       final canExpand = preview != widget.text || measurement.didExceedMaxLines;
       measurement.dispose();
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: _macUI ? null : context.colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-          border: _macUI
-              ? null
-              : Border.all(color: context.colors.outlineVariant),
-        ),
-        child: Padding(
-          padding: _padding,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                _expanded ? widget.text : preview,
-                style: _macUI ? style : null,
-                maxLines: _expanded ? null : _previewLines,
-                overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
-              ),
-              if (_expanded || canExpand)
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: TextButton.icon(
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                    icon: Icon(
-                      _expanded ? Icons.expand_less : Icons.expand_more,
-                    ),
-                    label: Text(context.croonText(_expanded ? "收起" : "展开")),
-                  ),
-                ),
-            ],
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _expanded ? widget.text : preview,
+            style: style,
+            maxLines: _expanded ? null : _previewLines,
+            overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
           ),
-        ),
+          if (_expanded || canExpand)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+                label: Text(context.croonText(_expanded ? "收起" : "展开")),
+              ),
+            ),
+        ],
       );
     },
   );

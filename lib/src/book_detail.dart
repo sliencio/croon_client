@@ -1,7 +1,7 @@
 part of '../main.dart';
 
-class _MacBookHeader extends StatelessWidget {
-  const _MacBookHeader({
+class _BookHeader extends StatelessWidget {
+  const _BookHeader({
     required this.cover,
     required this.work,
     required this.actions,
@@ -34,7 +34,6 @@ class _MacBookHeader extends StatelessWidget {
               BookCredits(
                 author: work.author,
                 narrator: work.narrator,
-                iconColor: context.colors.onSurfaceVariant,
               ),
             ],
             const SizedBox(height: 18),
@@ -46,8 +45,8 @@ class _MacBookHeader extends StatelessWidget {
   );
 }
 
-class _MacChapterActions extends StatelessWidget {
-  const _MacChapterActions({
+class _ChapterActions extends StatelessWidget {
+  const _ChapterActions({
     required this.selectLabel,
     required this.select,
     required this.count,
@@ -75,7 +74,7 @@ class _MacChapterActions extends StatelessWidget {
           context,
         ).textTheme.labelLarge?.copyWith(fontSize: 13),
         padding: const EdgeInsets.symmetric(horizontal: 9),
-        minimumSize: const Size(0, 32),
+        minimumSize: Size(0, _touchLayout ? 48 : 32),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       onPressed: onPressed,
@@ -110,8 +109,8 @@ class _MacChapterActions extends StatelessWidget {
   }
 }
 
-class _MacChapterRow extends StatelessWidget {
-  const _MacChapterRow({
+class _ChapterRow extends StatelessWidget {
+  const _ChapterRow({
     required this.title,
     required this.current,
     required this.playing,
@@ -142,93 +141,96 @@ class _MacChapterRow extends StatelessWidget {
             : Colors.transparent,
         borderRadius: BorderRadius.circular(9),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Row(
-            children: [
-              SizedBox(
-                width: 44,
-                child:
-                    checkbox ??
-                    Icon(
-                      playing
-                          ? Icons.graphic_eq_rounded
-                          : current
-                          ? Icons.bookmark_rounded
-                          : Icons.play_arrow_rounded,
-                      semanticLabel: current
-                          ? context.croonText(playing ? "正在播放" : "继续收听")
-                          : null,
-                      size: 19,
-                      color: current
-                          ? colors.primary
-                          : muted.withValues(alpha: .65),
-                    ),
-              ),
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: accent
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: selected || (current && checkbox == null)
-                              ? colors.primary
-                              : read
-                              ? muted
-                              : colors.onSurface,
-                        ),
-                      ),
-                    ),
-                    if (current && checkbox != null) ...[
-                      const SizedBox(width: 10),
+        child: Semantics(
+          selected: checkbox == null ? current : selected,
+          child: InkWell(
+            onTap: onTap,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: _touchLayout ? 48 : 44,
+                  child:
+                      checkbox ??
                       Icon(
                         playing
                             ? Icons.graphic_eq_rounded
-                            : Icons.bookmark_rounded,
-                        size: 16,
-                        color: colors.primary,
-                        semanticLabel: context.croonText(
-                          playing ? "正在播放" : "继续收听",
+                            : current
+                            ? Icons.bookmark_rounded
+                            : Icons.play_arrow_rounded,
+                        semanticLabel: current
+                            ? context.croonText(playing ? "正在播放" : "继续收听")
+                            : null,
+                        size: 19,
+                        color: current
+                            ? colors.primary
+                            : muted.withValues(alpha: .65),
+                      ),
+                ),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: _touchLayout ? 15 : 14,
+                            fontWeight: accent
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: selected || (current && checkbox == null)
+                                ? colors.primary
+                                : read
+                                ? muted
+                                : colors.onSurface,
+                          ),
                         ),
                       ),
+                      if (current && checkbox != null) ...[
+                        const SizedBox(width: 10),
+                        Icon(
+                          playing
+                              ? Icons.graphic_eq_rounded
+                              : Icons.bookmark_rounded,
+                          size: 16,
+                          color: colors.primary,
+                          semanticLabel: context.croonText(
+                            playing ? "正在播放" : "继续收听",
+                          ),
+                        ),
+                      ],
+                      if (read) ...[
+                        const SizedBox(width: 10),
+                        Icon(
+                          Icons.done_all_rounded,
+                          size: 15,
+                          color: muted,
+                          semanticLabel: context.croonText("已读"),
+                        ),
+                      ],
                     ],
-                    if (read) ...[
-                      const SizedBox(width: 10),
-                      Icon(
-                        Icons.done_all_rounded,
-                        size: 15,
-                        color: muted,
-                        semanticLabel: context.croonText("已读"),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (durationMs > 0)
-                Text(
-                  formatDuration(Duration(milliseconds: durationMs)),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: muted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              if (cache != null) ...[
-                const SizedBox(width: 12),
-                IconTheme(
-                  data: IconThemeData(size: 18, color: muted),
-                  child: cache!,
-                ),
+                if (durationMs > 0)
+                  Text(
+                    formatDuration(Duration(milliseconds: durationMs)),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: muted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (cache != null) ...[
+                  const SizedBox(width: 12),
+                  IconTheme(
+                    data: IconThemeData(size: 18, color: muted),
+                    child: cache!,
+                  ),
+                ],
+                const SizedBox(width: 8),
               ],
-              const SizedBox(width: 8),
-            ],
+            ),
           ),
         ),
       ),

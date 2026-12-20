@@ -377,10 +377,12 @@ void main() {
     await tester.pumpAndSettle();
     await openSettings();
     expect(brightness(), Brightness.dark);
+    expect(Theme.of(tester.element(selector)).colorScheme.primary, const Color(0xff76daba));
 
     await tester.tap(find.text('浅色'));
     await tester.pumpAndSettle();
     expect(brightness(), Brightness.light);
+    expect(Theme.of(tester.element(selector)).colorScheme.primary, const Color(0xff107456));
 
     await tester.tap(find.text('深色'));
     await tester.pumpAndSettle();
@@ -971,13 +973,13 @@ void main() {
     await tester.enterText(find.byType(TextFormField), '1');
     await tester.tap(find.text('标记已读').last);
     await tester.pumpAndSettle();
-    expect(find.text('已读'), findsOneWidget);
+    expect(find.byIcon(Icons.done_all_rounded), findsOneWidget);
     expect(requests, contains('PUT /works/7/read-marks/9'));
     for (final action in ['全部未读', '全部已读']) {
       await tester.ensureVisible(find.text(action).first);
       await tester.tap(find.text(action).first);
       await tester.pumpAndSettle();
-      expect(find.text('已读'), action == '全部已读' ? findsOneWidget : findsNothing);
+      expect(find.byIcon(Icons.done_all_rounded), action == '全部已读' ? findsOneWidget : findsNothing);
     }
     expect(
       requests,
