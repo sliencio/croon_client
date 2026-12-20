@@ -44,13 +44,27 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+compile_macos() (
+  cd "$project" || exit 1
+  FLUTTER_MACOS_ARM64_ONLY=true XCODE_XCCONFIG_FILE="$1" flutter build macos --release
+)
+
 build_macos() {
   local config="$stage/arm64.xcconfig" app plist executable archs
   # Flutter targets ARM64 directly, and Xcode excludes Intel for all dependencies.
   printf 'ARCHS = arm64\nEXCLUDED_ARCHS = x86_64\n' > "$config"
   printf '正在编译 macOS %s (arm64)…\n' "$version"
   # 直接在项目里编译，复用 Flutter/Xcode 的增量缓存，比复制到临时目录快得多。
-  (cd "$project" && FLUTTER_MACOS_ARM64_ONLY=true XCODE_XCCONFIG_FILE="$config" flutter build macos --release)
+  if ! compile_macos "$config" 2>&1 | tee "$stage/build.log"; then
+    # Flutter 升级后 Xcode 可能继续使用旧头文件生成的预编译模块。
+    local modules="$project/build/macos/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules"
+    if ! grep -Eq 'FlutterMacOS[.]framework/Headers/.*has been modified since the module file .*SwiftExplicitPrecompiledModules/FlutterMacOS-.*[.]pcm' "$stage/build.log"; then
+      return 1
+    fi
+    printf 'Flutter 头文件已更新，正在重建 macOS 预编译模块并重试…\n'
+    rm -f -- "$modules"/FlutterMacOS-*.pcm
+    compile_macos "$config"
+  fi
   app="$project/build/macos/Build/Products/Release/croon_client.app"
   plist="$app/Contents/Info.plist"
   [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" == "$version" ]] ||
