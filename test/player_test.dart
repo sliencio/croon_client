@@ -1518,6 +1518,122 @@ void main() {
     },
   );
 
+  testWidgets('详情页不重新打开就能看到刚听完的章节和整本书已读', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final audio = _Audio();
+    final tracks = _tracks.take(2).toList();
+    final book = Work.fromJson({
+      ..._work('audiobook').toJson(),
+      'track_count': 2,
+    });
+    final state = _state(
+      audio,
+      storage: _Storage(),
+      payload: (uri) => uri.path.endsWith('/tracks')
+          ? {'tracks': tracks.map((t) => t.toJson()).toList(), 'total': 2}
+          : {},
+    );
+    addTearDown(state.dispose);
+    await state.openWork(book, knownTracks: tracks);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: WorkPage(state: state, work: book),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final checks = find.byWidgetPredicate(
+      (widget) => widget is Icon && widget.semanticLabel == '已读',
+    );
+    expect(checks, findsNothing);
+    audio.end();
+    await tester.pumpAndSettle();
+    expect(checks, findsOneWidget);
+    expect(state.currentTrack?.id, 2);
+    audio.end();
+    await tester.pumpAndSettle();
+    // 设备信息可能在其他测试的执行区初始化，等异步进度请求也完成。
+    await tester.pump(const Duration(seconds: 3));
+    for (var i = 0; i < 10 && state.cache.hasPendingPlayback; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+    expect(state.cache.hasPendingPlayback, isFalse);
+    expect(checks, findsNWidgets(2));
+    expect(state.isBookRead(book), isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('听完一章只标记当前章，整本听完后显示已读', () async {
+    final audio = _Audio();
+    final marks = <String>[];
+    final state = _state(
+      audio,
+      storage: _Storage(),
+      payload: (uri) {
+        if (uri.path.contains('/read-marks/')) marks.add(uri.path);
+        return {};
+      },
+    );
+    addTearDown(state.dispose);
+    final book = Work.fromJson({
+      ..._work('audiobook').toJson(),
+      'track_count': 2,
+    });
+    await state.openWork(book, knownTracks: _tracks.take(2).toList());
+    audio.end();
+    await _until(
+      () => state.trackIndex == 1 && audio.playing && marks.isNotEmpty,
+    );
+    expect(state.readMarksFor(book.id), {1});
+    expect(state.isBookRead(book), isFalse);
+    audio.end();
+    await _until(
+      () => state.playbackEnded && marks.length == 2 && state.position.finished,
+    );
+    expect(marks, ['/works/1/read-marks/1', '/works/1/read-marks/2']);
+    expect(state.isBookRead(book), isTrue);
+  });
+
+  test('已读同步失败不阻塞切章，重启后可补传', () async {
+    final storage = _Storage();
+    final audio = _Audio();
+    var attempted = false;
+    final state = _state(
+      audio,
+      storage: storage,
+      payload: (uri) {
+        if (uri.path.contains('/read-marks/')) {
+          attempted = true;
+          throw Exception('网络异常');
+        }
+        return {};
+      },
+    );
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    audio.end();
+    await _until(() => attempted && state.trackIndex == 1 && audio.playing);
+    expect(state.cache.pendingReads, {1: 1});
+    state.dispose();
+    final calls = <String>[];
+    final restored = _state(
+      _Audio(),
+      storage: storage,
+      payload: (uri) {
+        if (uri.path.contains('/read-marks/')) calls.add(uri.path);
+        return {};
+      },
+    );
+    addTearDown(restored.dispose);
+    await restored.cache.ready;
+    await restored.syncPendingProgress();
+    await _until(() => restored.cache.pendingReads.isEmpty);
+    expect(calls, ['/works/1/read-marks/1']);
+  });
+
   test(
     'a completed book chapter advances to a downloaded chapter without stopping the player',
     () async {
@@ -1692,11 +1808,15 @@ void main() {
       expect(state.sleepUntil, isNull);
       await state.startTrack(1);
       expect(state.sleepChapters, 2);
+      expect(state.readMarksFor(book.id), isEmpty);
 
       await audio.seek(const Duration(seconds: 110));
       await _until(() => state.trackIndex == 2 && audio.playing);
       expect(state.sleepChapters, 1);
+      expect(state.readMarksFor(book.id), {2});
       audio.end();
+      await _until(() => state.playbackEnded);
+      expect(state.readMarksFor(book.id), {2, 3});
       await _until(
         () => state.playbackEnded && saved.any((item) => item.trackId == 4),
       );

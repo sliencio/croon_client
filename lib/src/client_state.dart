@@ -58,6 +58,16 @@ class ClientState extends ChangeNotifier {
       unawaited(_bookSettings.retry());
     }
     cache.addListener(notifyListeners);
+    unawaited(
+      cache.ready.then((_) {
+        if (_disposed || cache.pendingReads.isEmpty) return;
+        for (final item in cache.pendingReads.entries) {
+          readMarksFor(item.value).add(item.key);
+        }
+        notifyListeners();
+        _syncReads();
+      }),
+    );
     mediaHandler?.attach(this);
     _subscriptions.add(
       player.playerStateStream.listen((state) {
@@ -195,6 +205,60 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
+  final _readMarks = <int, Set<int>>{};
+  Set<int> readMarksFor(int workId) =>
+      _readMarks.putIfAbsent(workId, () => <int>{});
+
+  Future<void>? _readSync;
+
+  void _syncReads() {
+    if (_disposed ||
+        offline ||
+        _readSync != null ||
+        cache.pendingReads.isEmpty) {
+      return;
+    }
+    _readSync = _sendReads().whenComplete(() => _readSync = null);
+  }
+
+  Future<void> _sendReads() async {
+    for (final item in cache.pendingReads.entries.toList()) {
+      if (_disposed || offline) return;
+      final track = item.key, work = item.value;
+      if (cache.pendingReads[track] != work) continue;
+      try {
+        await api.request(
+          'PUT',
+          '/works/$work/read-marks/$track',
+          timeout: const Duration(seconds: 5),
+        );
+      } on ApiException catch (e) {
+        if (e.status != 404 && e.status != 403) return;
+      } catch (_) {
+        return;
+      }
+      try {
+        await cache.removeReads(work, trackId: track);
+      } catch (_) {
+        // 服务器已确认，缓存写入失败时下次重复提交同一标记仍然安全。
+        return;
+      }
+    }
+  }
+
+  void _chapterFinished(Work work, Track track) {
+    readMarksFor(work.id).add(track.id);
+    unawaited(
+      cache.queueRead(work.id, track.id).catchError((Object e) {
+        if (_disposed) return;
+        error = croonText("无法保存本地收听进度：{0}", [e]);
+        notifyListeners();
+      }),
+    );
+    _syncReads();
+    notifyListeners();
+  }
+
   Future<void> syncPendingProgress() {
     if (offline || _disposed) return Future.value();
     return _pendingProgressSync ??= _syncPendingProgress().whenComplete(() {
@@ -204,6 +268,7 @@ class ClientState extends ChangeNotifier {
 
   Future<void> _syncPendingProgress() async {
     await cache.ready;
+    _syncReads();
     while (!offline && !_disposed) {
       final pending = cache.pendingPositions;
       if (pending.isEmpty) return;
@@ -218,7 +283,10 @@ class ClientState extends ChangeNotifier {
           );
           if (currentWork?.id == entry.key) position = remote;
           await cache.acknowledgePosition(entry.key, sent, remote);
-          if (remote.finished) unawaited(loadSeriesSuggestions());
+          if (remote.finished) {
+            if (!_disposed) notifyListeners();
+            unawaited(loadSeriesSuggestions());
+          }
         } on ApiException catch (e) {
           if (e.status != 409 || e.body?['current'] is! Map) return;
           final remote = Position.fromJson(
@@ -460,7 +528,9 @@ class ClientState extends ChangeNotifier {
 
   bool isBookRead(Work work) =>
       work.contentType == 'audiobook' &&
-      (work.shelfProgress?.readComplete == true ||
+      ((work.trackCount > 0 &&
+              (_readMarks[work.id]?.length ?? 0) >= work.trackCount) ||
+          work.shelfProgress?.readComplete == true ||
           (currentWork?.id == work.id
               ? position.finished
               : work.shelfProgress?.finished == true));
@@ -1026,7 +1096,7 @@ class ClientState extends ChangeNotifier {
 
   Future<void> _refreshHomeRecent() async {
     final storageLoading = !cache.initialized;
-    if (cache.pendingPositions.isNotEmpty) await syncPendingProgress();
+    if (cache.hasPendingPlayback) await syncPendingProgress();
     await Future.wait([
       for (final type in ['audiobook', 'music']) _loadHomeRecent(type),
     ]);
@@ -1036,7 +1106,7 @@ class ClientState extends ChangeNotifier {
       unawaited(
         cache.ready
             .then((_) async {
-              if (_disposed || offline || cache.pendingPositions.isEmpty) {
+              if (_disposed || offline || !cache.hasPendingPlayback) {
                 return;
               }
               await syncPendingProgress();
@@ -1187,15 +1257,41 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<Set<int>> loadReadMarks(Work work) async {
+    final marks = readMarksFor(work.id);
+    final before = marks.toSet();
+    before.removeAll(cache.pendingReads.keys);
     final data = await api.get('/works/${work.id}/read-marks');
-    return (data['track_ids'] as List? ?? const []).whereType<int>().toSet();
+    // 保留请求期间新增的标记，整本手动修改后丢弃旧响应。
+    if (identical(marks, _readMarks[work.id])) {
+      marks
+        ..removeAll(before)
+        ..addAll((data['track_ids'] as List? ?? const []).whereType<int>())
+        ..addAll(
+          cache.pendingReads.keys.where(
+            (id) => cache.pendingReads[id] == work.id,
+          ),
+        );
+    }
+    return readMarksFor(work.id);
+  }
+
+  Future<void> markWholeBook(int workId, bool read) async {
+    await _readSync;
+    final data = await api.request(
+      read ? 'PUT' : 'DELETE',
+      '/works/$workId/read-marks',
+    );
+    _readMarks[workId] = (data['track_ids'] as List).cast<int>().toSet();
+    await cache.removeReads(workId);
+    invalidateLibrary();
+    if (!_disposed) notifyListeners();
   }
 
   Future<Set<int>> _resumeReadMarks(Work work) async {
     try {
       return await loadReadMarks(work);
     } catch (_) {
-      return {};
+      return readMarksFor(work.id);
     }
   }
 
@@ -1415,7 +1511,7 @@ class ClientState extends ChangeNotifier {
         requestedOffset: requestedOffset,
         localOnly: localOnly,
         resumeRequested: !pos.finished,
-        readMarks: localOnly ? const {} : readMarks,
+        readMarks: localOnly ? readMarksFor(work.id) : readMarks,
       );
     } finally {
       _endOpening(ticket);
@@ -2259,6 +2355,7 @@ class ClientState extends ChangeNotifier {
   Future<void> _completeTrack() async {
     final work = currentWork, completed = currentTrack;
     if (work == null || completed == null || !_trackReady) return;
+    if (work.contentType == 'audiobook') _chapterFinished(work, completed);
     final music = work.contentType == 'music';
     final last = trackIndex == tracks.length - 1;
     final gap =

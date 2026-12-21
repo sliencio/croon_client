@@ -2774,7 +2774,7 @@ class _WorkPageState extends State<WorkPage> {
   final _loadedTrackIds = <int>{};
   int _trackOffset = 0;
   final _selection = _SongSelection();
-  final _readMarks = <int>{};
+  Set<int> get _readMarks => widget.state.readMarksFor(_work.id);
   late Work _work = widget.work;
   String _scrapedCoverUrl = '';
   bool _tracksLoading = false, _hasMoreTracks = true, _remoteTracks = false;
@@ -2910,9 +2910,9 @@ class _WorkPageState extends State<WorkPage> {
     final s = widget.state;
     if (s.offline || _work.contentType != 'audiobook') return;
     try {
-      final marks = await s.loadReadMarks(_work);
+      await s.loadReadMarks(_work);
       if (!mounted || _selection.busy || _wholeBookRead != null) return;
-      setState(() => _readMarks.addAll(marks));
+      setState(() {});
     } catch (_) {
       // Older servers may not expose read marks.
     }
@@ -3260,20 +3260,12 @@ class _WorkPageState extends State<WorkPage> {
   }
 
   Future<void> _markWholeBook(bool read) async {
-    final data = await widget.state.api.request(
-      read ? 'PUT' : 'DELETE',
-      '/works/${_work.id}/read-marks',
-    );
+    await widget.state.markWholeBook(_work.id, read);
     if (!mounted) return;
-    final marks = (data['track_ids'] as List).cast<int>();
     setState(() {
-      _readMarks
-        ..clear()
-        ..addAll(marks);
       _selection.ids.clear();
       _wholeBookRead = read;
     });
-    widget.state.invalidateLibrary();
     _showWorkMessage(context.croonText(read ? "全部已读" : "全部未读"));
   }
 
@@ -3886,7 +3878,7 @@ class _WorkPageState extends State<WorkPage> {
               if (book) {
                 final current =
                     s.currentWork?.id == w.id && s.currentTrack != null
-                    ? s.currentTrack!.id == track.id
+                    ? !s.playbackEnded && s.currentTrack!.id == track.id
                     : atProgress;
                 return _ChapterRow(
                   title: chapterLabel(

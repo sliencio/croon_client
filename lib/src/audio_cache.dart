@@ -130,6 +130,26 @@ class AudioCache extends ChangeNotifier {
   final _entries = <int, CachedTrack>{};
   final _removingFiles = <int>{};
   final _positions = <int, Position>{};
+  // 进度可被下一章覆盖，已听完的章节需要逐条保留。
+  final _pendingReads = <int, int>{};
+  Map<int, int> get pendingReads => UnmodifiableMapView(_pendingReads);
+  bool get hasPendingPlayback =>
+      _pendingReads.isNotEmpty || _pendingPositions.isNotEmpty;
+
+  Future<void> queueRead(int workId, int trackId) {
+    _pendingReads[trackId] = workId;
+    return _persist();
+  }
+
+  Future<void> removeReads(int workId, {int? trackId}) {
+    if (trackId == null) {
+      _pendingReads.removeWhere((_, work) => work == workId);
+    } else if (_pendingReads[trackId] == workId) {
+      _pendingReads.remove(trackId);
+    }
+    return _persist();
+  }
+
   final _pendingPositions = <int, Position>{};
   final _revisions = <int, int>{};
   final _pending = Queue<_Download>();
@@ -237,6 +257,10 @@ class AudioCache extends ChangeNotifier {
         for (final item in revisions.entries) {
           _revisions[int.parse(item.key)] = item.value as int;
         }
+        final reads = data['pending_reads'] as Map<String, dynamic>? ?? {};
+        for (final item in reads.entries) {
+          _pendingReads[int.parse(item.key)] = item.value as int;
+        }
         final pending =
             data['pending_positions'] as Map<String, dynamic>? ?? {};
         for (final item in pending.entries) {
@@ -286,6 +310,7 @@ class AudioCache extends ChangeNotifier {
       'auto_limit_mib': autoLimitMiB,
       'entries': _entries.values.map((entry) => entry.toJson()).toList(),
       'revisions': _revisions.map((id, revision) => MapEntry('$id', revision)),
+      'pending_reads': _pendingReads.map((id, work) => MapEntry('$id', work)),
       'pending_positions': _pendingPositions.map(
         (id, position) => MapEntry('$id', position.toJson()),
       ),
