@@ -69,6 +69,9 @@ class ClientState extends ChangeNotifier {
       }),
     );
     mediaHandler?.attach(this);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      _subscriptions.add(player.speedStream.listen(_restoreWindowsBookSpeed));
+    }
     _subscriptions.add(
       player.playerStateStream.listen((state) {
         final activity = _activity;
@@ -2172,6 +2175,34 @@ class ClientState extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _changingBookSpeed = false;
+  int? _speedRestoredFor;
+
+  // Windows 切换音源时，加载调用可能先返回，随后播放会话才把倍速重置为 1。
+  // 等新章节真正开始播放并回报原速后再补设，每次加载最多一次。
+  void _restoreWindowsBookSpeed(double speed) {
+    if (_disposed ||
+        !_trackReady ||
+        _changingBookSpeed ||
+        _speedRestoredFor == _trackRequest ||
+        currentWork?.contentType != 'audiobook' ||
+        bookSpeed == 1 ||
+        speed != 1 ||
+        player.speed != 1 ||
+        !player.playing ||
+        player.processingState != ProcessingState.ready) {
+      return;
+    }
+    _speedRestoredFor = _trackRequest;
+    unawaited(
+      player.setSpeed(bookSpeed).catchError((Object e) {
+        if (_disposed || _speedRestoredFor != _trackRequest) return;
+        error = croonText("无法保存播放设置");
+        notifyListeners();
+      }),
+    );
+  }
+
   Future<void> setBookSpeed(double value) async {
     final work = currentWork;
     if (!value.isFinite ||
@@ -2180,7 +2211,12 @@ class ClientState extends ChangeNotifier {
         work?.contentType != 'audiobook') {
       return;
     }
-    await player.setSpeed(value);
+    _changingBookSpeed = true;
+    try {
+      await player.setSpeed(value);
+    } finally {
+      _changingBookSpeed = false;
+    }
     if (_disposed || currentWork?.id != work!.id) return;
     bookSpeed = value;
     maxBookSpeed = max(maxBookSpeed, value);

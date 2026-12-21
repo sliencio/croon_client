@@ -41,6 +41,14 @@ class _Audio extends Fake implements AudioPlayer {
   var position = Duration.zero;
   @override
   var speed = 1.0;
+  final _speedChanges = StreamController<double>.broadcast();
+  @override
+  Stream<double> get speedStream => _speedChanges.stream;
+
+  void resetWindowsSpeed() {
+    speed = 1;
+    _speedChanges.add(speed);
+  }
   @override
   var volume = 1.0;
   @override
@@ -61,6 +69,7 @@ class _Audio extends Fake implements AudioPlayer {
   Future<void> setSpeed(double value) async {
     speed = value;
     speeds.add(value);
+    _speedChanges.add(value);
   }
 
   final speeds = <double>[];
@@ -139,6 +148,7 @@ class _Audio extends Fake implements AudioPlayer {
   Future<void> dispose() async {
     await _states.close();
     await _positions.close();
+    await _speedChanges.close();
   }
 }
 
@@ -1041,6 +1051,28 @@ void main() {
     expect(state.trackIndex, played[4]);
     await state.skipTrack(1);
     expect(state.trackIndex, played[5]);
+  });
+
+  test('Windows 自动切章和手动切章后恢复播放器晚到的原速重置', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final audio = _Audio();
+    final state = _state(audio);
+    addTearDown(state.dispose);
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    await state.setBookSpeed(1.7);
+    audio.end();
+    await _until(() => state.trackIndex == 1 && audio.playing);
+    audio.resetWindowsSpeed();
+    await _until(() => audio.speed == 1.7);
+    await state.startTrack(2);
+    audio.resetWindowsSpeed();
+    await _until(() => audio.speed == 1.7);
+    await state.startTrack(3);
+    await state.setBookSpeed(1);
+    await Future<void>.delayed(Duration.zero);
+    expect(state.bookSpeed, 1);
+    expect(audio.speed, 1);
   });
 
   test(
