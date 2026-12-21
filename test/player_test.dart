@@ -14,6 +14,7 @@ import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
 import 'package:croon_client/src/media_controls.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -1467,6 +1468,62 @@ void main() {
     expect(state.chapterSkips.outro, 9);
     expect(state.rewindSeconds, 5);
     expect(state.forwardSeconds, 20);
+  });
+
+  testWidgets('安卓播放偏好可打开播放通知的锁屏设置', (tester) async {
+    const channel = MethodChannel('croon/playback');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ClientShell(
+          state: _state(_Audio(), payload: (_) => {}),
+          onSwitchAccount: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.text('设置'),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放偏好'));
+    await tester.pumpAndSettle();
+    final entry = find.text('锁屏播放控制');
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(calls, ['openNotificationSettings']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('有声书系统媒体控制可暂停、继续和切换章节', () async {
+    final audio = _Audio();
+    final state = _state(audio);
+    final handler = CroonMediaHandler()..attach(state);
+    addTearDown(state.dispose);
+    addTearDown(() => handler.detach(state));
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    expect(handler.playbackState.value.playing, isTrue);
+    expect(handler.playbackState.value.androidCompactActionIndices, [0, 1, 2]);
+    await handler.pause();
+    expect(audio.playing, isFalse);
+    await handler.play();
+    await _until(() => audio.playing);
+    await handler.skipToNext();
+    expect(handler.mediaItem.value?.id, '2');
+    await handler.skipToPrevious();
+    expect(handler.mediaItem.value?.id, '1');
   });
 
   test('锁屏媒体面板跟随播客并响应暂停和继续', () async {

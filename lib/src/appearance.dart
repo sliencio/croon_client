@@ -383,10 +383,39 @@ class _PlaybackPreferencesPage extends StatelessWidget {
               ),
             ],
           ),
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            _SettingsGroup(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.lock_outline_rounded),
+                  title: Text(context.croonText("锁屏播放控制")),
+                  subtitle: Text(context.croonText("允许播放通知在锁屏显示。若仍不可见，请检查系统的锁屏媒体控制设置。")),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _openPlaybackSettings(context),
+                ),
+              ],
+            ),
         ],
       ),
     ),
   );
+
+  Future<void> _openPlaybackSettings(BuildContext context) async {
+    try {
+      const channel = MethodChannel('croon/playback');
+      if (await channel.invokeMethod<bool>('openNotificationSettings') == true) {
+        return;
+      }
+    } on PlatformException {
+      // 系统没有可用的设置页面时，提示用户手动进入。
+    } on MissingPluginException {
+      // 兼容尚未注册原生通道的旧安装。
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.croonText("请在系统设置中打开沐声的通知设置"))),
+    );
+  }
 
   Widget _seconds(
     BuildContext context,

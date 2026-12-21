@@ -1,8 +1,8 @@
 package com.croon.croon_client
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.content.Intent
@@ -14,22 +14,54 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : AudioServiceActivity() {
+    private val playbackChannelId = "com.croon.croon_client.playback"
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // 在播放器初始化前注册通道，保留用户已设置的通知级别和锁屏隐私。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
-            val id = "com.croon.croon_client.playback"
-            if (manager.getNotificationChannel(id) == null) {
-                val channel = NotificationChannel(id, "沐声 · 播放", NotificationManager.IMPORTANCE_LOW)
-                channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                channel.setShowBadge(false)
+            if (manager.getNotificationChannel(playbackChannelId) == null) {
+                val channel = NotificationChannel(
+                    playbackChannelId, "沐声 · 播放", NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                }
                 manager.createNotificationChannel(channel)
             }
         }
+        super.onCreate(savedInstanceState)
+    }
+
+    private fun openPlaybackSettings(): Boolean {
+        val pages = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            if (manager.areNotificationsEnabled() && manager.getNotificationChannel(playbackChannelId) != null) {
+                pages.add(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    putExtra(Settings.EXTRA_CHANNEL_ID, playbackChannelId)
+                })
+            }
+            pages.add(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            })
+        }
+        pages.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        // 部分系统没有独立的通道设置页，依次回退到应用通知和应用详情。
+        return pages.any { page -> runCatching { startActivity(page) }.isSuccess }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "croon/playback")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openNotificationSettings" -> result.success(openPlaybackSettings())
+                    else -> result.notImplemented()
+                }
+            }
         // 应用内更新：Flutter 下载 APK 后通过这里拉起系统安装器。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "croon/updater")
             .setMethodCallHandler { call, result ->
