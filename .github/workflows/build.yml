@@ -330,7 +330,8 @@ jobs:
             notes=$(mktemp)
             trap 'rm -f "$notes"' EXIT
             if [ -n "$RELEASE_NOTES" ]; then
-              printf '%s\n\n' "$RELEASE_NOTES" > "$notes"
+              gh release create "$RELEASE_TAG" release/* --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes "$RELEASE_NOTES" --latest
+              exit 0
             fi
             if ls release/croon-client-*.apk >/dev/null 2>&1; then
               printf '%s\n' 'Android 按 ABI 拆分：arm64-v8a（绝大多数手机）、armeabi-v7a（老设备）、x86_64（模拟器），请按设备架构下载。APK 使用固定正式签名。旧测试签名用户请先同步进度、备份本地数据，再卸载旧版安装。' >> "$notes"
