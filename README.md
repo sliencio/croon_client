@@ -76,3 +76,9 @@ Android、iOS、macOS、Windows、Linux、Web，以及 HarmonyOS（Flutter OHOS 
 - [`croon_server`](https://github.com/sliencio/croon_server) — 自托管服务端，含 Web 界面
 - [刮削插件下载](https://github.com/sliencio/croon_scraper_releases/releases) — 官方元数据插件
 - [`croon_vscode`](https://github.com/sliencio/croon_vscode) — VS Code 客户端
+
+## 特别鸣谢
+
+<a href="https://github.com/JI99999"><img src="https://github.com/JI99999.png?size=128" width="64" height="64" alt="JI99999 的 GitHub 头像"></a>
+
+特别感谢 [@JI99999](https://github.com/JI99999)。从日常使用中的细节到新功能的体验，他一直积极提出建议，也花了不少时间参与测试、反馈问题。谢谢你陪着沐声一点点变得更好！
