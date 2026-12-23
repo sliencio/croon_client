@@ -5,6 +5,7 @@ import 'dart:io';
 // Web 没有 dart:ffi，架构探测单独拆成条件导入。
 import 'updater_abi_web.dart' if (dart.library.io) 'updater_abi_io.dart';
 
+import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +15,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'desktop_window.dart';
 import 'localization.dart';
 
 enum UpdateTarget {
@@ -31,11 +33,13 @@ class ReleaseAsset {
     required this.name,
     required this.url,
     required this.size,
+    this.digest,
   });
 
   final String name;
   final Uri url;
   final int size;
+  final String? digest;
 }
 
 class UpdateInfo {
@@ -192,7 +196,9 @@ class Updater {
     final api = Uri.parse(
       'https://api.github.com/repos/$repository/releases/latest',
     );
-    for (final uri in _candidates(api)) {
+    // Windows 安装包的校验值只从官方接口获取，文件仍可走加速线路。
+    final sources = target == UpdateTarget.windows ? [api] : _candidates(api);
+    for (final uri in sources) {
       try {
         final response = await _client
             .get(uri, headers: const {'Accept': 'application/vnd.github+json'})
@@ -231,6 +237,7 @@ class Updater {
         name: name,
         url: url,
         size: (row['size'] as num?)?.toInt() ?? 0,
+        digest: row['digest'] as String?,
       );
     }
     return best;
@@ -244,11 +251,14 @@ class Updater {
       case UpdateTarget.android:
         return name.endsWith('.apk') ? 100 : -1;
       case UpdateTarget.windows:
-        if (name.endsWith('.exe')) return 120;
+        if (name == 'croon-setup-x64.exe') return 200;
+        if (!name.contains('windows') && !name.contains('win64')) return -1;
+        if (name.endsWith('.exe')) return 180;
         if (name.endsWith('.msi')) return 110;
         if (name.endsWith('.zip')) return 60;
         return -1;
       case UpdateTarget.macOS:
+        if (name.contains('windows') || name == 'web.zip') return -1;
         if (name.endsWith('.dmg')) return 120;
         if (name.endsWith('.pkg')) return 110;
         if (name.endsWith('.zip')) return 60;
@@ -352,9 +362,15 @@ class Updater {
     final asset = info.asset;
     if (asset == null) throw UnsupportedError('请前往发布页下载');
     final endpoint = await resolve(asset.url);
-    final directory = await getTemporaryDirectory();
+    if (asset.name.contains('/') ||
+        asset.name.contains('\\') ||
+        asset.name.contains(':')) {
+      throw const FormatException('安装包文件名无效');
+    }
+    final directory = await (await getTemporaryDirectory()).createTemp(
+      'croon-update-',
+    );
     final file = File('${directory.path}/${asset.name}');
-    if (await file.exists()) await file.delete();
     final response = await _client
         .send(http.Request('GET', endpoint))
         .timeout(const Duration(seconds: 30));
@@ -374,17 +390,23 @@ class Updater {
     } finally {
       await sink.close();
     }
+    if (asset.size > 0 && received != asset.size) {
+      throw const HttpException('下载文件大小不符');
+    }
     onProgress?.call(1);
     return file;
   }
 
   /// macOS 交给 NSWorkspace，Windows 直接启动安装包，Android 通过原生 Intent 安装。
-  static Future<void> install(File file) async {
+  static Future<void> install(File file, ReleaseAsset asset) async {
     switch (target) {
       case UpdateTarget.macOS:
         await _channel.invokeMethod<void>('openPath', {'path': file.path});
       case UpdateTarget.windows:
         final path = file.path.toLowerCase();
+        if (path.endsWith('.exe') || path.endsWith('.msi')) {
+          await verifyInstaller(file, asset);
+        }
         if (path.endsWith('.msi')) {
           await Process.start('msiexec', [
             '/i',
@@ -396,12 +418,13 @@ class Updater {
             '/select,',
             file.path,
           ], mode: ProcessStartMode.detached);
-        } else {
-          await Process.start(
-            file.path,
-            const [],
-            mode: ProcessStartMode.detached,
-          );
+        } else if (path.endsWith('.exe')) {
+          await Process.start(file.path, [
+            '/SILENT',
+            '/NORESTART',
+            '/CROONPID=$pid',
+          ], mode: ProcessStartMode.detached);
+          await DesktopWindow.instance.requestExit();
         }
       case UpdateTarget.android:
         await _channel.invokeMethod<void>('installApk', {'path': file.path});
@@ -409,6 +432,13 @@ class Updater {
       case UpdateTarget.linux:
       case null:
         throw UnsupportedError('in-app update is not supported');
+    }
+  }
+
+  static Future<void> verifyInstaller(File file, ReleaseAsset asset) async {
+    final hash = await sha256.bind(file.openRead()).first;
+    if (asset.digest != 'sha256:$hash') {
+      throw const FormatException('安装包校验失败，请重新下载');
     }
   }
 
@@ -546,7 +576,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
     final file = _file;
     if (file == null) return;
     try {
-      await Updater.install(file);
+      await Updater.install(file, _info!.asset!);
       if (mounted) Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:croon_client/src/updater.dart';
 import 'package:croon_client/src/localization.dart';
 import 'package:flutter/services.dart';
@@ -85,6 +87,64 @@ void main() {
       '0.2.8',
     );
     expect(info?.asset?.name, 'windows-x64.zip');
+  });
+
+  test('Windows 优先选安装包，旧版本只回退到 Windows 便携包', () async {
+    Future<String?> selected(List<String> names, UpdateTarget target) async {
+      final info = await Updater.updateForRelease(
+        {
+          'tag_name': 'v0.2.9',
+          'assets': [
+            for (final name in names)
+              {
+                'name': name,
+                'browser_download_url': 'https://example.org/$name',
+              },
+          ],
+        },
+        target,
+        '0.2.8',
+      );
+      return info?.asset?.name;
+    }
+
+    const zip = 'Croon-Windows-x64.zip';
+    const exe = 'Croon-Setup-x64.exe';
+    const assets = ['macos.zip', 'web.zip', zip, exe];
+    expect(await selected(assets, UpdateTarget.windows), exe);
+    expect(await selected(assets.reversed.toList(), UpdateTarget.windows), exe);
+    expect(
+      await selected([
+        'macos.zip',
+        'web.zip',
+        'windows-x64.zip',
+      ], UpdateTarget.windows),
+      'windows-x64.zip',
+    );
+    expect(
+      await selected(['macos.zip', 'web.zip'], UpdateTarget.windows),
+      isNull,
+    );
+    expect(await selected(assets, UpdateTarget.macOS), 'macos.zip');
+  });
+
+  test('安装前检查下载文件摘要，拒绝被替换的安装包', () async {
+    final dir = await Directory.systemTemp.createTemp('croon-verify-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = await File('${dir.path}/setup.bin').writeAsString('abc');
+    final asset = ReleaseAsset(
+      name: 'setup.bin',
+      url: Uri.parse('https://example.org/setup.bin'),
+      size: 3,
+      digest:
+          'sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+    await Updater.verifyInstaller(file, asset);
+    await file.writeAsString('xyz');
+    await expectLater(
+      Updater.verifyInstaller(file, asset),
+      throwsFormatException,
+    );
   });
 
   test('release 标签比当前版本新时才提示更新', () {

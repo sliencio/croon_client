@@ -59,6 +59,12 @@ Android、iOS、macOS、Windows、Linux、Web，以及 HarmonyOS（Flutter OHOS 
 
 > 新版 APK 使用固定正式签名，旧测试签名用户请先同步进度、备份本地数据，再卸载旧版安装；iOS 的 IPA 未签名，需要自行签名后安装；macOS 应用未公证，首次打开请右键选择「打开」；HarmonyOS 的 HAP 未签名，需在 DevEco Studio 中做设备签名。
 
+### Windows x64
+
+推荐下载 `Croon-Setup-x64.exe`，默认安装到当前用户的 `%LOCALAPPDATA%\Programs\Croon`。在「设置 → 关于 → 检查更新」下载新版并点击「安装更新」后，客户端会保存播放进度并退出，安装完成后自动启动。首次从便携版迁移时，原解压目录会保留，后续请从开始菜单打开沐声。
+
+如需免安装，请完整解压 `Croon-Windows-x64.zip` 后运行 `croon_client.exe`。继续使用便携版时，请手动下载新版 ZIP。
+
 ## 连接服务端
 
 首次启动填写服务端地址与账号密码，服务端可以是自建的 `croon_server`，也可以是别人分享给你的实例。
