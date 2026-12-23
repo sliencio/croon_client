@@ -24,16 +24,20 @@ void main() {
   });
   tearDown(binding.platformDispatcher.clearLocalesTestValue);
 
-  test('书架按集数显示进度，不依赖音频时长', () {
+  test('书架按已读章数显示进度，忽略播放位置和播放结束状态', () {
     final work = Work.fromJson({
       'id': 1,
       'source_id': 2,
       'track_count': 20,
-      'shelf_progress': {'chapter_ordinal': 5, 'offset_ms': 90000},
+      'shelf_progress': {
+        'read_count': 5,
+        'chapter_ordinal': 20,
+        'finished': true,
+      },
     });
     expect(work.totalMs, 0);
     expect(work.shelfProgress?.fraction(work.trackCount), 0.25);
-    expect(ShelfProgress({'finished': true}).fraction(0), 1);
+    expect(ShelfProgress({'finished': true}).fraction(20), 0);
     expect(ShelfProgress({'chapter_ordinal': 5}).fraction(0), isNull);
   });
 
@@ -928,10 +932,10 @@ void main() {
     await tester.tap(find.text('媒体库').last);
     await tester.pumpAndSettle();
     expect(find.text('真实作品'), findsWidgets);
-    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('0%'), findsOneWidget);
     expect(find.text('第 1 集 · 00:38'), findsNothing);
     final progressCover = find.ancestor(
-      of: find.text('100%'),
+      of: find.text('0%'),
       matching: find.byType(WorkCover),
     );
     final seriesCover = find.descendant(

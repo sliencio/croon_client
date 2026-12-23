@@ -141,6 +141,25 @@ class AudioCache extends ChangeNotifier {
     return _persist();
   }
 
+  // 打开书籍时本地索引可能还在读取，须在待同步记录对外可见前应用重置。
+  Map<int, int>? _earlyResets = {};
+
+  Future<void> resetBookProgress(int workId, int revision) {
+    if (_earlyResets != null) {
+      _earlyResets![workId] = revision;
+      return Future.value();
+    }
+    _resetBook(workId, revision);
+    return _persist();
+  }
+
+  void _resetBook(int workId, int revision) {
+    _positions.remove(workId);
+    _pendingPositions.remove(workId);
+    _revisions[workId] = revision;
+    _pendingReads.removeWhere((_, work) => work == workId);
+  }
+
   Future<void> removeReads(int workId, {int? trackId}) {
     if (trackId == null) {
       _pendingReads.removeWhere((_, work) => work == workId);
@@ -269,6 +288,12 @@ class AudioCache extends ChangeNotifier {
           );
         }
       }
+      final resets = _earlyResets!;
+      _earlyResets = null;
+      if (resets.isNotEmpty) {
+        resets.forEach(_resetBook);
+        await _persist();
+      }
       await storage.cleanOrphans(
         _entries.values.map((entry) => entry.file).toSet(),
       );
@@ -289,6 +314,7 @@ class AudioCache extends ChangeNotifier {
       _storage = null;
       error = croonText("无法读取本地缓存");
     } finally {
+      _earlyResets = null;
       _initialized = true;
       _changed();
       _scheduleAutomatic();

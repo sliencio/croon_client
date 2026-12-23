@@ -145,6 +145,23 @@ void main() {
     expect(restored.tracksFor(book.id).map((track) => track.id), [12]);
     expect(await restored.uriFor(20), isNotNull);
 
+    await restored.queueRead(book.id, 12);
+    await restored.queuePosition(book.id, pending);
+    final resetting = cacheFor(1);
+    addTearDown(resetting.dispose);
+    await resetting.resetBookProgress(book.id, 6);
+    await resetting.ready;
+    expect(resetting.hasPendingPlayback, isFalse);
+    expect(resetting.localPosition(book.id), isNull);
+    expect(resetting.revisionFor(book.id), 6);
+    expect(resetting.contains(12), isTrue);
+    final reopened = cacheFor(1);
+    addTearDown(reopened.dispose);
+    await reopened.ready;
+    expect(reopened.hasPendingPlayback, isFalse);
+    expect(reopened.localPosition(book.id), isNull);
+    expect(reopened.revisionFor(book.id), 6);
+
     final other = cacheFor(2);
     addTearDown(other.dispose);
     await other.ready;

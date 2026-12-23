@@ -574,9 +574,7 @@ class _BookShelfTile extends StatelessWidget {
         work: work,
         size: 48,
         offline: cachedCount != null,
-        progress: read
-            ? null
-            : state.shelfProgressFor(work)?.fraction(work.trackCount),
+        progress: state.shelfProgressFor(work)?.fraction(work.trackCount),
       ),
       title: Text(
         series ?? bookName(work),

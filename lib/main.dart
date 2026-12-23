@@ -2622,7 +2622,7 @@ class WorkCover extends StatelessWidget {
   final bool read;
   @override
   Widget build(BuildContext context) {
-    final fraction = read ? null : progress;
+    final fraction = progress;
     final image = trackCoverId == null
         ? _workArtwork(context)
         : _image(
@@ -2827,7 +2827,9 @@ class _WorkPageState extends State<WorkPage> {
     if (_work.contentType == 'audiobook') unawaited(_loadChapterProgress());
   }
 
+  int _progressRequest = 0;
   Future<void> _loadChapterProgress() async {
+    final request = ++_progressRequest;
     final state = widget.state;
     Position? saved;
     if (!state.offline) {
@@ -2840,20 +2842,23 @@ class _WorkPageState extends State<WorkPage> {
       }
     }
     await state.cache.ready;
-    if (!mounted) return;
+    if (!mounted || request != _progressRequest) return;
     final pending = state.cache.pendingPositions[_work.id];
-    final trackId = state.currentWork?.id == _work.id &&
+    final trackId =
+        state.currentWork?.id == _work.id &&
             (state.player.playing ||
                 state.position.revision >= (saved?.revision ?? 0))
         ? state.currentTrack?.id
         : null;
-    final ordinal = _work.shelfProgress?.ordinal ?? 0;
+    final ordinal = saved == null ? _work.shelfProgress?.ordinal ?? 0 : 0;
     setState(() {
       _progressTrackId =
           trackId ??
           (pending != null && pending.revision >= (saved?.revision ?? 0)
               ? pending.trackId
-              : saved?.trackId ?? state.cache.localPosition(_work.id)?.trackId);
+              : saved != null
+              ? saved.trackId
+              : state.cache.localPosition(_work.id)?.trackId);
       _progressOrdinal = ordinal > 0 ? ordinal : null;
       _jumpToProgress = _progressTrackId != null || _progressOrdinal != null;
     });
@@ -2911,7 +2916,7 @@ class _WorkPageState extends State<WorkPage> {
     if (s.offline || _work.contentType != 'audiobook') return;
     try {
       await s.loadReadMarks(_work);
-      if (!mounted || _selection.busy || _wholeBookRead != null) return;
+      if (!mounted || _selection.busy) return;
       setState(() {});
     } catch (_) {
       // Older servers may not expose read marks.
@@ -3264,22 +3269,23 @@ class _WorkPageState extends State<WorkPage> {
     if (!mounted) return;
     setState(() {
       _selection.ids.clear();
-      _wholeBookRead = read;
+      if (!read) {
+        ++_progressRequest;
+        _progressTrackId = _progressOrdinal = null;
+        _jumpToProgress = false;
+      }
     });
     _showWorkMessage(context.croonText(read ? "全部已读" : "全部未读"));
   }
 
-  bool? _wholeBookRead;
-  Future<void> _markRead(Iterable<int> ids) async {
-    final api = widget.state.api;
-    final path = '/works/${_work.id}/read-marks';
-    final pending = ids.where((id) => !_readMarks.contains(id)).toList();
+  Future<void> _markRead(Iterable<int> ids, {bool read = true}) async {
+    final pending = ids.where((id) => _readMarks.contains(id) != read).toList();
     var count = 0;
     for (var offset = 0; offset < pending.length; offset += 6) {
       final applied = await Future.wait(
         pending.skip(offset).take(6).map((id) async {
           try {
-            await api.request('PUT', '$path/$id');
+            await widget.state.setChapterRead(_work.id, id, read);
             return id;
           } catch (_) {
             return null;
@@ -3287,14 +3293,14 @@ class _WorkPageState extends State<WorkPage> {
         }),
       );
       final successes = applied.whereType<int>();
-      if (mounted) setState(() => _readMarks.addAll(successes));
+      if (mounted) setState(() {});
       count += successes.length;
     }
     if (!mounted) return;
     final failed = pending.length - count;
     _showWorkMessage(
       failed == 0
-          ? context.croonText("已标记 {0} 章为已读", [count])
+          ? context.croonText(read ? "已标记 {0} 章为已读" : "已标记 {0} 章为未读", [count])
           : context.croonText("已标记 {0} 章，{1} 章失败", [count, failed]),
     );
   }
@@ -3520,6 +3526,12 @@ class _WorkPageState extends State<WorkPage> {
       allSelected && selected.isNotEmpty ? "取消全选" : "全选",
     );
     final bulk = <String, VoidCallback?>{
+      if (selected.isNotEmpty)
+        context.croonText("标记未读"): !enabled
+          ? null
+          : () => _runChapterAction(
+              () => _markRead(selected.map((track) => track.id), read: false),
+            ),
       context.croonText("按集数标记已读"): enabled ? _markThrough : null,
       for (final read in [true, false])
         context.croonText(read ? "全部已读" : "全部未读"): enabled
@@ -3754,10 +3766,7 @@ class _WorkPageState extends State<WorkPage> {
               work: w,
               size: horizontal ? 128 : 180,
               scrapedCoverUrl: _scrapedCoverUrl,
-              read:
-                  book &&
-                  ((_wholeBookRead ?? s.isBookRead(w)) ||
-                      (w.trackCount > 0 && _readMarks.length >= w.trackCount)),
+              read: book && s.isBookRead(w),
             );
             final header = <Widget>[
               SliverPadding(

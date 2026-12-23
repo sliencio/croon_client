@@ -1656,6 +1656,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test('重置当前书清理播放和待同步位置，单章操作实时调整百分比', () async {
+    final audio = _Audio();
+    final saved = <Position>[];
+    final state = _state(
+      audio,
+      storage: _Storage(),
+      saved: saved,
+      payload: (uri) => {'track_ids': <int>[], 'revision': 12},
+    );
+    addTearDown(state.dispose);
+    final book = Work.fromJson({
+      ..._work('audiobook').toJson(),
+      'track_count': 2,
+      'shelf_progress': {'read_complete': true, 'read_count': 2},
+    });
+    await state.openWork(book, knownTracks: _tracks.take(2).toList());
+    await state.setChapterRead(book.id, 1, true);
+    expect(state.shelfProgressFor(book)?.fraction(2), 0.5);
+    await state.setChapterRead(book.id, 2, true);
+    expect(state.isBookRead(book), isTrue);
+    await state.setChapterRead(book.id, 1, false);
+    expect(state.shelfProgressFor(book)?.fraction(2), 0.5);
+    await state.markWholeBook(book.id, false);
+    expect(state.currentWork, isNull);
+    expect(state.homeRecent('audiobook'), isNull);
+    expect(state.recentLists['audiobook'], isEmpty);
+    expect(state.shelfProgressFor(book), isNull);
+    expect(state.cache.pendingPositions, isEmpty);
+    expect(state.cache.localPosition(book.id), isNull);
+    expect(state.cache.revisionFor(book.id), 12);
+    final count = saved.length;
+    await state.saveProgress();
+    expect(saved, hasLength(count));
+  });
+
   test('听完一章只标记当前章，整本听完后显示已读', () async {
     final audio = _Audio();
     final marks = <String>[];

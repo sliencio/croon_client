@@ -409,26 +409,30 @@ class ShelfProgress {
     : ordinal = (json['chapter_ordinal'] as num?)?.toInt() ?? 0,
       offsetMs = (json['offset_ms'] as num?)?.toInt() ?? 0,
       finished = json['finished'] == true,
+      readCount = (json['read_count'] as num?)?.toInt() ?? 0,
       readComplete = json['read_complete'] == true;
 
-  const ShelfProgress.playing(this.ordinal, this.offsetMs)
-    : finished = false,
+  const ShelfProgress.marked(this.readCount)
+    : ordinal = 0,
+      offsetMs = 0,
+      finished = false,
       readComplete = false;
 
-  final int ordinal, offsetMs;
+  final int ordinal, offsetMs, readCount;
   final bool finished, readComplete;
 
   Map<String, Object?> toJson() => {
     'chapter_ordinal': ordinal,
     'offset_ms': offsetMs,
     'finished': finished,
+    'read_count': readCount,
     'read_complete': readComplete,
   };
 
   double? fraction(int trackCount) {
-    if (finished) return 1;
-    if (ordinal <= 0 || trackCount <= 0) return null;
-    return (ordinal / trackCount).clamp(0.0, 1.0);
+    if (trackCount <= 0) return null;
+    if (readComplete) return 1;
+    return (readCount / trackCount).clamp(0.0, 1.0);
   }
 }
 

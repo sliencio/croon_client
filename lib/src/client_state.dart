@@ -515,28 +515,22 @@ class ClientState extends ChangeNotifier {
   bool _musicRefreshRequested = false;
   int musicDetailsRevision = 0;
 
+  final _loadedMarks = <int>{};
+  int _recentGeneration = 0;
+
   ShelfProgress? shelfProgressFor(Work work) {
-    final track = currentTrack;
-    if (work.contentType == 'audiobook' &&
-        currentWork?.id == work.id &&
-        _trackReady &&
-        track != null) {
-      return ShelfProgress.playing(
-        track.ordinal > 0 ? track.ordinal : trackIndex + 1,
-        player.position.inMilliseconds,
-      );
+    if (work.contentType != 'audiobook') return work.shelfProgress;
+    final count = _readMarks[work.id]?.length ?? 0;
+    if (_loadedMarks.contains(work.id) ||
+        count > (work.shelfProgress?.readCount ?? 0)) {
+      return count == 0 ? null : ShelfProgress.marked(count);
     }
     return work.shelfProgress;
   }
 
   bool isBookRead(Work work) =>
       work.contentType == 'audiobook' &&
-      ((work.trackCount > 0 &&
-              (_readMarks[work.id]?.length ?? 0) >= work.trackCount) ||
-          work.shelfProgress?.readComplete == true ||
-          (currentWork?.id == work.id
-              ? position.finished
-              : work.shelfProgress?.finished == true));
+      shelfProgressFor(work)?.fraction(work.trackCount) == 1;
 
   void invalidateLibrary() {
     _libraryFilter = null;
@@ -1123,7 +1117,9 @@ class ClientState extends ChangeNotifier {
   }
 
   Future<void> _loadHomeRecent(String type) async {
+    final generation = _recentGeneration;
     final saved = await loadRecent(type, limit: 6);
+    if (type == 'audiobook' && generation != _recentGeneration) return;
     final selected = _recentSelections[type];
     final remote = saved.items.firstOrNull;
     final remoteTime = remote?.position.touchedAt;
@@ -1159,7 +1155,10 @@ class ClientState extends ChangeNotifier {
           activity: true,
           groupBooks: true,
         );
-        if (_recentSelections.containsKey(type)) return;
+        if (generation != _recentGeneration ||
+            _recentSelections.containsKey(type)) {
+          return;
+        }
         if (activity.items.isNotEmpty) {
           recentLists[type] = activity.items;
           return;
@@ -1168,7 +1167,10 @@ class ClientState extends ChangeNotifier {
         // Fall through to the plain recent list.
       }
     }
-    if (!_recentSelections.containsKey(type)) recentLists[type] = saved.items;
+    if ((type != 'audiobook' || generation == _recentGeneration) &&
+        !_recentSelections.containsKey(type)) {
+      recentLists[type] = saved.items;
+    }
   }
 
   Future<({List<RecentItem> items, int total})> loadRecent(
@@ -1266,6 +1268,7 @@ class ClientState extends ChangeNotifier {
     final data = await api.get('/works/${work.id}/read-marks');
     // 保留请求期间新增的标记，整本手动修改后丢弃旧响应。
     if (identical(marks, _readMarks[work.id])) {
+      _loadedMarks.add(work.id);
       marks
         ..removeAll(before)
         ..addAll((data['track_ids'] as List? ?? const []).whereType<int>())
@@ -1278,14 +1281,62 @@ class ClientState extends ChangeNotifier {
     return readMarksFor(work.id);
   }
 
+  Future<void> setChapterRead(int workId, int trackId, bool read) async {
+    if (!read) await _readSync;
+    await api.request(
+      read ? 'PUT' : 'DELETE',
+      '/works/$workId/read-marks/$trackId',
+    );
+    final marks = readMarksFor(workId);
+    if (read) {
+      marks.add(trackId);
+    } else {
+      marks.remove(trackId);
+      await cache.removeReads(workId, trackId: trackId);
+    }
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> markWholeBook(int workId, bool read) async {
+    if (!read) {
+      if (openingWork?.id == workId) {
+        _endOpening(_openTicket);
+        ++_openTicket;
+      }
+      if (currentWork?.id == workId) await stopPlayback();
+      if (cache.initialized) await _pendingProgressSync;
+      await _saveQueue;
+    }
     await _readSync;
     final data = await api.request(
       read ? 'PUT' : 'DELETE',
       '/works/$workId/read-marks',
     );
     _readMarks[workId] = (data['track_ids'] as List).cast<int>().toSet();
-    await cache.removeReads(workId);
+    _loadedMarks.add(workId);
+    if (read) {
+      await cache.removeReads(workId);
+    } else {
+      ++_recentGeneration;
+      const type = 'audiobook';
+      if (_recentSelections[type]?.work.id == workId) {
+        _recentSelections.remove(type);
+      }
+      final remaining = (recentLists[type] ?? <RecentItem>[])
+          .where((item) => item.work.id != workId)
+          .toList();
+      recentLists[type] = remaining;
+      if (recent[type]?.work.id == workId) recent[type] = remaining.firstOrNull;
+      if (currentWork?.id == workId) {
+        currentWork = null;
+        tracks = [];
+        trackIndex = -1;
+        position = Position();
+        syncingConflict = false;
+        setSleepTimer(null);
+      }
+      await cache.resetBookProgress(workId, data['revision'] as int? ?? 0);
+    }
     invalidateLibrary();
     if (!_disposed) notifyListeners();
   }
@@ -1473,8 +1524,7 @@ class ClientState extends ChangeNotifier {
           final values = await Future.wait([
             knownTracks == null ? loadTracks(work) : Future.value(knownTracks),
             api.get('/works/${work.id}/position'),
-            if (work.contentType == 'audiobook' && requestedTrack == null)
-              _resumeReadMarks(work),
+            if (work.contentType == 'audiobook') _resumeReadMarks(work),
           ]);
           newTracks = values[0] as List<Track>;
           pos = Position.fromJson(values[1] as Map<String, dynamic>);
