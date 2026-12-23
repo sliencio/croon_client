@@ -1379,7 +1379,13 @@ class _AboutPageState extends State<_AboutPage> {
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.system_update_alt),
                     title: Text(context.croonText("检查更新")),
-                    subtitle: Text(context.croonText("从官方 Release 下载并覆盖安装")),
+                    subtitle: Text(
+                      context.croonText(
+                        Updater.target?.opensReleasePage == true
+                            ? "前往 GitHub 下载"
+                            : "从官方 Release 下载并覆盖安装",
+                      ),
+                    ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

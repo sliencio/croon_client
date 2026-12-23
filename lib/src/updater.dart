@@ -12,11 +12,19 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'localization.dart';
 
-/// 支持就地覆盖安装的平台。Web、iOS、Linux 等不存在“下载安装包再覆盖”的流程。
-enum UpdateTarget { android, windows, macOS }
+enum UpdateTarget {
+  android,
+  windows,
+  macOS,
+  iOS,
+  linux;
+
+  bool get opensReleasePage => this == iOS || this == linux;
+}
 
 class ReleaseAsset {
   const ReleaseAsset({
@@ -40,7 +48,7 @@ class UpdateInfo {
 
   final String version;
   final String notes;
-  final ReleaseAsset asset;
+  final ReleaseAsset? asset;
   final Uri page;
 }
 
@@ -67,6 +75,7 @@ class UpdateNotice extends ChangeNotifier {
   bool get checking => _checking;
   bool _checking = false;
 
+  Object? _error;
   Future<void>? _pending;
 
   /// 检查一次更新；同一时间只会有一个检查在进行。
@@ -79,7 +88,9 @@ class UpdateNotice extends ChangeNotifier {
     notifyListeners();
     try {
       _info = await check();
-    } catch (_) {
+      _error = null;
+    } catch (error) {
+      _error = error;
       // 离线或 GitHub 不可达时保留上一次结果。
     } finally {
       _checking = false;
@@ -115,6 +126,10 @@ class Updater {
   static UpdateTarget? get target {
     if (kIsWeb) return null;
     switch (defaultTargetPlatform) {
+      case TargetPlatform.iOS:
+        return UpdateTarget.iOS;
+      case TargetPlatform.linux:
+        return UpdateTarget.linux;
       case TargetPlatform.android:
         return UpdateTarget.android;
       case TargetPlatform.windows:
@@ -147,17 +162,29 @@ class Updater {
     if (platform == null) return null;
     final package = await PackageInfo.fromPlatform();
     final release = await _release();
-    if (release == null) return null;
+    if (release == null) throw const HttpException('GitHub Releases');
+    return updateForRelease(release, platform, package.version);
+  }
+
+  static Future<UpdateInfo?> updateForRelease(
+    Map<String, dynamic> release,
+    UpdateTarget platform,
+    String current,
+  ) async {
     final tag = (release['tag_name'] ?? release['name'] ?? '').toString();
     final latest = _cleanVersion(tag);
-    if (latest.isEmpty || !_newer(latest, package.version)) return null;
-    final asset = await _pickAsset(release, platform);
-    if (asset == null) return null;
+    if (latest.isEmpty || !_newer(latest, current)) return null;
+    final asset = platform.opensReleasePage
+        ? null
+        : await _pickAsset(release, platform);
+    if (!platform.opensReleasePage && asset == null) return null;
     return UpdateInfo(
       version: latest,
       notes: (release['body'] ?? '').toString().trim(),
       asset: asset,
-      page: Uri.parse('https://github.com/$repository/releases/tag/$tag'),
+      page: Uri.parse(
+        'https://github.com/$repository/releases/tag/${Uri.encodeComponent(tag)}',
+      ),
     );
   }
 
@@ -211,6 +238,9 @@ class Updater {
 
   static int _platformScore(String name, UpdateTarget platform) {
     switch (platform) {
+      case UpdateTarget.iOS:
+      case UpdateTarget.linux:
+        return -1;
       case UpdateTarget.android:
         return name.endsWith('.apk') ? 100 : -1;
       case UpdateTarget.windows:
@@ -319,9 +349,11 @@ class Updater {
     UpdateInfo info, {
     void Function(double progress)? onProgress,
   }) async {
-    final endpoint = await resolve(info.asset.url);
+    final asset = info.asset;
+    if (asset == null) throw UnsupportedError('请前往发布页下载');
+    final endpoint = await resolve(asset.url);
     final directory = await getTemporaryDirectory();
-    final file = File('${directory.path}/${info.asset.name}');
+    final file = File('${directory.path}/${asset.name}');
     if (await file.exists()) await file.delete();
     final response = await _client
         .send(http.Request('GET', endpoint))
@@ -329,7 +361,7 @@ class Updater {
     if (response.statusCode >= 400) {
       throw HttpException('HTTP ${response.statusCode}', uri: endpoint);
     }
-    final total = response.contentLength ?? info.asset.size;
+    final total = response.contentLength ?? asset.size;
     final sink = file.openWrite();
     var received = 0;
     try {
@@ -373,6 +405,8 @@ class Updater {
         }
       case UpdateTarget.android:
         await _channel.invokeMethod<void>('installApk', {'path': file.path});
+      case UpdateTarget.iOS:
+      case UpdateTarget.linux:
       case null:
         throw UnsupportedError('in-app update is not supported');
     }
@@ -439,7 +473,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
     try {
       final package = await PackageInfo.fromPlatform();
       if (mounted) setState(() => _current = package.version);
-      final info = widget.info ?? await Updater.check();
+      final notice = UpdateNotice.instance;
+      if (widget.info == null) {
+        await notice.refresh();
+        if (notice._error case final error?) throw error;
+      }
+      final info = widget.info ?? notice.info;
       if (!mounted) return;
       setState(() {
         _info = info;
@@ -452,6 +491,20 @@ class _UpdateDialogState extends State<UpdateDialog> {
         _error = '$error';
       });
     }
+  }
+
+  Future<void> _openRelease() async {
+    final page = _info!.page;
+    try {
+      if (await launchUrl(page, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // 系统没有可用浏览器时一并提示。
+    }
+    if (!mounted) return;
+    setState(() {
+      _phase = _Phase.error;
+      _error = croonText("打开失败：{0}", [page.toString()]);
+    });
   }
 
   Future<void> _download() async {
@@ -519,7 +572,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
           child: Text(croonText("关闭")),
         ),
         if (_phase == _Phase.available)
-          FilledButton(onPressed: _download, child: Text(croonText("开始下载"))),
+          if (info?.asset == null)
+            FilledButton(
+              onPressed: _openRelease,
+              child: Text(croonText("前往 GitHub 下载")),
+            )
+          else
+            FilledButton(onPressed: _download, child: Text(croonText("开始下载"))),
         if (_phase == _Phase.downloaded)
           FilledButton(onPressed: _install, child: Text(croonText("安装更新"))),
         if (_phase == _Phase.error)
@@ -572,8 +631,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               const SizedBox(height: 4),
               Text(
                 info!.notes,
-                maxLines: 6,
-                overflow: TextOverflow.ellipsis,
+                softWrap: true,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],

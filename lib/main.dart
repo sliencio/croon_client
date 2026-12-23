@@ -435,6 +435,9 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
         unawaited(s.checkMusicLibraryRevision());
       }
     });
+    if (!s.offline && Updater.target?.opensReleasePage == true) {
+      unawaited(UpdateNotice.instance.refresh());
+    }
     unawaited(_loadLibraryPreferences());
     unawaited(DesktopTray.instance.attach(s));
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -619,6 +622,17 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           ),
   );
 
+  Widget _navigationIcon(IconData icon) {
+    if (icon != Icons.tune) return Icon(icon);
+    return ListenableBuilder(
+      listenable: UpdateNotice.instance,
+      builder: (context, _) => Badge(
+        isLabelVisible: UpdateNotice.instance.available,
+        child: Icon(icon),
+      ),
+    );
+  }
+
   /// Phones get a bottom bar; wide windows (desktop, tablets) get a side rail
   /// and a roomier content column.
   Widget _adaptiveScaffold({
@@ -650,7 +664,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
           indicatorColor: context.colors.secondaryContainer,
           destinations: [
             for (final (icon, label) in items)
-              NavigationDestination(icon: Icon(icon), label: label),
+              NavigationDestination(icon: _navigationIcon(icon), label: label),
           ],
         ),
       );
@@ -699,7 +713,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
-                          leading: Icon(icon),
+                          leading: _navigationIcon(icon),
                           title: Text(
                             label,
                             style: const TextStyle(fontWeight: FontWeight.w600),
