@@ -403,6 +403,29 @@ class _PlaybackPreferencesPage extends StatelessWidget {
   Future<void> _openPlaybackSettings(BuildContext context) async {
     try {
       const channel = MethodChannel('croon/playback');
+      final status = await channel.invokeMethod<String>('playbackStatus');
+      if (!context.mounted) return;
+      if (status != null && status.isNotEmpty) {
+        final open = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(context.croonText("锁屏播放控制")),
+            scrollable: true,
+            content: SelectableText(status),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(context.croonText("取消")),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(context.croonText("设置")),
+              ),
+            ],
+          ),
+        );
+        if (open != true) return;
+      }
       if (await channel.invokeMethod<bool>('openNotificationSettings') == true) {
         return;
       }

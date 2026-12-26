@@ -4704,6 +4704,295 @@ Future<bool> _addTracksToPlaylist(
   }
 }
 
+Future<void> _batchSongs(
+  BuildContext context,
+  ClientState state, {
+  int? id,
+  String? title,
+  Set<int> existing = const {},
+  Future<void> Function()? reload,
+}) async {
+  final pick = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(context.croonText("批量添加歌曲")),
+      children: [
+        ListTile(
+          leading: const Icon(Icons.checklist),
+          title: Text(context.croonText("选择歌曲")),
+          onTap: () => Navigator.pop(ctx, true),
+        ),
+        ListTile(
+          leading: const Icon(Icons.paste),
+          title: Text(context.croonText("歌曲列表")),
+          subtitle: Text(context.croonText("每行一首，或用逗号分隔")),
+          onTap: () => Navigator.pop(ctx, false),
+        ),
+      ],
+    ),
+  );
+  if (pick == null || !context.mounted) return;
+  if (pick) {
+    try {
+      final ids = await showDialog<Set<int>>(
+        context: context,
+        builder: (_) => _SongPicker(state: state, existing: existing),
+      );
+      if (ids == null || !context.mounted) return;
+      if (id == null) {
+        final name = await _playlistTitle(context, "歌单名称");
+        if (name == null || !context.mounted) return;
+        final result = await state.api.request(
+          'POST',
+          '/playlists',
+          body: {'title': name, 'content_type': 'music'},
+        );
+        id = result['id'] as int;
+      }
+      try {
+        for (final track in ids) {
+          await state.api.request('PUT', '/playlists/$id/tracks/$track');
+        }
+      } finally {
+        await reload?.call();
+        await state.refresh();
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.croonText("已添加到歌单"))));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("添加失败：{0}", [e]))),
+        );
+      }
+    }
+    return;
+  }
+  final titleController = TextEditingController(text: title);
+  final songsController = TextEditingController();
+  final result = await showDialog<({String title, List<String> songs})>(
+    context: context,
+    builder: (dialogContext) {
+      void submit() {
+        final name = titleController.text.trim();
+        final songs = songsController.text
+            .split(RegExp(r'[,，、\n]'))
+            .map((value) => value.trim())
+            .where((value) => value.isNotEmpty)
+            .toSet()
+            .toList();
+        if (name.isEmpty || songs.isEmpty) return;
+        Navigator.pop(dialogContext, (title: name, songs: songs));
+      }
+
+      return AlertDialog(
+        title: Text(context.croonText("批量添加歌曲")),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (id == null)
+              TextField(
+                controller: titleController,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: context.croonText("歌单名称"),
+                ),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: songsController,
+              minLines: 4,
+              maxLines: 8,
+              decoration: InputDecoration(
+                labelText: context.croonText("歌曲列表"),
+                hintText: context.croonText("每行一首，或用逗号分隔"),
+                alignLabelWithHint: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(context.croonText("取消")),
+          ),
+          FilledButton(
+            onPressed: submit,
+            child: Text(context.croonText("批量添加")),
+          ),
+        ],
+      );
+    },
+  );
+  if (result == null || !context.mounted) return;
+  try {
+    final response = await state.api.request(
+      'POST',
+      id == null ? '/playlists' : '/playlists/$id/songs',
+      body: {
+        'title': result.title,
+        'content_type': 'music',
+        'songs': result.songs,
+      },
+    );
+    await reload?.call();
+    await state.refresh();
+    if (!context.mounted) return;
+    final unmatched =
+        (response is Map ? response['unmatched'] as List? : null)
+            ?.map((value) => '$value')
+            .toList() ??
+        const <String>[];
+    final added = response is Map
+        ? response['added_count'] ?? response['item_count'] ?? 0
+        : 0;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          unmatched.isEmpty
+              ? context.croonText("已添加 {0} 首歌曲", [added])
+              : context.croonText("已添加 {0} 首歌曲，未找到：{1}", [
+                  added,
+                  unmatched.join('、'),
+                ]),
+        ),
+      ),
+    );
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.croonText("保存失败：{0}", [e]))),
+      );
+    }
+  }
+}
+
+class _SongPicker extends StatefulWidget {
+  const _SongPicker({required this.state, required this.existing});
+  final ClientState state;
+  final Set<int> existing;
+  @override
+  State<_SongPicker> createState() => _SongPickerState();
+}
+
+class _SongPickerState extends State<_SongPicker> {
+  final selected = <int>{};
+  String query = '';
+  final library = <Song>[];
+  bool loading = true;
+  Object? error;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      await widget.state.api.listAll(
+        '/music/songs',
+        'songs',
+        isCurrent: () => mounted,
+        onPage: (rows) {
+          if (!mounted) return;
+          setState(
+            () => library.addAll(
+              rows
+                  .map(Song.fromJson)
+                  .where((s) => !widget.existing.contains(s.id)),
+            ),
+          );
+        },
+      );
+    } catch (e) {
+      error = e;
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = query.isEmpty
+        ? library
+        : library
+              .where(
+                (s) => '${s.displayTitle} ${s.artist} ${s.albumWork.title}'
+                    .toLowerCase()
+                    .contains(query),
+              )
+              .toList();
+    return AlertDialog(
+      title: Text(context.croonText("选择歌曲")),
+      content: SizedBox(
+        width: 480,
+        height: 460,
+        child: Column(
+          children: [
+            TextField(
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: context.croonText("搜索歌曲、歌手、专辑"),
+              ),
+              onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+            ),
+            if (loading) const LinearProgressIndicator(),
+            if (error != null) Text('$error', maxLines: 2),
+            Expanded(
+              child: rows.isEmpty && !loading
+                  ? Center(child: Text(context.croonText("暂无歌曲")))
+                  : ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (_, i) {
+                        final song = rows[i];
+                        return CheckboxListTile(
+                          value: selected.contains(song.id),
+                          title: Text(
+                            song.displayTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            [
+                              song.artist,
+                              song.albumWork.title,
+                            ].where((v) => v.isNotEmpty).join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onChanged: (v) => setState(() {
+                            if (v == true) {
+                              selected.add(song.id);
+                            } else {
+                              selected.remove(song.id);
+                            }
+                          }),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.croonText("取消")),
+        ),
+        FilledButton(
+          onPressed: selected.isEmpty
+              ? null
+              : () => Navigator.pop(context, selected),
+          child: Text("${context.croonText('批量添加')} (${selected.length})"),
+        ),
+      ],
+    );
+  }
+}
+
 class SongListPage extends StatefulWidget {
   const SongListPage({
     super.key,
@@ -5088,6 +5377,42 @@ class _SongListPageState extends State<SongListPage> {
   Widget _buildList(BuildContext context) {
     final actions = [
       if (widget.loadArtistAlbum != null) _artistViewMenu(context),
+      if (widget.playlistId != null &&
+          !editing &&
+          !_selection.active &&
+          !state.offline)
+        IconButton(
+          icon: const Icon(Icons.playlist_add),
+          tooltip: context.croonText("批量添加歌曲"),
+          onPressed: saving
+              ? null
+              : () async {
+                  setState(() => saving = true);
+                  try {
+                    await _batchSongs(
+                      context,
+                      state,
+                      id: widget.playlistId,
+                      title: widget.title,
+                      existing: songs.map((e) => e.id).toSet(),
+                      reload: () async {
+                        final rows = await state.api.list(
+                          '/playlists/${widget.playlistId}',
+                          'songs',
+                        );
+                        if (!mounted) return;
+                        setState(() {
+                          songs
+                            ..clear()
+                            ..addAll(rows.map(Song.fromJson));
+                        });
+                      },
+                    );
+                  } finally {
+                    if (mounted) setState(() => saving = false);
+                  }
+                },
+        ),
       if (widget.playlistId != null && !_selection.active && songs.isNotEmpty)
         TextButton(
           onPressed: saving
@@ -5364,100 +5689,7 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
     }
   }
 
-  /// 按歌名批量创建歌单：输入用逗号、顿号或换行分隔的歌名。
-  Future<void> createFromSongs() async {
-    final titleController = TextEditingController();
-    final songsController = TextEditingController();
-    final result = await showDialog<({String title, List<String> songs})>(
-      context: context,
-      builder: (dialogContext) {
-        void submit() {
-          final title = titleController.text.trim();
-          final songs = songsController.text
-              .split(RegExp(r'[,，、\n]'))
-              .map((value) => value.trim())
-              .where((value) => value.isNotEmpty)
-              .toList();
-          if (title.isEmpty || songs.isEmpty) return;
-          Navigator.pop(dialogContext, (title: title, songs: songs));
-        }
-
-        return AlertDialog(
-          title: Text(context.croonText("批量添加歌曲")),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleController,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: context.croonText("歌单名称"),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: songsController,
-                minLines: 4,
-                maxLines: 8,
-                decoration: InputDecoration(
-                  labelText: context.croonText("歌曲列表"),
-                  hintText: context.croonText("每行一首，或用逗号分隔"),
-                  alignLabelWithHint: true,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(context.croonText("取消")),
-            ),
-            FilledButton(
-              onPressed: submit,
-              child: Text(context.croonText("创建")),
-            ),
-          ],
-        );
-      },
-    );
-    if (result == null || !mounted) return;
-    try {
-      final response = await widget.state.api.request(
-        'POST',
-        '/playlists',
-        body: {
-          'title': result.title,
-          'content_type': 'music',
-          'songs': result.songs,
-        },
-      );
-      await widget.state.refresh();
-      if (!mounted) return;
-      final unmatched = (response is Map ? response['unmatched'] as List? : null)
-              ?.map((value) => '$value')
-              .toList() ??
-          const <String>[];
-      final added = response is Map ? response['item_count'] ?? 0 : 0;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            unmatched.isEmpty
-                ? context.croonText("已添加 {0} 首歌曲", [added])
-                : context.croonText("已添加 {0} 首歌曲，未找到：{1}", [
-                    added,
-                    unmatched.join('、'),
-                  ]),
-          ),
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.croonText("保存失败：{0}", [e]))),
-        );
-      }
-    }
-  }
+  Future<void> createFromSongs() => _batchSongs(context, widget.state);
 
   Future<void> delete(Map<String, dynamic> playlist) async {
     final confirmed = await showDialog<bool>(

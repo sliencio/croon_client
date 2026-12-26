@@ -79,6 +79,15 @@ class CroonMediaHandler extends BaseAudioHandler {
   ClientState? _client;
   int? _trackId;
 
+  bool get _android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  // Android 的活动队列项与媒体元数据保持一致，避免向系统发送整个曲库。
+  void _setItem(MediaItem? item) {
+    if (_android) queue.add(item == null ? const [] : [item]);
+    mediaItem.add(item);
+  }
+
   void attach(ClientState client) {
     _client?.removeListener(_publish);
     _client = client;
@@ -91,7 +100,7 @@ class CroonMediaHandler extends BaseAudioHandler {
     client.removeListener(_publish);
     _client = null;
     _trackId = null;
-    mediaItem.add(null);
+    _setItem(null);
     publishWebMedia(null, null, null, null);
     playbackState.add(PlaybackState());
   }
@@ -105,7 +114,7 @@ class CroonMediaHandler extends BaseAudioHandler {
     final client = _client;
     if (kIsWeb && client?.currentPodcastPlayback?.episode != null) {
       if (mediaItem.value != null) {
-        mediaItem.add(null);
+        _setItem(null);
         publishWebMedia(null, null, null, null);
       }
       return;
@@ -116,7 +125,7 @@ class CroonMediaHandler extends BaseAudioHandler {
       final id = 'podcast:${podcast.episodeId}';
       if (mediaItem.value?.id != id ||
           mediaItem.value?.duration != podcast.player.duration) {
-        mediaItem.add(
+        _setItem(
           MediaItem(
             id: id,
             title: episode['title'] as String? ?? '',
@@ -138,7 +147,7 @@ class CroonMediaHandler extends BaseAudioHandler {
     final work = client?.currentWork;
     if (client == null || track == null || work == null) {
       if (mediaItem.value != null) {
-        mediaItem.add(null);
+        _setItem(null);
         playbackState.add(PlaybackState());
       }
       return;
@@ -170,11 +179,14 @@ class CroonMediaHandler extends BaseAudioHandler {
       _trackId = track.id;
       final book = work.contentType == 'audiobook';
       final chapter = formatChapterLabel(trackNumber(track, client.trackIndex));
+      final title = book || track.title.trim().isEmpty
+          ? work.title
+          : track.title;
       final metadata = MediaItem(
         id: '${track.id}',
-        title: book ? work.title : track.title,
+        title: title,
         album: book ? chapter : work.title,
-        displayTitle: book ? work.title : track.title,
+        displayTitle: title,
         displaySubtitle: book
             ? [chapter, work.author].where((s) => s.isNotEmpty).join(' · ')
             : work.author,
@@ -184,7 +196,7 @@ class CroonMediaHandler extends BaseAudioHandler {
         artUri: artwork,
         artHeaders: artwork == null || kIsWeb ? null : client.api.authorization,
       );
-      mediaItem.add(metadata);
+      _setItem(metadata);
       if (kIsWeb) {
         publishWebMedia(
           metadata.title,
@@ -223,7 +235,15 @@ class CroonMediaHandler extends BaseAudioHandler {
     playbackState.add(
       PlaybackState(
         controls: controls,
-        systemActions: const {MediaAction.seek},
+        queueIndex: _android && mediaItem.value != null ? 0 : null,
+        systemActions: {
+          MediaAction.seek,
+          if (_android) ...{
+            MediaAction.play,
+            MediaAction.pause,
+            MediaAction.playPause,
+          },
+        },
         androidCompactActionIndices: List.generate(
           controls.length - 1,
           (i) => i,

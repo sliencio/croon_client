@@ -531,6 +531,35 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('空歌单可选择歌曲或直接粘贴歌名，无需再次填写名称', (tester) async {
+    final state = _state(_Audio());
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: croonLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: SongListPage(
+          state: state,
+          title: '通勤',
+          songs: const [],
+          playlistId: 7,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.playlist_add));
+    await tester.pumpAndSettle();
+    expect(find.text('选择歌曲'), findsOneWidget);
+    await tester.tap(find.text('歌曲列表'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('歌单名称'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
+
   testWidgets('artist albums expand in place and cache their track lists', (
     tester,
   ) async {
@@ -1508,6 +1537,7 @@ void main() {
     final calls = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
+      if (call.method == 'playbackStatus') return 'session=true';
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -1535,7 +1565,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(entry);
     await tester.pumpAndSettle();
-    expect(calls, ['openNotificationSettings']);
+    expect(find.text('session=true'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '设置'));
+    await tester.pumpAndSettle();
+    expect(calls, ['playbackStatus', 'openNotificationSettings']);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

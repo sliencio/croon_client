@@ -3,6 +3,8 @@ package com.croon.croon_client
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
@@ -43,6 +45,27 @@ class MainActivity : AudioServiceActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    // 只读取本应用自己的播放通知，不需要通知监听权限，也不收集歌名。
+    private fun playbackStatus(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return ""
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(playbackChannelId)
+        val notification = manager.activeNotifications.firstOrNull {
+            it.notification.channelId == playbackChannelId
+        }?.notification
+        @Suppress("DEPRECATION")
+        val token = notification?.extras?.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)
+        val controller = token?.let { MediaController(this, it) }
+        return listOf(
+            "${Build.MANUFACTURER} ${Build.MODEL} · API ${Build.VERSION.SDK_INT}",
+            "notifications=${manager.areNotificationsEnabled()} importance=${channel?.importance}",
+            "lockscreen=${channel?.lockscreenVisibility} visibility=${notification?.visibility}",
+            "posted=${notification != null} session=${token != null}",
+            "state=${controller?.playbackState?.state} metadata=${controller?.metadata != null}",
+            "actions=${notification?.actions?.size ?: 0} queue=${controller?.queue?.size}"
+        ).joinToString("\n")
+    }
+
     private fun openPlaybackSettings(): Boolean {
         val pages = mutableListOf<Intent>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -57,7 +80,13 @@ class MainActivity : AudioServiceActivity() {
             // 华为 / 荣耀的「锁屏通知」开关在应用通知页，优先打开那里。
             val huawei = Build.MANUFACTURER.contains("huawei", ignoreCase = true) ||
                 Build.MANUFACTURER.contains("honor", ignoreCase = true)
-            if (huawei) {
+            val channel = manager.getNotificationChannel(playbackChannelId)
+            if (manager.areNotificationsEnabled() && channel != null &&
+                (channel.importance == NotificationManager.IMPORTANCE_NONE ||
+                    channel.lockscreenVisibility == Notification.VISIBILITY_SECRET)) {
+                pages.add(channelSettings)
+                pages.add(appNotifications)
+            } else if (huawei) {
                 pages.add(appNotifications)
                 if (manager.areNotificationsEnabled() && manager.getNotificationChannel(playbackChannelId) != null) {
                     pages.add(channelSettings)
@@ -79,6 +108,7 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "croon/playback")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "playbackStatus" -> result.success(runCatching { playbackStatus() }.getOrDefault(""))
                     "openNotificationSettings" -> result.success(openPlaybackSettings())
                     else -> result.notImplemented()
                 }
