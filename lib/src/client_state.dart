@@ -15,6 +15,7 @@ import 'library_sync.dart';
 import 'listening_activity.dart';
 import 'localization.dart';
 import 'media_controls.dart';
+import 'playback_clock.dart';
 import 'podcast_playback.dart';
 import 'server_connection.dart';
 
@@ -98,32 +99,109 @@ class ClientState extends ChangeNotifier {
         if (_openingTrack == null) _interrupted(error: error);
       }),
     );
-    _subscriptions.add(
-      player.positionStream.listen((position) {
-        if (_trackReady && _remoteTrack && _resume == null) {
-          _lastTrackPosition = position;
-        }
-        final duration =
-            player.duration ??
-            Duration(milliseconds: currentTrack?.durationMs ?? 0);
-        if (_trackReady &&
-            _wantsPlayback &&
-            player.playing &&
-            player.processingState == ProcessingState.ready &&
-            currentWork?.contentType == 'audiobook' &&
-            chapterSkips.reachedOutro(position, duration)) {
-          _finishCurrentTrack();
-        }
-      }),
+    _clock = PlaybackClock(
+      player,
+      onPosition: _observePosition,
+      idleInterval: _idlePositionInterval,
     );
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _scheduleCheckpoints();
+  }
+
+  late final PlaybackClock _clock;
+  Stream<Duration> get positions => _clock.positions;
+  bool _background = false;
+  bool _refreshOnResume = false;
+  bool _lyricsDeferred = false;
+
+  void _observePosition(Duration position) {
+    if (!_trackReady) return;
+    if (_remoteTrack &&
+        _resume == null &&
+        player.processingState == ProcessingState.ready) {
+      _lastTrackPosition = position;
+    }
+    if (!_wantsPlayback ||
+        !player.playing ||
+        player.processingState != ProcessingState.ready ||
+        currentWork?.contentType != 'audiobook' ||
+        chapterSkips.outro == 0) {
+      return;
+    }
+    final duration =
+        player.duration ??
+        Duration(milliseconds: currentTrack?.durationMs ?? 0);
+    if (chapterSkips.reachedOutro(position, duration)) _finishCurrentTrack();
+  }
+
+  Duration? _idlePositionInterval(Duration position) {
+    if (!_trackReady) return null;
+    // 流中断时播放器可能归零，保留最近的可恢复位置。
+    final interval = _remoteTrack ? const Duration(seconds: 2) : null;
+    if (chapterSkips.outro == 0 || currentWork?.contentType != 'audiobook') {
+      return interval;
+    }
+    final duration =
+        player.duration ??
+        Duration(milliseconds: currentTrack?.durationMs ?? 0);
+    final end = duration - Duration(seconds: chapterSkips.outro);
+    if (end <= Duration(seconds: chapterSkips.intro) ||
+        position >= end ||
+        player.speed <= 0) {
+      return interval;
+    }
+    final remaining = Duration(
+      microseconds: ((end - position).inMicroseconds / player.speed).ceil(),
+    );
+    if (remaining < const Duration(milliseconds: 50)) {
+      return const Duration(milliseconds: 50);
+    }
+    return interval == null || remaining < interval ? remaining : interval;
+  }
+
+  void setBackground(bool value) {
+    if (_background == value || _disposed) return;
+    _background = value;
+    cache.reportDownloadProgress = !value;
+    _podcastCache?.reportDownloadProgress = !value;
+    _connection.setBackground(value);
+    _clock.background = value;
+    _podcastPlayback?.setBackground(value);
+    _scheduleCheckpoints();
+    if (value) {
       if (player.playing) unawaited(saveProgress());
-      if (!this.offline) {
-        unawaited(syncPendingProgress());
+      _podcastPlayback?.checkpoint();
+    } else {
+      unawaited(cache.refreshNetwork());
+      unawaited(reconnect());
+      unawaited(syncPendingProgress());
+      if (_refreshOnResume && !offline) {
+        _refreshOnResume = false;
+        unawaited(refresh());
+      }
+      _flushMusicRefresh();
+      final work = currentWork, track = currentTrack;
+      if (_lyricsDeferred && !offline && work != null && track != null) {
+        _lyricsDeferred = false;
+        unawaited(_loadLyrics(work, track.id, ++_lyricsRequest));
+      }
+    }
+  }
+
+  void _scheduleCheckpoints() {
+    _timer?.cancel();
+    _timer = Timer.periodic(Duration(seconds: _background ? 30 : 15), (_) {
+      if (player.playing && player.processingState == ProcessingState.ready) {
+        unawaited(saveProgress());
+      }
+      final podcast = _podcastPlayback;
+      if (podcast != null && podcast.player.playing) podcast.checkpoint();
+      if (!offline) {
+        if (cache.hasPendingPlayback) unawaited(syncPendingProgress());
         unawaited(_outbox.sync());
       }
     });
   }
+
   final CroonApi api;
   late final ActivityOutbox _outbox;
   ListeningActivity? _activity;
@@ -190,7 +268,9 @@ class ClientState extends ChangeNotifier {
     if (status == ServerStatus.online) {
       _openedOffline = false;
       unawaited(_bookSettings.retry());
-      unawaited(refresh());
+      // 后台重连只恢复播放和同步进度，首页列表、统计和收藏等回到前台再拉取。
+      _refreshOnResume = _background;
+      if (!_background) unawaited(refresh());
       unawaited(syncPendingProgress());
       unawaited(_outbox.sync());
     }
@@ -321,17 +401,21 @@ class ClientState extends ChangeNotifier {
   final AudioCache cache;
   AudioCache? _podcastCache;
   AudioCache get podcastCache =>
-      _podcastCache ??= AudioCache(api, podcasts: true);
+      _podcastCache ??= (AudioCache(api, podcasts: true)
+        ..reportDownloadProgress = !_background);
   final AudioPlayer Function()? _createPodcastPlayer;
   PodcastPlayback? _podcastPlayback;
   PodcastPlayback? get currentPodcastPlayback => _podcastPlayback;
-  PodcastPlayback get podcastPlayback => _podcastPlayback ??= PodcastPlayback(
-    api: api,
-    cache: podcastCache,
-    isOffline: () => offline,
-    pauseOtherAudio: () => pausePlayback(waitForProgress: false),
-    audioPlayer: _createPodcastPlayer?.call(),
-  )..addListener(notifyListeners);
+  PodcastPlayback get podcastPlayback => _podcastPlayback ??=
+      PodcastPlayback(
+          api: api,
+          cache: podcastCache,
+          isOffline: () => offline,
+          pauseOtherAudio: () => pausePlayback(waitForProgress: false),
+          audioPlayer: _createPodcastPlayer?.call(),
+        )
+        ..setBackground(_background)
+        ..addListener(notifyListeners);
   bool _localOnly = false;
   bool playbackEnded = false;
   String? lyrics;
@@ -443,6 +527,7 @@ class ClientState extends ChangeNotifier {
   }) async {
     if (currentWork?.id == workId && currentWork?.contentType == 'audiobook') {
       chapterSkips = skips;
+      _clock.refresh();
       rewindSeconds = rewind ?? rewindSeconds;
       forwardSeconds = forward ?? forwardSeconds;
       notifyListeners();
@@ -542,7 +627,7 @@ class ClientState extends ChangeNotifier {
   Future<void> checkMusicLibraryRevision({bool force = false}) async {
     final filter = _libraryFilter;
     if (offline || _disposed || filter?.type != 'music') return;
-    if (_checkingMusicRevision || libraryLoading) {
+    if (_background || _checkingMusicRevision || libraryLoading) {
       _musicRefreshRequested |= force;
       return;
     }
@@ -560,6 +645,10 @@ class ClientState extends ChangeNotifier {
           _musicRevisionAvailable = false;
           if (!force) return;
         }
+      }
+      if (_background) {
+        _musicRefreshRequested |= force;
+        return;
       }
       if (_disposed || _libraryFilter != filter || libraryLoading) return;
       if (!force && (revision == null || revision == _serverMusicRevision)) {
@@ -597,7 +686,10 @@ class ClientState extends ChangeNotifier {
   }
 
   void _flushMusicRefresh() {
-    if (!_musicRefreshRequested || _checkingMusicRevision || libraryLoading) {
+    if (_background ||
+        !_musicRefreshRequested ||
+        _checkingMusicRevision ||
+        libraryLoading) {
       return;
     }
     _musicRefreshRequested = false;
@@ -1474,7 +1566,7 @@ class ClientState extends ChangeNotifier {
       chapterOrdinal: track?.ordinal,
     );
     openingTrack = track;
-    if (song != null && !offline) {
+    if (song != null && !offline && !_background) {
       unawaited(
         _getMusicMetadata(song.id).then((_) {
           if (ticket == _openTicket && opening) notifyListeners();
@@ -1897,13 +1989,18 @@ class ClientState extends ChangeNotifier {
       work.author,
       work.title,
     ].where((value) => value.isNotEmpty).join(' · ');
+    _lyricsDeferred = false;
     final lyricsRequest = ++_lyricsRequest;
     final music = work.contentType == 'music';
     _updateRecentSelection(work, track, resume);
     if (music) {
       final cached = _musicMetadata[track.id];
       if (cached != null) _applyMusicMetadata(work, track.id, cached);
-      if (!offline) unawaited(_loadLyrics(work, track.id, lyricsRequest));
+      // 已知封面时，锁屏不需要再下载整首歌词。保留无封面曲目的元数据查询。
+      _lyricsDeferred = _background && (track.cover || cached != null);
+      if (!offline && !_lyricsDeferred) {
+        unawaited(_loadLyrics(work, track.id, lyricsRequest));
+      }
     }
     _endOpening(_openTicket, notify: false);
     notifyListeners();
@@ -1944,6 +2041,7 @@ class ClientState extends ChangeNotifier {
       }
       _trackReady = true;
       _openingTrack = null;
+      _clock.refresh();
       cache.updatePlayback(work, tracks, index);
       if (_queueSongs.containsKey(track.id)) {
         _saveMusicQueue();
@@ -2269,6 +2367,7 @@ class ClientState extends ChangeNotifier {
     }
     if (_disposed || currentWork?.id != work!.id) return;
     bookSpeed = value;
+    _clock.refresh();
     maxBookSpeed = max(maxBookSpeed, value);
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -2517,15 +2616,18 @@ class ClientState extends ChangeNotifier {
         ? 0
         : (_resume?.offset ?? _manualRetryOffset ?? player.position)
               .inMilliseconds;
-    cache.rememberPosition(
-      work.id,
-      Position(
-        trackId: track.id,
-        offsetMs: offset,
-        revision: position.revision,
-        finished: finished,
-      ),
+    final progress = Position(
+      trackId: track.id,
+      offsetMs: offset,
+      revision: position.revision,
+      finished: finished,
     );
+    // 有声书的本地断点和待上传进度由 queuePosition 一次写入。
+    if (_queueSongs.isNotEmpty ||
+        work.contentType != 'audiobook' ||
+        syncingConflict) {
+      cache.rememberPosition(work.id, progress);
+    }
     if (_queueSongs.isNotEmpty) {
       _songOffsets[track.id] = finished ? 0 : offset;
       if (offline || _localOnly) return _saveQueue;
@@ -2553,12 +2655,6 @@ class ClientState extends ChangeNotifier {
       return _saveQueue;
     }
     if (syncingConflict) return _saveQueue;
-    final progress = Position(
-      trackId: track.id,
-      offsetMs: offset,
-      revision: position.revision,
-      finished: finished,
-    );
     if (work.contentType == 'audiobook' && cache.available) {
       return cache
           .queuePosition(work.id, progress)
@@ -2653,6 +2749,7 @@ class ClientState extends ChangeNotifier {
     _disposed = true;
     mediaHandler?.detach(this);
     _connection.dispose();
+    _clock.dispose();
     _outbox.close();
     _bufferTimeout?.cancel();
     _timer?.cancel();

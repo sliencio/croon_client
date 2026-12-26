@@ -5,6 +5,7 @@ import 'package:just_audio/just_audio.dart';
 
 import 'api.dart';
 import 'audio_cache.dart';
+import 'playback_clock.dart';
 
 class PodcastPlayback extends ChangeNotifier {
   PodcastPlayback({
@@ -39,11 +40,13 @@ class PodcastPlayback extends ChangeNotifier {
       error = failure;
       notifyListeners();
     });
-    _checkpoint = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => checkpoint(),
-    );
+    _clock = PlaybackClock(player);
   }
+
+  late final PlaybackClock _clock;
+  Stream<Duration> get positions => _clock.positions;
+
+  void setBackground(bool value) => _clock.background = value;
 
   final CroonApi api;
   final AudioCache cache;
@@ -52,7 +55,6 @@ class PodcastPlayback extends ChangeNotifier {
   final AudioPlayer player;
   late final StreamSubscription<PlayerState> _states;
   late final StreamSubscription<PlayerException> _errors;
-  late final Timer _checkpoint;
   List<Map<String, dynamic>> _queue = [];
   final _positions = <int, Position>{};
   final _recentEpisodes = <int, Map<String, dynamic>>{};
@@ -268,7 +270,7 @@ class PodcastPlayback extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _save();
-    _checkpoint.cancel();
+    _clock.dispose();
     unawaited(_states.cancel());
     unawaited(_errors.cancel());
     unawaited(player.dispose());

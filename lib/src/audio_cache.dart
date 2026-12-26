@@ -75,6 +75,7 @@ class AudioCache extends ChangeNotifier {
   StreamSubscription<List<ConnectivityResult>>? _network;
   bool _closed = false, _initialized = false;
   bool _connected = false, _cellular = false;
+  bool reportDownloadProgress = true;
   bool autoEnabled = false;
   bool prefetchNext = false;
   bool allowCellular = false;
@@ -202,6 +203,7 @@ class AudioCache extends ChangeNotifier {
   Future<void> queuePosition(int workId, Position position) async {
     await ready;
     if (!available || _closed) return;
+    if (contains(position.trackId ?? -1)) _positions[workId] = position;
     _pendingPositions[workId] = position;
     await _persist();
   }
@@ -604,7 +606,7 @@ class AudioCache extends ChangeNotifier {
           if (job.automatic && job.received > allowance) {
             throw const _CacheLimit();
           }
-          if (updates.elapsedMilliseconds >= 200) {
+          if (reportDownloadProgress && updates.elapsedMilliseconds >= 200) {
             updates.reset();
             _changed();
           }

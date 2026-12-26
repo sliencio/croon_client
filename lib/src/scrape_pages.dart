@@ -50,7 +50,8 @@ class ScrapePage extends StatefulWidget {
   State<ScrapePage> createState() => _ScrapePageState();
 }
 
-class _ScrapePageState extends State<ScrapePage> {
+class _ScrapePageState extends State<ScrapePage> with WidgetsBindingObserver {
+  bool _hidden = false;
   late final ScrapeTools _tools = ScrapeTools(widget.state.api);
   late String _type = widget.contentType;
   var _plugins = const <ScrapePlugin>[];
@@ -70,11 +71,20 @@ class _ScrapePageState extends State<ScrapePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) return;
+    _hidden = state != AppLifecycleState.resumed;
+    _syncPoll();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     super.dispose();
   }
@@ -119,12 +129,12 @@ class _ScrapePageState extends State<ScrapePage> {
   }
 
   void _syncPoll() {
-    if (_running && _poll == null) {
+    if (!_hidden && _running && _poll == null) {
       _poll = Timer.periodic(
         const Duration(seconds: 1),
         (_) => unawaited(_pollBatch()),
       );
-    } else if (!_running) {
+    } else if (_hidden || !_running) {
       _poll?.cancel();
       _poll = null;
     }

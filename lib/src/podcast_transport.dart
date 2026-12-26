@@ -28,7 +28,7 @@ class _PodcastTransportState extends State<_PodcastTransport> {
       final episode = playback.episode;
       if (episode == null) return const SizedBox.shrink();
       return StreamBuilder<Duration>(
-        stream: playback.player.positionStream,
+        stream: playback.positions,
         builder: (context, _) {
           final theme = Theme.of(context);
           final colors = theme.colorScheme;

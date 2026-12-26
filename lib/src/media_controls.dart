@@ -78,12 +78,14 @@ Future<void> initializeMediaControls() async {
 class CroonMediaHandler extends BaseAudioHandler {
   ClientState? _client;
   int? _trackId;
+  String? _publishedItem;
 
   bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   // Android 的活动队列项与媒体元数据保持一致，避免向系统发送整个曲库。
   void _setItem(MediaItem? item) {
+    _publishedItem = null;
     if (_android) queue.add(item == null ? const [] : [item]);
     mediaItem.add(item);
   }
@@ -232,39 +234,47 @@ class CroonMediaHandler extends BaseAudioHandler {
       if (next) MediaControl.skipToNext,
       MediaControl.stop,
     ];
-    playbackState.add(
-      PlaybackState(
-        controls: controls,
-        queueIndex: _android && mediaItem.value != null ? 0 : null,
-        systemActions: {
-          MediaAction.seek,
-          if (_android) ...{
-            MediaAction.play,
-            MediaAction.pause,
-            MediaAction.playPause,
-          },
+    final updated = PlaybackState(
+      controls: controls,
+      queueIndex: _android && mediaItem.value != null ? 0 : null,
+      systemActions: {
+        MediaAction.seek,
+        if (_android) ...{
+          MediaAction.play,
+          MediaAction.pause,
+          MediaAction.playPause,
         },
-        androidCompactActionIndices: List.generate(
-          controls.length - 1,
-          (i) => i,
-        ),
-        processingState: loading
-            ? AudioProcessingState.buffering
-            : switch (player.processingState) {
-                audio.ProcessingState.idle => AudioProcessingState.idle,
-                audio.ProcessingState.loading => AudioProcessingState.loading,
-                audio.ProcessingState.buffering =>
-                  AudioProcessingState.buffering,
-                audio.ProcessingState.ready => AudioProcessingState.ready,
-                audio.ProcessingState.completed =>
-                  AudioProcessingState.completed,
-              },
-        playing: playing,
-        updatePosition: player.position,
-        bufferedPosition: player.bufferedPosition,
-        speed: player.speed,
-      ),
+      },
+      androidCompactActionIndices: List.generate(controls.length - 1, (i) => i),
+      processingState: loading
+          ? AudioProcessingState.buffering
+          : switch (player.processingState) {
+              audio.ProcessingState.idle => AudioProcessingState.idle,
+              audio.ProcessingState.loading => AudioProcessingState.loading,
+              audio.ProcessingState.buffering => AudioProcessingState.buffering,
+              audio.ProcessingState.ready => AudioProcessingState.ready,
+              audio.ProcessingState.completed => AudioProcessingState.completed,
+            },
+      playing: playing,
+      updatePosition: player.position,
+      bufferedPosition: player.bufferedPosition,
+      speed: player.speed,
     );
+    // 系统会根据上次位置、时间和倍速推算进度。缓存、列表等无关变化
+    // 不需要把同一播放状态再次发到原生媒体会话。
+    final last = playbackState.value;
+    if (_publishedItem == mediaItem.value?.id &&
+        last.playing == updated.playing &&
+        last.processingState == updated.processingState &&
+        last.speed == updated.speed &&
+        last.bufferedPosition == updated.bufferedPosition &&
+        listEquals(last.controls, controls) &&
+        (last.position - updated.updatePosition).abs() <
+            const Duration(milliseconds: 250)) {
+      return;
+    }
+    _publishedItem = mediaItem.value?.id;
+    playbackState.add(updated);
   }
 
   @override

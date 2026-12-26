@@ -5,6 +5,36 @@ import 'package:croon_client/src/server_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('后台暂停在线心跳，主动检查及离线重试不受影响', (tester) async {
+    var requests = 0;
+    var connected = true;
+    final connection = ServerConnection(
+      initialStatus: ServerStatus.online,
+      probe: () async {
+        requests++;
+        if (!connected) throw TimeoutException('offline');
+      },
+      onStatusChanged: (_) {},
+      onReachable: () {},
+    );
+    connection.setBackground(true);
+    await tester.pump(const Duration(minutes: 5));
+    expect(requests, 0);
+    connected = false;
+    expect(await connection.checkNow(), isFalse);
+    await tester.pump(ServerConnection.retryStart);
+    expect(connection.status, ServerStatus.offline);
+    connected = true;
+    await tester.pump(ServerConnection.retryStart);
+    expect(connection.status, ServerStatus.online);
+    await tester.pump(const Duration(minutes: 5));
+    expect(requests, 3);
+    connection.setBackground(false);
+    await tester.pump(ServerConnection.heartbeat);
+    expect(requests, 4);
+    connection.dispose();
+  });
+
   testWidgets('heartbeat detects outages and retries automatically', (
     tester,
   ) async {

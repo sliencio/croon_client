@@ -31,6 +31,14 @@ class ServerConnection {
   int _failures = 0;
   bool _disposed = false;
 
+  bool _background = false;
+
+  // 隐藏期间不做例行探活，失败重试和播放中断触发的主动检查仍然有效。
+  void setBackground(bool value) {
+    _background = value;
+    if (_failures == 0 && _status == ServerStatus.online) _schedule(heartbeat);
+  }
+
   Future<bool> checkNow() {
     if (!enabled || _disposed || _status == ServerStatus.expired) {
       return Future.value(false);
@@ -82,6 +90,7 @@ class ServerConnection {
 
   void _schedule(Duration delay) {
     _timer?.cancel();
+    if (_background && _failures == 0 && _status == ServerStatus.online) return;
     if (enabled && !_disposed && _status != ServerStatus.expired) {
       _timer = Timer(delay, () => unawaited(checkNow()));
     }

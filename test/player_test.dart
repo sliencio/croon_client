@@ -13,6 +13,7 @@ import 'package:croon_client/src/client_state.dart';
 import 'package:croon_client/src/desktop_window.dart';
 import 'package:croon_client/src/localization.dart';
 import 'package:croon_client/src/media_controls.dart';
+import 'package:croon_client/src/playback_device.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
@@ -58,7 +59,8 @@ class _Audio extends Fake implements AudioPlayer {
   @override
   Stream<PlayerState> get playerStateStream => _states.stream;
   @override
-  Stream<Duration> get positionStream => _positions.stream;
+  Stream<PlayerEvent> get playerEventStream =>
+      _positions.stream.map((_) => PlayerEvent(playing: playing));
   @override
   Stream<PlayerException> get errorStream => const Stream.empty();
 
@@ -77,6 +79,7 @@ class _Audio extends Fake implements AudioPlayer {
   void _publish(ProcessingState value) {
     processingState = value;
     _states.add(PlayerState(playing, value));
+    _positions.add(position);
   }
 
   @override
@@ -315,7 +318,86 @@ class _PlayerFixtureState extends State<_PlayerFixture> {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // 首次读取设备信息会缓存 Future，避免它绑定到某个 widget 测试的虚拟时钟。
+  setUpAll(() async {
+    await PlaybackDevice.current;
+  });
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  Future<void> flushProgress(WidgetTester tester) async {
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+  }
+
+  testWidgets('熄屏停止界面进度事件，后台每30秒保存，恢复后位置立即跟上', (tester) async {
+    final audio = _Audio();
+    final saved = <Position>[];
+    final state = _state(audio, saved: saved);
+    final visible = <Duration>[];
+    final listener = state.positions.listen(visible.add);
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    await tester.pump();
+    audio.position = const Duration(seconds: 4);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(visible.last, audio.position);
+    visible.clear();
+    saved.clear();
+
+    state.setBackground(true);
+    state.setBackground(true);
+    await flushProgress(tester);
+    expect(saved, hasLength(1));
+    expect(state.cache.reportDownloadProgress, isFalse);
+    await audio.seek(const Duration(seconds: 21));
+    await tester.pump(const Duration(seconds: 15));
+    expect(saved, hasLength(1));
+    await tester.pump(const Duration(seconds: 15));
+    await flushProgress(tester);
+    expect(saved, hasLength(2));
+    expect(saved.last.offsetMs, 21000);
+    expect(visible, isEmpty);
+
+    state.setBackground(false);
+    await tester.pump();
+    expect(visible.last, audio.position);
+    expect(state.cache.reportDownloadProgress, isTrue);
+    unawaited(listener.cancel());
+    state.dispose();
+  });
+
+  testWidgets('后台倍速播放按片尾时间切章，不依赖界面进度刷新', (tester) async {
+    final audio = _Audio();
+    final state = _state(audio);
+    final book = _work('audiobook');
+    await state.openWork(book, knownTracks: _tracks);
+    await state.setChapterSkips(book.id, const ChapterSkips(outro: 10));
+    await state.setBookSpeed(2);
+    state.setBackground(true);
+    await audio.seek(const Duration(seconds: 109));
+    await tester.pump();
+    expect(state.trackIndex, 0);
+    audio.position = const Duration(seconds: 110);
+    await tester.pump(const Duration(milliseconds: 500));
+    await flushProgress(tester);
+    await flushProgress(tester);
+    expect(state.trackIndex, 1);
+    expect(audio.playing, isTrue);
+    state.dispose();
+  });
+
+  test('普通界面通知不重复推送媒体状态，暂停仍立即生效', () async {
+    final state = _state(_Audio());
+    final handler = CroonMediaHandler()..attach(state);
+    addTearDown(state.dispose);
+    addTearDown(() => handler.detach(state));
+    await state.openWork(_work('audiobook'), knownTracks: _tracks);
+    final last = handler.playbackState.value;
+    state.setChapterSleepTimer(2);
+    expect(handler.playbackState.value, same(last));
+    await handler.pause();
+    expect(handler.playbackState.value.playing, isFalse);
+  });
 
   testWidgets('播放偏好至少保留一项，单项隐藏下拉并记住选择', (tester) async {
     Future<void> start() async {
@@ -950,6 +1032,33 @@ void main() {
     addTearDown(state.dispose);
     final songs = await state.artistSongs('周杰伦', null);
     expect(songs.map((song) => song.artist), ['周杰伦', '周杰伦 & 费玉清']);
+  });
+
+  test('后台跳过曲库轮询并在恢复时只获取当前歌曲的歌词', () async {
+    final requests = <String>[];
+    final state = _state(_Audio(), payload: (url) {
+      requests.add(url.path);
+      if (url.path == '/me') return {'id': 1};
+      if (url.path.endsWith('/music-metadata')) return {'lyrics': '歌词'};
+      return {};
+    });
+    addTearDown(state.dispose);
+    await state.browseLibrary('music', 'songs', '', null);
+    state.setBackground(true);
+    requests.clear();
+    await state.checkMusicLibraryRevision();
+    await state.openWork(_work('music'), knownTracks: [
+      for (final id in [1, 2])
+        Track.fromJson({'id': id, 'title': '歌$id', 'track_cover': true}),
+    ]);
+    await state.startTrack(1);
+    expect(requests, isNot(contains('/music/revision')));
+    expect(requests.where((path) => path.endsWith('/music-metadata')), isEmpty);
+    state.setBackground(false);
+    await _until(() => state.lyrics == '歌词');
+    expect(requests.where((path) => path.endsWith('/music-metadata')), [
+      '/tracks/2/music-metadata',
+    ]);
   });
 
   test('music artwork refreshes once scraping finishes', () async {

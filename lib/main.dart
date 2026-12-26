@@ -427,14 +427,7 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _search.addListener(_searchEdited);
-    _musicArtworkPoll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (tab == 1 &&
-          contentType == 'music' &&
-          !_showPodcasts &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        unawaited(s.checkMusicLibraryRevision());
-      }
-    });
+    _startArtworkPoll();
     if (!s.offline && Updater.target?.opensReleasePage == true) {
       unawaited(UpdateNotice.instance.refresh());
     }
@@ -484,17 +477,26 @@ class _ClientShellState extends State<ClientShell> with WidgetsBindingObserver {
     );
   }
 
+  void _startArtworkPoll() {
+    _musicArtworkPoll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (tab == 1 &&
+          contentType == 'music' &&
+          !_showPodcasts &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        unawaited(s.checkMusicLibraryRevision());
+      }
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.detached) {
-      unawaited(s.saveProgress());
-      s.currentPodcastPlayback?.checkpoint();
-    } else if (state == AppLifecycleState.resumed) {
-      unawaited(s.cache.refreshNetwork());
-      unawaited(s.reconnect());
-      unawaited(s.syncPendingProgress());
+    if (state == AppLifecycleState.resumed) {
+      if (_musicArtworkPoll == null) _startArtworkPoll();
+      s.setBackground(false);
+    } else if (state != AppLifecycleState.inactive) {
+      _musicArtworkPoll?.cancel();
+      _musicArtworkPoll = null;
+      s.setBackground(true);
     }
   }
 
@@ -2546,7 +2548,7 @@ class _MiniProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<Duration>(
-    stream: state.player.positionStream,
+    stream: state.positions,
     initialData: state.player.position,
     builder: (context, snapshot) {
       final total =

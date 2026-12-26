@@ -30,7 +30,7 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
-    _positions = s.player.positionStream.listen(
+    _positions = s.positions.listen(
       (value) => _position.value = value,
     );
   }
@@ -1174,17 +1174,30 @@ class _SleepCountdown extends StatefulWidget {
 }
 
 class _SleepCountdownState extends State<_SleepCountdown> {
-  late final Timer _tick;
+  Timer? _tick;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _tick?.cancel(),
+      onShow: () {
+        setState(_startTick);
+      },
+    );
+    _startTick();
+  }
+
+  void _startTick() {
+    _tick?.cancel();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
   }
 
   @override
   void dispose() {
-    _tick.cancel();
+    _lifecycle.dispose();
+    _tick?.cancel();
     super.dispose();
   }
 

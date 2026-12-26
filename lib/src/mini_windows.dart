@@ -411,7 +411,7 @@ class _MiniSeekState extends State<_MiniSeek> {
   Widget build(BuildContext context) {
     final s = widget.state;
     return StreamBuilder<Duration>(
-      stream: s.player.positionStream,
+      stream: s.positions,
       initialData: s.player.position,
       builder: (context, snapshot) {
         final total =
@@ -566,7 +566,7 @@ class _ChapterRing extends StatelessWidget {
     return SizedBox.square(
       dimension: 58,
       child: StreamBuilder<Duration>(
-        stream: state.player.positionStream,
+        stream: state.positions,
         initialData: state.player.position,
         builder: (context, snapshot) {
           final duration =
