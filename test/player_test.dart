@@ -1538,6 +1538,9 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
       if (call.method == 'playbackStatus') return 'session=true';
+      if (call.method == 'lockScreenCompatibility') {
+        return call.arguments ?? false;
+      }
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -1566,9 +1569,17 @@ void main() {
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(find.text('session=true'), findsOneWidget);
+    await tester.tap(find.text('锁屏兼容模式'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile).last).value, isTrue);
     await tester.tap(find.widgetWithText(FilledButton, '设置'));
     await tester.pumpAndSettle();
-    expect(calls, ['playbackStatus', 'openNotificationSettings']);
+    expect(calls, [
+      'playbackStatus',
+      'lockScreenCompatibility',
+      'lockScreenCompatibility',
+      'openNotificationSettings',
+    ]);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

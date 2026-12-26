@@ -406,12 +406,38 @@ class _PlaybackPreferencesPage extends StatelessWidget {
       final status = await channel.invokeMethod<String>('playbackStatus');
       if (!context.mounted) return;
       if (status != null && status.isNotEmpty) {
+        var compatibility = await channel.invokeMethod<bool>(
+          'lockScreenCompatibility',
+        );
+        if (!context.mounted) return;
         final open = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(context.croonText("锁屏播放控制")),
             scrollable: true,
-            content: SelectableText(status),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (compatibility != null)
+                  StatefulBuilder(
+                    builder: (context, update) => SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.croonText("锁屏兼容模式")),
+                      subtitle: Text(context.croonText("锁屏时额外显示带播放按钮的普通通知，解锁后移除。")),
+                      value: compatibility == true,
+                      onChanged: (value) async {
+                        final saved = await channel.invokeMethod<bool>(
+                          'lockScreenCompatibility',
+                          value,
+                        );
+                        if (context.mounted) update(() => compatibility = saved);
+                      },
+                    ),
+                  ),
+                SelectableText(status),
+              ],
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),

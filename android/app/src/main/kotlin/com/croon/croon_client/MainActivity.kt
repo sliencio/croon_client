@@ -41,6 +41,7 @@ class MainActivity : AudioServiceActivity() {
                 manager.createNotificationChannel(channel)
             }
             legacyPlaybackChannelIds.forEach(manager::deleteNotificationChannel)
+            LockScreenControls.initialize(this, playbackChannelId)
         }
         super.onCreate(savedInstanceState)
     }
@@ -51,7 +52,8 @@ class MainActivity : AudioServiceActivity() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = manager.getNotificationChannel(playbackChannelId)
         val notification = manager.activeNotifications.firstOrNull {
-            it.notification.channelId == playbackChannelId
+            it.notification.channelId == playbackChannelId &&
+                it.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
         }?.notification
         @Suppress("DEPRECATION")
         val token = notification?.extras?.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)
@@ -108,6 +110,15 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "croon/playback")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "lockScreenCompatibility" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            val enabled = call.arguments as? Boolean
+                            if (enabled != null) LockScreenControls.setEnabled(enabled)
+                            result.success(LockScreenControls.enabled())
+                        } else {
+                            result.success(null)
+                        }
+                    }
                     "playbackStatus" -> result.success(runCatching { playbackStatus() }.getOrDefault(""))
                     "openNotificationSettings" -> result.success(openPlaybackSettings())
                     else -> result.notImplemented()

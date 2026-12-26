@@ -4676,12 +4676,7 @@ Future<bool> _addTracksToPlaylist(
     if (id == 0) {
       final title = await _playlistTitle(context, "新建歌单");
       if (title == null || !context.mounted) return false;
-      final result = await state.api.request(
-        'POST',
-        '/playlists',
-        body: {'title': title, 'content_type': 'music'},
-      );
-      id = (result as Map)['id'] as int;
+      id = await state.api.ensureMusicPlaylist(title);
     }
     for (final trackId in trackIds.toSet()) {
       await state.api.request('PUT', '/playlists/$id/tracks/$trackId');
@@ -4742,12 +4737,7 @@ Future<void> _batchSongs(
       if (id == null) {
         final name = await _playlistTitle(context, "歌单名称");
         if (name == null || !context.mounted) return;
-        final result = await state.api.request(
-          'POST',
-          '/playlists',
-          body: {'title': name, 'content_type': 'music'},
-        );
-        id = result['id'] as int;
+        id = await state.api.ensureMusicPlaylist(name);
       }
       try {
         for (final track in ids) {
@@ -4830,26 +4820,21 @@ Future<void> _batchSongs(
   );
   if (result == null || !context.mounted) return;
   try {
-    final response = await state.api.request(
-      'POST',
-      id == null ? '/playlists' : '/playlists/$id/songs',
-      body: {
-        'title': result.title,
-        'content_type': 'music',
-        'songs': result.songs,
-      },
-    );
-    await reload?.call();
+    late final Map<String, dynamic> response;
+    try {
+      response = await state.api.addSongNames(
+        result.title,
+        result.songs,
+        playlistId: id,
+      );
+    } finally {
+      // 旧服务端逐首写入，中途失败也要显示已经添加的歌曲。
+      await reload?.call();
+    }
     await state.refresh();
     if (!context.mounted) return;
-    final unmatched =
-        (response is Map ? response['unmatched'] as List? : null)
-            ?.map((value) => '$value')
-            .toList() ??
-        const <String>[];
-    final added = response is Map
-        ? response['added_count'] ?? response['item_count'] ?? 0
-        : 0;
+    final unmatched = (response['unmatched'] as List?) ?? const [];
+    final added = response['added_count'] ?? response['item_count'] ?? 0;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -5671,14 +5656,18 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
     );
     if (title == null || !mounted) return;
     try {
-      await widget.state.api.request(
-        editing ? 'PATCH' : 'POST',
-        editing ? '/playlists/${playlist['id']}' : '/playlists',
-        body: {
-          'title': title,
-          if (!editing) 'content_type': widget.contentType,
-        },
-      );
+      if (music && !editing) {
+        await widget.state.api.ensureMusicPlaylist(title);
+      } else {
+        await widget.state.api.request(
+          editing ? 'PATCH' : 'POST',
+          editing ? '/playlists/${playlist['id']}' : '/playlists',
+          body: {
+            'title': title,
+            if (!editing) 'content_type': widget.contentType,
+          },
+        );
+      }
       await widget.state.refresh();
     } catch (e) {
       if (mounted) {

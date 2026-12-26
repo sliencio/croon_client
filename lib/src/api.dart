@@ -117,6 +117,94 @@ class CroonApi {
     return data;
   }
 
+  Future<int?> musicPlaylistId(String title) async {
+    final rows = await list(
+      '/playlists',
+      'playlists',
+      query: {'content_type': 'music'},
+    );
+    for (final row in rows) {
+      if (row['content_type'] == 'music' && row['title'] == title.trim()) {
+        return row['id'] as int;
+      }
+    }
+    return null;
+  }
+
+  Future<int> ensureMusicPlaylist(String title) async {
+    final existing = await musicPlaylistId(title);
+    if (existing != null) return existing;
+    final created = await request(
+      'POST',
+      '/playlists',
+      body: {'title': title, 'content_type': 'music'},
+    );
+    return created['id'] as int;
+  }
+
+  Future<Map<String, dynamic>> addSongNames(
+    String title,
+    List<String> names, {
+    int? playlistId,
+  }) async {
+    final id = playlistId ?? await musicPlaylistId(title);
+    try {
+      return await request(
+            'POST',
+            id == null ? '/playlists' : '/playlists/$id/songs',
+            body: {'title': title, 'content_type': 'music', 'songs': names},
+          )
+          as Map<String, dynamic>;
+    } on ApiException catch (e) {
+      if (id == null || (e.status != 404 && e.status != 405)) rethrow;
+    }
+
+    // 旧服务端只有逐首添加接口。先确认歌单仍存在，再按可见曲库匹配。
+    final existing = (await list(
+      '/playlists/$id',
+      'songs',
+    )).map((row) => row['id']).toSet();
+    String key(String text) => text
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[._]'), '')
+        .replaceAll('’', "'")
+        .replaceAll(RegExp(r'\s+'), ' ');
+    final index = <String, int>{};
+    await listAll(
+      '/music/songs',
+      'songs',
+      onPage: (rows) {
+        for (final row in rows) {
+          final song = Song.fromJson(row);
+          for (final value in [song.title, song.displayTitle]) {
+            index.putIfAbsent(key(value), () => song.id);
+          }
+        }
+      },
+    );
+    final unmatched = <String>[];
+    var added = 0;
+    for (final name in names) {
+      final value = key(name);
+      if (value.isEmpty) continue;
+      final track =
+          index[value] ??
+          index.entries
+              .where((entry) => entry.key.contains(value))
+              .firstOrNull
+              ?.value;
+      if (track == null) {
+        unmatched.add(name);
+        continue;
+      }
+      if (!existing.add(track)) continue;
+      await request('PUT', '/playlists/$id/tracks/$track');
+      added++;
+    }
+    return {'added_count': added, 'unmatched': unmatched};
+  }
+
   Future<void> login(
     String handle,
     String secret, {
