@@ -65,7 +65,7 @@ class MainActivity : AudioServiceActivity() {
             "posted=${notification != null} session=${token != null}",
             "state=${controller?.playbackState?.state} metadata=${controller?.metadata != null}",
             "actions=${notification?.actions?.size ?: 0} queue=${controller?.queue?.size}"
-        ).joinToString("\n")
+        ).joinToString("\n") + LockScreenControls.diagnostic()
     }
 
     private fun openPlaybackSettings(): Boolean {
