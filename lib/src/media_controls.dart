@@ -35,7 +35,7 @@ Future<void> initializeMediaControls() async {
     mediaHandler = await AudioService.init(
       builder: CroonMediaHandler.new,
       config: AudioServiceConfig(
-        androidNotificationChannelId: 'com.croon.croon_client.playback',
+        androidNotificationChannelId: 'com.croon.croon_client.playback.v2',
         androidNotificationChannelName: '沐声 · ${croonText("播放")}',
         notificationColor: const Color(0xff26776b),
         androidNotificationIcon: 'drawable/ic_stat_playback',

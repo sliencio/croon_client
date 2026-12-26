@@ -14,7 +14,9 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : AudioServiceActivity() {
-    private val playbackChannelId = "com.croon.croon_client.playback"
+    // 通道创建后锁屏可见性和重要级别不能再改，升级时换新 id 重建并删除旧通道。
+    private val playbackChannelId = "com.croon.croon_client.playback.v2"
+    private val legacyPlaybackChannelId = "com.croon.croon_client.playback"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 在播放器初始化前注册通道，保留用户已设置的通知级别和锁屏隐私。
@@ -27,9 +29,12 @@ class MainActivity : AudioServiceActivity() {
                     setSound(null, null)
                     enableVibration(false)
                     setShowBadge(false)
+                    // 鸿蒙 4 / 华为锁屏播控卡片只显示允许锁屏可见的媒体通知。
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 }
                 manager.createNotificationChannel(channel)
             }
+            manager.deleteNotificationChannel(legacyPlaybackChannelId)
         }
         super.onCreate(savedInstanceState)
     }
@@ -38,15 +43,27 @@ class MainActivity : AudioServiceActivity() {
         val pages = mutableListOf<Intent>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
-            if (manager.areNotificationsEnabled() && manager.getNotificationChannel(playbackChannelId) != null) {
-                pages.add(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                    putExtra(Settings.EXTRA_CHANNEL_ID, playbackChannelId)
-                })
-            }
-            pages.add(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            val appNotifications = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                 putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            })
+            }
+            val channelSettings = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, playbackChannelId)
+            }
+            // 华为 / 荣耀的「锁屏通知」开关在应用通知页，优先打开那里。
+            val huawei = Build.MANUFACTURER.contains("huawei", ignoreCase = true) ||
+                Build.MANUFACTURER.contains("honor", ignoreCase = true)
+            if (huawei) {
+                pages.add(appNotifications)
+                if (manager.areNotificationsEnabled() && manager.getNotificationChannel(playbackChannelId) != null) {
+                    pages.add(channelSettings)
+                }
+            } else {
+                if (manager.areNotificationsEnabled() && manager.getNotificationChannel(playbackChannelId) != null) {
+                    pages.add(channelSettings)
+                }
+                pages.add(appNotifications)
+            }
         }
         pages.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         // 部分系统没有独立的通道设置页，依次回退到应用通知和应用详情。

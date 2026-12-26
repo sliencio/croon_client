@@ -5364,6 +5364,101 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
     }
   }
 
+  /// 按歌名批量创建歌单：输入用逗号、顿号或换行分隔的歌名。
+  Future<void> createFromSongs() async {
+    final titleController = TextEditingController();
+    final songsController = TextEditingController();
+    final result = await showDialog<({String title, List<String> songs})>(
+      context: context,
+      builder: (dialogContext) {
+        void submit() {
+          final title = titleController.text.trim();
+          final songs = songsController.text
+              .split(RegExp(r'[,，、\n]'))
+              .map((value) => value.trim())
+              .where((value) => value.isNotEmpty)
+              .toList();
+          if (title.isEmpty || songs.isEmpty) return;
+          Navigator.pop(dialogContext, (title: title, songs: songs));
+        }
+
+        return AlertDialog(
+          title: Text(context.croonText("按歌名新建歌单")),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: context.croonText("歌单名称"),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: songsController,
+                minLines: 4,
+                maxLines: 8,
+                decoration: InputDecoration(
+                  labelText: context.croonText("歌曲列表"),
+                  hintText: context.croonText("每行一首，或用逗号分隔"),
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(context.croonText("取消")),
+            ),
+            FilledButton(
+              onPressed: submit,
+              child: Text(context.croonText("创建")),
+            ),
+          ],
+        );
+      },
+    );
+    if (result == null || !mounted) return;
+    try {
+      final response = await widget.state.api.request(
+        'POST',
+        '/playlists',
+        body: {
+          'title': result.title,
+          'content_type': 'music',
+          'songs': result.songs,
+        },
+      );
+      await widget.state.refresh();
+      if (!mounted) return;
+      final unmatched = (response is Map ? response['unmatched'] as List? : null)
+              ?.map((value) => '$value')
+              .toList() ??
+          const <String>[];
+      final added = response is Map ? response['item_count'] ?? 0 : 0;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            unmatched.isEmpty
+                ? context.croonText("已添加 {0} 首歌曲", [added])
+                : context.croonText("已添加 {0} 首歌曲，未找到：{1}", [
+                    added,
+                    unmatched.join('、'),
+                  ]),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.croonText("保存失败：{0}", [e]))),
+        );
+      }
+    }
+  }
+
   Future<void> delete(Map<String, dynamic> playlist) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -5503,10 +5598,20 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
           children: [
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 16),
-              child: TextButton.icon(
-                onPressed: create,
-                icon: const Icon(Icons.add),
-                label: Text(context.croonText("新建歌单")),
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: create,
+                    icon: const Icon(Icons.add),
+                    label: Text(context.croonText("新建歌单")),
+                  ),
+                  if (music)
+                    TextButton.icon(
+                      onPressed: createFromSongs,
+                      icon: const Icon(Icons.playlist_add),
+                      label: Text(context.croonText("按歌名新建")),
+                    ),
+                ],
               ),
             ),
             if (tiles.isEmpty) empty else ...tiles,
@@ -5520,6 +5625,12 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
             controller: _scroll,
           ),
           actions: [
+            if (music)
+              IconButton(
+                tooltip: context.croonText("按歌名新建歌单"),
+                onPressed: createFromSongs,
+                icon: const Icon(Icons.playlist_add),
+              ),
             IconButton(
               tooltip: context.croonText(music ? "新建歌单" : "新建书单"),
               onPressed: create,
