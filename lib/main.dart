@@ -5383,7 +5383,7 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
         }
 
         return AlertDialog(
-          title: Text(context.croonText("按歌名新建歌单")),
+          title: Text(context.croonText("批量添加歌曲")),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -5609,7 +5609,7 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                     TextButton.icon(
                       onPressed: createFromSongs,
                       icon: const Icon(Icons.playlist_add),
-                      label: Text(context.croonText("按歌名新建")),
+                      label: Text(context.croonText("批量添加")),
                     ),
                 ],
               ),
@@ -5627,7 +5627,7 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
           actions: [
             if (music)
               IconButton(
-                tooltip: context.croonText("按歌名新建歌单"),
+                tooltip: context.croonText("批量添加歌曲"),
                 onPressed: createFromSongs,
                 icon: const Icon(Icons.playlist_add),
               ),

@@ -16,8 +16,11 @@ import java.io.File
 
 class MainActivity : AudioServiceActivity() {
     // 通道创建后锁屏可见性和重要级别不能再改，升级时换新 id 重建并删除旧通道。
-    private val playbackChannelId = "com.croon.croon_client.playback.v2"
-    private val legacyPlaybackChannelId = "com.croon.croon_client.playback"
+    private val playbackChannelId = "com.croon.croon_client.playback.v3"
+    private val legacyPlaybackChannelIds = listOf(
+        "com.croon.croon_client.playback",
+        "com.croon.croon_client.playback.v2",
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 在播放器初始化前注册通道，保留用户已设置的通知级别和锁屏隐私。
@@ -25,7 +28,7 @@ class MainActivity : AudioServiceActivity() {
             val manager = getSystemService(NotificationManager::class.java)
             if (manager.getNotificationChannel(playbackChannelId) == null) {
                 val channel = NotificationChannel(
-                    playbackChannelId, "沐声 · 播放", NotificationManager.IMPORTANCE_DEFAULT
+                    playbackChannelId, "沐声 · 播放", NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     setSound(null, null)
                     enableVibration(false)
@@ -35,7 +38,7 @@ class MainActivity : AudioServiceActivity() {
                 }
                 manager.createNotificationChannel(channel)
             }
-            manager.deleteNotificationChannel(legacyPlaybackChannelId)
+            legacyPlaybackChannelIds.forEach(manager::deleteNotificationChannel)
         }
         super.onCreate(savedInstanceState)
     }
